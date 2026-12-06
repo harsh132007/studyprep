@@ -1,29 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
+import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
 import '../theme/app_theme.dart';
-
-class _DashboardTask {
-  final String id;
-  final String subject;
-  final String chapter;
-  final String topic;
-  final String timeSlot;
-  final int durationMinutes;
-  final Color subjectColor;
-  bool isCompleted;
-
-  _DashboardTask({
-    required this.id,
-    required this.subject,
-    required this.chapter,
-    required this.topic,
-    required this.timeSlot,
-    required this.durationMinutes,
-    required this.subjectColor,
-    this.isCompleted = false,
-  });
-}
 
 class _DailyAnalyticsPoint {
   final String dayLabel;
@@ -40,6 +19,7 @@ class _DailyAnalyticsPoint {
 class DashboardScreen extends StatefulWidget {
   final AppSettingsController settings;
   final SyllabusController syllabus;
+  final PlannerController planner;
   final VoidCallback onStartStudyMode;
   final VoidCallback onOpenPlanner;
   final VoidCallback onOpenSyllabus;
@@ -50,6 +30,7 @@ class DashboardScreen extends StatefulWidget {
     super.key,
     required this.settings,
     required this.syllabus,
+    required this.planner,
     required this.onStartStudyMode,
     required this.onOpenPlanner,
     required this.onOpenSyllabus,
@@ -67,60 +48,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   int _selectedChartDayIndex = 6;
 
-  final List<_DashboardTask> _todayTasks = [
-    _DashboardTask(
-      id: 't1',
-      subject: 'Physics',
-      chapter: 'Laws of Motion',
-      topic: 'Newton\'s Laws & Free Body Diagrams',
-      timeSlot: '09:00 AM',
-      durationMinutes: 60,
-      subjectColor: const Color(0xFF4F46E5),
-      isCompleted: true,
-    ),
-    _DashboardTask(
-      id: 't2',
-      subject: 'Mathematics',
-      chapter: 'Integrals',
-      topic: 'Integration by Substitution',
-      timeSlot: '11:30 AM',
-      durationMinutes: 75,
-      subjectColor: const Color(0xFF0D9488),
-      isCompleted: true,
-    ),
-    _DashboardTask(
-      id: 't3',
-      subject: 'Chemistry',
-      chapter: 'Chemical Bonding',
-      topic: 'VSEPR Theory & Molecular Geometry',
-      timeSlot: '04:00 PM',
-      durationMinutes: 60,
-      subjectColor: AppStatusColors.warning,
-      isCompleted: false,
-    ),
-    _DashboardTask(
-      id: 't4',
-      subject: 'Biology',
-      chapter: 'Cell Cycle & Division',
-      topic: 'Mitosis vs Meiosis Phases',
-      timeSlot: '07:00 PM',
-      durationMinutes: 45,
-      subjectColor: AppStatusColors.success,
-      isCompleted: false,
-    ),
-  ];
-
-  int get _completedTasksCount =>
-      _todayTasks.where((task) => task.isCompleted).length;
-
-  int get _pendingTasksCount =>
-      _todayTasks.where((task) => !task.isCompleted).length;
-
-  int get _studiedTodayMinutes => _todayTasks
-      .where((task) => task.isCompleted)
-      .fold(0, (sum, task) => sum + task.durationMinutes);
-
-  List<_DailyAnalyticsPoint> get _weeklyData => [
+  List<_DailyAnalyticsPoint> _buildWeeklyData(PlannerController pl) => [
         const _DailyAnalyticsPoint(
           dayLabel: 'Mon',
           actualMinutes: 210,
@@ -153,8 +81,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         _DailyAnalyticsPoint(
           dayLabel: 'Today',
-          actualMinutes: _studiedTodayMinutes,
-          sessionsCount: _completedTasksCount,
+          actualMinutes: pl.completedTodayMinutes,
+          sessionsCount: pl.completedTodayCount,
         ),
       ];
 
@@ -173,29 +101,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return 'Good evening';
   }
 
-  void _toggleTask(_DashboardTask task) {
-    setState(() {
-      task.isCompleted = !task.isCompleted;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.syllabus,
+      listenable: Listenable.merge([widget.syllabus, widget.planner]),
       builder: (context, _) {
         final AppSettingsController s = widget.settings;
         final SyllabusController syl = widget.syllabus;
+        final PlannerController pl = widget.planner;
         final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
         final Color primary = s.accentColor;
         final Color secondary = s.secondaryColor;
 
+        final int studiedTodayMinutes = pl.completedTodayMinutes;
         final int targetMinutes = s.dailyTargetMinutes;
         final double dailyGoalProgress = targetMinutes == 0
             ? 0
-            : (_studiedTodayMinutes / targetMinutes).clamp(0.0, 1.0);
+            : (studiedTodayMinutes / targetMinutes).clamp(0.0, 1.0);
         final int remainingTodayMinutes =
-            (targetMinutes - _studiedTodayMinutes).clamp(0, targetMinutes);
+            (targetMinutes - studiedTodayMinutes).clamp(0, targetMinutes);
 
         final double sectionGap = s.isCompactDensity ? 14 : 20;
         final double cardPad = s.isCompactDensity ? 16 : 20;
@@ -222,7 +146,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           studentName: s.studentName,
                           examName: s.examName,
                           daysUntilExam: s.daysUntilExam,
-                          pendingCount: _pendingTasksCount,
+                          pendingCount: pl.pendingTodayCount,
                           isWide: isWide,
                           primary: primary,
                           secondary: secondary,
@@ -236,6 +160,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         palette: palette,
                         primary: primary,
                         secondary: secondary,
+                        studiedTodayMinutes: studiedTodayMinutes,
                         targetMinutes: targetMinutes,
                         syl: syl,
                       ),
@@ -246,6 +171,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           primary: primary,
                           remainingTodayMinutes: remainingTodayMinutes,
                           syl: syl,
+                          pl: pl,
+                          s: s,
                           cardPad: cardPad,
                         ),
                         SizedBox(height: sectionGap),
@@ -255,6 +182,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           palette: palette,
                           primary: primary,
                           targetMinutes: targetMinutes,
+                          pl: pl,
                           cardPad: cardPad,
                         ),
                         SizedBox(height: sectionGap),
@@ -267,6 +195,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               flex: 6,
                               child: _buildTodayScheduleCard(
                                 palette: palette,
+                                pl: pl,
+                                syl: syl,
                                 cardPad: cardPad,
                               ),
                             ),
@@ -282,6 +212,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     dailyGoalProgress: dailyGoalProgress,
                                     remainingTodayMinutes:
                                         remainingTodayMinutes,
+                                    pl: pl,
                                     cardPad: cardPad,
                                   ),
                                   if (s.showSubjectBreakdown) ...[
@@ -304,11 +235,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           targetMinutes: targetMinutes,
                           dailyGoalProgress: dailyGoalProgress,
                           remainingTodayMinutes: remainingTodayMinutes,
+                          pl: pl,
                           cardPad: cardPad,
                         ),
                         SizedBox(height: sectionGap),
                         _buildTodayScheduleCard(
                           palette: palette,
+                          pl: pl,
+                          syl: syl,
                           cardPad: cardPad,
                         ),
                         if (s.showSubjectBreakdown) ...[
@@ -337,13 +271,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required AppPalette palette,
     required Color primary,
     required Color secondary,
+    required int studiedTodayMinutes,
     required int targetMinutes,
     required SyllabusController syl,
   }) {
     final List<Widget> cards = [
       _MetricCard(
         title: 'Daily Target',
-        value: _formatMinutes(_studiedTodayMinutes),
+        value: _formatMinutes(studiedTodayMinutes),
         subtitle: 'of ${_formatMinutes(targetMinutes)} goal',
         icon: Icons.track_changes_rounded,
         accentColor: primary,
@@ -368,7 +303,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       _MetricCard(
         title: 'Total Studied',
-        value: _formatMinutes(_previousTotalMinutes + _studiedTodayMinutes),
+        value: _formatMinutes(_previousTotalMinutes + studiedTodayMinutes),
         subtitle: '${_formatMinutes(syl.remainingMinutes)} syllabus left',
         icon: Icons.schedule_rounded,
         accentColor: AppStatusColors.success,
@@ -416,22 +351,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required Color primary,
     required int remainingTodayMinutes,
     required SyllabusController syl,
+    required PlannerController pl,
+    required AppSettingsController s,
     required double cardPad,
   }) {
+    final PlanFeasibilityReport feasibility = pl.computeFeasibility(
+      examDate: s.examDate,
+      syllabus: syl,
+    );
     final SubjectItem? weakest = syl.lowestProgressSubject;
-    String insightMessage;
+    final int overdueCount = pl.overdueTasks.length;
 
-    if (weakest == null) {
+    String insightMessage;
+    if (overdueCount > 0) {
+      insightMessage =
+          'You have $overdueCount unfinished session(s) from earlier. Open Planner to Smart Reschedule them in 1 tap!';
+    } else if (weakest == null) {
       insightMessage =
           'Open the Syllabus tab to add your subjects and unlock live syllabus pace insights!';
     } else {
       final int weakestPct = (weakest.progress * 100).round();
-      final String weakNote = syl.weakTopicsCount > 0
-          ? ' You also have ${syl.weakTopicsCount} weak topic(s) flagged for extra revision.'
-          : '';
-      insightMessage = remainingTodayMinutes == 0
-          ? 'Daily target complete! Consider revising ${weakest.name} ($weakestPct% done).$weakNote'
-          : '${weakest.name} needs the most attention ($weakestPct% done). Finish your remaining ${_formatMinutes(remainingTodayMinutes)} today to stay on pace.$weakNote';
+      insightMessage =
+          'Plan Pace: ${feasibility.statusLabel} (need ${_formatMinutes(feasibility.requiredMinutesPerStudyDay)}/day). ${weakest.name} is at $weakestPct%—${remainingTodayMinutes == 0 ? 'great work hitting today\'s target!' : 'complete ${_formatMinutes(remainingTodayMinutes)} more today to stay ahead.'}';
     }
 
     return Container(
@@ -487,9 +428,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required AppPalette palette,
     required Color primary,
     required int targetMinutes,
+    required PlannerController pl,
     required double cardPad,
   }) {
-    final List<_DailyAnalyticsPoint> data = _weeklyData;
+    final List<_DailyAnalyticsPoint> data = _buildWeeklyData(pl);
     final int totalWeekMins =
         data.fold(0, (sum, d) => sum + d.actualMinutes);
     final int avgDayMins = (totalWeekMins / data.length).round();
@@ -683,6 +625,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required int targetMinutes,
     required double dailyGoalProgress,
     required int remainingTodayMinutes,
+    required PlannerController pl,
     required double cardPad,
   }) {
     final int percent = (dailyGoalProgress * 100).round();
@@ -751,11 +694,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             runSpacing: 8,
             children: [
               _StatusPill(
-                label: '$_completedTasksCount Completed',
+                label: '${pl.completedTodayCount} Completed',
                 color: AppStatusColors.success,
               ),
               _StatusPill(
-                label: '$_pendingTasksCount Pending',
+                label: '${pl.pendingTodayCount} Pending',
                 color: AppStatusColors.warning,
               ),
             ],
@@ -767,8 +710,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildTodayScheduleCard({
     required AppPalette palette,
+    required PlannerController pl,
+    required SyllabusController syl,
     required double cardPad,
   }) {
+    final List<PlannedTask> todayList = pl.todayTasks;
+
     return Container(
       padding: EdgeInsets.all(cardPad),
       decoration: BoxDecoration(
@@ -794,7 +741,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Tap any session to mark it completed',
+                      'Synced live with your Smart Planner',
                       style: TextStyle(
                         fontSize: 12,
                         color: palette.textSecondary,
@@ -811,20 +758,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          ...List.generate(_todayTasks.length, (index) {
-            final _DashboardTask task = _todayTasks[index];
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: index == _todayTasks.length - 1 ? 0 : 12,
+          if (todayList.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: palette.surfaceAlt,
+                borderRadius: BorderRadius.circular(16),
               ),
-              child: _ScheduleTaskTile(
-                task: task,
-                palette: palette,
-                onToggle: () => _toggleTask(task),
-                onStartFocus: widget.onStartStudyMode,
+              child: Column(
+                children: [
+                  Text(
+                    'No sessions scheduled for today yet.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    onPressed: widget.onOpenPlanner,
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                    label: const Text('Open Smart Planner'),
+                  ),
+                ],
               ),
-            );
-          }),
+            )
+          else
+            ...List.generate(todayList.length, (index) {
+              final PlannedTask task = todayList[index];
+              return Padding(
+                padding: EdgeInsets.only(
+                  bottom: index == todayList.length - 1 ? 0 : 12,
+                ),
+                child: _ScheduleTaskTile(
+                  task: task,
+                  palette: palette,
+                  onToggle: () => pl.toggleTaskCompletion(
+                    task.id,
+                    syllabus: syl,
+                  ),
+                  onStartFocus: widget.onStartStudyMode,
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -1154,7 +1131,7 @@ class _MetricCard extends StatelessWidget {
 }
 
 class _ScheduleTaskTile extends StatelessWidget {
-  final _DashboardTask task;
+  final PlannedTask task;
   final AppPalette palette;
   final VoidCallback onToggle;
   final VoidCallback onStartFocus;
@@ -1207,15 +1184,15 @@ class _ScheduleTaskTile extends StatelessWidget {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: task.subjectColor.withAlpha(28),
+                            color: task.color.withAlpha(28),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            task.subject,
+                            task.subjectName,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: task.subjectColor,
+                              color: task.color,
                             ),
                           ),
                         ),
@@ -1235,7 +1212,7 @@ class _ScheduleTaskTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      task.topic,
+                      task.title,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -1246,14 +1223,16 @@ class _ScheduleTaskTile extends StatelessWidget {
                             task.isCompleted ? palette.textSecondary : null,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      task.chapter,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: palette.textSecondary,
+                    if (task.chapterTitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        task.chapterTitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textSecondary,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
