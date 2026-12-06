@@ -1,197 +1,33 @@
 import 'package:flutter/material.dart';
+import 'models/app_settings.dart';
+import 'theme/app_theme.dart';
+import 'screens/dashboard_screen.dart';
+import 'screens/customization_screen.dart';
 
-void main() {
-  runApp(const StudyPrepApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final AppSettingsController settings = AppSettingsController();
+  await settings.load();
+  runApp(StudyPrepApp(settings: settings));
 }
 
-// ============================================================================
-// SECTION 1: STUDYPREP COLOR PALETTE & THEME (LIGHT + DARK MODE)
-// ============================================================================
+class StudyPrepApp extends StatelessWidget {
+  final AppSettingsController settings;
 
-class AppColors {
-  static const Color primary = Color(0xFF4F46E5); // Focused Indigo
-  static const Color secondary = Color(0xFF0D9488); // Progress Teal
-  static const Color accentAmber = Color(0xFFF59E0B); // Streaks & Highlights
-  static const Color error = Color(0xFFEF4444); // Overdue / Alerts
-
-  static const Color lightBackground = Color(0xFFF8FAFC);
-  static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightBorder = Color(0xFFE2E8F0);
-  static const Color lightTextPrimary = Color(0xFF0F172A);
-  static const Color lightTextSecondary = Color(0xFF64748B);
-
-  static const Color darkBackground = Color(0xFF0B1120);
-  static const Color darkSurface = Color(0xFF162032);
-  static const Color darkBorder = Color(0xFF243247);
-  static const Color darkTextPrimary = Color(0xFFF8FAFC);
-  static const Color darkTextSecondary = Color(0xFF94A3B8);
-}
-
-class AppTheme {
-  static ThemeData get lightTheme {
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      scaffoldBackgroundColor: AppColors.lightBackground,
-      colorScheme: const ColorScheme.light(
-        primary: AppColors.primary,
-        secondary: AppColors.secondary,
-        surface: AppColors.lightSurface,
-        error: AppColors.error,
-        onPrimary: Colors.white,
-        onSecondary: Colors.white,
-        onSurface: AppColors.lightTextPrimary,
-        onError: Colors.white,
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.lightSurface,
-        foregroundColor: AppColors.lightTextPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 0.5,
-        centerTitle: false,
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: AppColors.lightSurface,
-        indicatorColor: AppColors.primary.withAlpha(32),
-        elevation: 2,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.lightSurface,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.8),
-        ),
-      ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.lightBorder,
-        thickness: 1,
-      ),
-    );
-  }
-
-  static ThemeData get darkTheme {
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: AppColors.darkBackground,
-      colorScheme: const ColorScheme.dark(
-        primary: AppColors.primary,
-        secondary: AppColors.secondary,
-        surface: AppColors.darkSurface,
-        error: AppColors.error,
-        onPrimary: Colors.white,
-        onSecondary: Colors.white,
-        onSurface: AppColors.darkTextPrimary,
-        onError: Colors.white,
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.darkSurface,
-        foregroundColor: AppColors.darkTextPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 0.5,
-        centerTitle: false,
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: AppColors.darkSurface,
-        indicatorColor: AppColors.primary.withAlpha(64),
-        elevation: 2,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.darkSurface,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.darkBorder),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.darkBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.8),
-        ),
-      ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.darkBorder,
-        thickness: 1,
-      ),
-    );
-  }
-}
-
-// ============================================================================
-// SECTION 2: ROOT APP & RESPONSIVE 5-TAB NAVIGATION SHELL
-// ============================================================================
-
-class StudyPrepApp extends StatefulWidget {
-  const StudyPrepApp({super.key});
-
-  @override
-  State<StudyPrepApp> createState() => _StudyPrepAppState();
-}
-
-class _StudyPrepAppState extends State<StudyPrepApp> {
-  ThemeMode _themeMode = ThemeMode.light;
-
-  void _toggleTheme() {
-    setState(() {
-      _themeMode =
-          _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
-    });
-  }
+  const StudyPrepApp({super.key, required this.settings});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'StudyPrep',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
-      themeMode: _themeMode,
-      home: MainNavigationShell(
-        isDarkMode: _themeMode == ThemeMode.dark,
-        onToggleTheme: _toggleTheme,
-      ),
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'StudyPrep',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.build(settings),
+          home: MainNavigationShell(settings: settings),
+        );
+      },
     );
   }
 }
@@ -202,7 +38,6 @@ class _NavSection {
   final String description;
   final IconData icon;
   final IconData selectedIcon;
-  final Color accentColor;
 
   const _NavSection({
     required this.label,
@@ -210,19 +45,13 @@ class _NavSection {
     required this.description,
     required this.icon,
     required this.selectedIcon,
-    required this.accentColor,
   });
 }
 
 class MainNavigationShell extends StatefulWidget {
-  final bool isDarkMode;
-  final VoidCallback onToggleTheme;
+  final AppSettingsController settings;
 
-  const MainNavigationShell({
-    super.key,
-    required this.isDarkMode,
-    required this.onToggleTheme,
-  });
+  const MainNavigationShell({super.key, required this.settings});
 
   @override
   State<MainNavigationShell> createState() => _MainNavigationShellState();
@@ -235,11 +64,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     _NavSection(
       label: 'Home',
       title: 'Dashboard',
-      description:
-          'Your daily study schedule, targets, syllabus progress, streak, and quick jump into Study Mode will live here.',
+      description: 'Your personalized study overview.',
       icon: Icons.home_outlined,
       selectedIcon: Icons.home_rounded,
-      accentColor: AppColors.primary,
     ),
     _NavSection(
       label: 'Planner',
@@ -248,67 +75,104 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           'Set exam dates, daily study hours, auto-distributed schedules, revision days, and smart rescheduling.',
       icon: Icons.calendar_month_outlined,
       selectedIcon: Icons.calendar_month_rounded,
-      accentColor: AppColors.secondary,
     ),
     _NavSection(
       label: 'Syllabus',
       title: 'Syllabus Manager',
       description:
-          'Organize subjects, chapters, topics, and subtopics with real-time completion percentages.',
+          'Organize subjects, chapters, topics, and subtopics with custom colors, weights, and live completion math.',
       icon: Icons.menu_book_outlined,
       selectedIcon: Icons.menu_book_rounded,
-      accentColor: AppColors.primary,
     ),
     _NavSection(
       label: 'Study',
       title: 'Study Mode',
       description:
-          'Distraction-free Pomodoro and custom focus timers with break intervals, notes, and session logging.',
+          'Distraction-free Pomodoro and customizable focus timers with break intervals, difficulty ratings, and notes.',
       icon: Icons.timer_outlined,
       selectedIcon: Icons.timer_rounded,
-      accentColor: AppColors.accentAmber,
     ),
     _NavSection(
       label: 'Analytics',
-      title: 'Profile & Analytics',
+      title: 'Pro Analytics & Revisions',
       description:
-          'Track study streaks, subject-wise hours, revision alerts, insights, and account sync settings.',
+          'Deep charts, 365-day consistency heatmap, exam readiness forecast, weak-topic radar, and revision tracker.',
       icon: Icons.bar_chart_outlined,
       selectedIcon: Icons.bar_chart_rounded,
-      accentColor: AppColors.secondary,
     ),
   ];
 
+  void _goToTab(int index) {
+    setState(() {
+      _currentIndex = index;
+    });
+  }
+
+  void _openCustomizationStudio() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CustomizationScreen(settings: widget.settings),
+      ),
+    );
+  }
+
+  IconData _themeIconForMode(int modeIndex) {
+    switch (modeIndex) {
+      case 1:
+        return Icons.dark_mode_rounded;
+      case 2:
+        return Icons.contrast_rounded;
+      default:
+        return Icons.light_mode_rounded;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final Color borderColor =
-        isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final Color surfaceColor =
-        isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final AppSettingsController s = widget.settings;
+    final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
+    final Color primary = s.accentColor;
+
+    final List<Widget> pages = [
+      DashboardScreen(
+        settings: s,
+        onStartStudyMode: () => _goToTab(3),
+        onOpenPlanner: () => _goToTab(1),
+        onOpenSyllabus: () => _goToTab(2),
+        onOpenAnalytics: () => _goToTab(4),
+        onOpenCustomize: _openCustomizationStudio,
+      ),
+      _SectionPreviewCard(
+        section: _sections[1],
+        accentColor: primary,
+        palette: palette,
+      ),
+      _SectionPreviewCard(
+        section: _sections[2],
+        accentColor: primary,
+        palette: palette,
+      ),
+      _SectionPreviewCard(
+        section: _sections[3],
+        accentColor: primary,
+        palette: palette,
+      ),
+      _SectionPreviewCard(
+        section: _sections[4],
+        accentColor: primary,
+        palette: palette,
+      ),
+    ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final bool useTabletRail = constraints.maxWidth >= 720;
 
-        final List<Widget> pages = _sections
-            .map(
-              (section) => _SectionPreviewCard(
-                section: section,
-                onSwitchToStudyMode: () {
-                  setState(() {
-                    _currentIndex = 3;
-                  });
-                },
-              ),
-            )
-            .toList();
-
         return Scaffold(
           appBar: AppBar(
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(1),
-              child: Divider(height: 1, color: borderColor),
+              child: Divider(height: 1, color: palette.border),
             ),
             title: Row(
               children: [
@@ -316,7 +180,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: AppColors.primary,
+                    color: primary,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Icon(
@@ -326,43 +190,44 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'StudyPrep',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'StudyPrep',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                        ),
                       ),
-                    ),
-                    Text(
-                      'Plan. Focus. Progress.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: isDark
-                            ? AppColors.darkTextSecondary
-                            : AppColors.lightTextSecondary,
+                      Text(
+                        s.tagline,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: palette.textSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
             actions: [
               IconButton(
-                tooltip: widget.isDarkMode
-                    ? 'Switch to Light Mode'
-                    : 'Switch to Dark Mode',
-                onPressed: widget.onToggleTheme,
-                icon: Icon(
-                  widget.isDarkMode
-                      ? Icons.light_mode_rounded
-                      : Icons.dark_mode_rounded,
-                ),
+                tooltip: 'Theme: ${s.themeModeLabel} (tap to switch)',
+                onPressed: s.cycleThemeMode,
+                icon: Icon(_themeIconForMode(s.themeModeIndex)),
+              ),
+              IconButton(
+                tooltip: 'Customization Studio',
+                onPressed: _openCustomizationStudio,
+                icon: const Icon(Icons.tune_rounded),
               ),
               const SizedBox(width: 8),
             ],
@@ -372,14 +237,10 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   children: [
                     NavigationRail(
                       selectedIndex: _currentIndex,
-                      onDestinationSelected: (index) {
-                        setState(() {
-                          _currentIndex = index;
-                        });
-                      },
-                      backgroundColor: surfaceColor,
+                      onDestinationSelected: _goToTab,
+                      backgroundColor: palette.surface,
                       indicatorColor:
-                          AppColors.primary.withAlpha(isDark ? 64 : 32),
+                          primary.withAlpha(s.isDarkOrAmoled ? 64 : 32),
                       labelType: NavigationRailLabelType.all,
                       destinations: _sections
                           .map(
@@ -387,14 +248,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                               icon: Icon(section.icon),
                               selectedIcon: Icon(
                                 section.selectedIcon,
-                                color: AppColors.primary,
+                                color: primary,
                               ),
                               label: Text(section.label),
                             ),
                           )
                           .toList(),
                     ),
-                    VerticalDivider(width: 1, color: borderColor),
+                    VerticalDivider(width: 1, color: palette.border),
                     Expanded(
                       child: IndexedStack(
                         index: _currentIndex,
@@ -411,18 +272,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               ? null
               : NavigationBar(
                   selectedIndex: _currentIndex,
-                  onDestinationSelected: (index) {
-                    setState(() {
-                      _currentIndex = index;
-                    });
-                  },
+                  onDestinationSelected: _goToTab,
                   destinations: _sections
                       .map(
                         (section) => NavigationDestination(
                           icon: Icon(section.icon),
                           selectedIcon: Icon(
                             section.selectedIcon,
-                            color: AppColors.primary,
+                            color: primary,
                           ),
                           label: section.label,
                         ),
@@ -437,23 +294,17 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
 class _SectionPreviewCard extends StatelessWidget {
   final _NavSection section;
-  final VoidCallback onSwitchToStudyMode;
+  final Color accentColor;
+  final AppPalette palette;
 
   const _SectionPreviewCard({
     required this.section,
-    required this.onSwitchToStudyMode,
+    required this.accentColor,
+    required this.palette,
   });
 
   @override
   Widget build(BuildContext context) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final Color surfaceColor =
-        isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final Color borderColor =
-        isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final Color secondaryTextColor =
-        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -462,9 +313,9 @@ class _SectionPreviewCard extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.all(28),
             decoration: BoxDecoration(
-              color: surfaceColor,
+              color: palette.surface,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: borderColor),
+              border: Border.all(color: palette.border),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -473,13 +324,13 @@ class _SectionPreviewCard extends StatelessWidget {
                   width: 68,
                   height: 68,
                   decoration: BoxDecoration(
-                    color: section.accentColor.withAlpha(28),
+                    color: accentColor.withAlpha(28),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Icon(
                     section.selectedIcon,
                     size: 34,
-                    color: section.accentColor,
+                    color: accentColor,
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -499,17 +350,9 @@ class _SectionPreviewCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     height: 1.5,
-                    color: secondaryTextColor,
+                    color: palette.textSecondary,
                   ),
                 ),
-                if (section.label == 'Home') ...[
-                  const SizedBox(height: 24),
-                  FilledButton.icon(
-                    onPressed: onSwitchToStudyMode,
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Quick Jump to Study Mode'),
-                  ),
-                ],
               ],
             ),
           ),
