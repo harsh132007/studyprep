@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
+import '../models/syllabus_models.dart';
 import '../theme/app_theme.dart';
 
 class _DashboardTask {
@@ -24,22 +25,6 @@ class _DashboardTask {
   });
 }
 
-class _SubjectSnapshot {
-  final String name;
-  final int completedTopics;
-  final int totalTopics;
-  final Color color;
-
-  const _SubjectSnapshot({
-    required this.name,
-    required this.completedTopics,
-    required this.totalTopics,
-    required this.color,
-  });
-
-  double get progress => totalTopics == 0 ? 0 : completedTopics / totalTopics;
-}
-
 class _DailyAnalyticsPoint {
   final String dayLabel;
   final int actualMinutes;
@@ -54,6 +39,7 @@ class _DailyAnalyticsPoint {
 
 class DashboardScreen extends StatefulWidget {
   final AppSettingsController settings;
+  final SyllabusController syllabus;
   final VoidCallback onStartStudyMode;
   final VoidCallback onOpenPlanner;
   final VoidCallback onOpenSyllabus;
@@ -63,6 +49,7 @@ class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.settings,
+    required this.syllabus,
     required this.onStartStudyMode,
     required this.onOpenPlanner,
     required this.onOpenSyllabus,
@@ -78,15 +65,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   static const int _previousTotalMinutes = 2160; // 36h earlier this month
   static const int _studyStreakDays = 7;
 
-  // Selected day index in the 7-day analytics chart (6 = Today)
   int _selectedChartDayIndex = 6;
 
   final List<_DashboardTask> _todayTasks = [
     _DashboardTask(
       id: 't1',
       subject: 'Physics',
-      chapter: 'Ch 4 • Laws of Motion',
-      topic: 'Newton\'s Second Law & Free Body Diagrams',
+      chapter: 'Laws of Motion',
+      topic: 'Newton\'s Laws & Free Body Diagrams',
       timeSlot: '09:00 AM',
       durationMinutes: 60,
       subjectColor: const Color(0xFF4F46E5),
@@ -95,8 +81,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _DashboardTask(
       id: 't2',
       subject: 'Mathematics',
-      chapter: 'Ch 7 • Integrals',
-      topic: 'Integration by Substitution Practice',
+      chapter: 'Integrals',
+      topic: 'Integration by Substitution',
       timeSlot: '11:30 AM',
       durationMinutes: 75,
       subjectColor: const Color(0xFF0D9488),
@@ -105,8 +91,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _DashboardTask(
       id: 't3',
       subject: 'Chemistry',
-      chapter: 'Ch 3 • Chemical Bonding',
-      topic: 'VSEPR Theory & Molecular Shapes',
+      chapter: 'Chemical Bonding',
+      topic: 'VSEPR Theory & Molecular Geometry',
       timeSlot: '04:00 PM',
       durationMinutes: 60,
       subjectColor: AppStatusColors.warning,
@@ -115,39 +101,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _DashboardTask(
       id: 't4',
       subject: 'Biology',
-      chapter: 'Ch 10 • Cell Cycle',
-      topic: 'Mitosis vs Meiosis Revision Notes',
+      chapter: 'Cell Cycle & Division',
+      topic: 'Mitosis vs Meiosis Phases',
       timeSlot: '07:00 PM',
       durationMinutes: 45,
       subjectColor: AppStatusColors.success,
       isCompleted: false,
-    ),
-  ];
-
-  final List<_SubjectSnapshot> _subjects = const [
-    _SubjectSnapshot(
-      name: 'Physics',
-      completedTopics: 9,
-      totalTopics: 15,
-      color: Color(0xFF4F46E5),
-    ),
-    _SubjectSnapshot(
-      name: 'Mathematics',
-      completedTopics: 7,
-      totalTopics: 16,
-      color: Color(0xFF0D9488),
-    ),
-    _SubjectSnapshot(
-      name: 'Chemistry',
-      completedTopics: 4,
-      totalTopics: 12,
-      color: AppStatusColors.warning,
-    ),
-    _SubjectSnapshot(
-      name: 'Biology',
-      completedTopics: 5,
-      totalTopics: 10,
-      color: AppStatusColors.success,
     ),
   ];
 
@@ -160,14 +119,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int get _studiedTodayMinutes => _todayTasks
       .where((task) => task.isCompleted)
       .fold(0, (sum, task) => sum + task.durationMinutes);
-
-  double get _overallSyllabusProgress {
-    final int done =
-        _subjects.fold(0, (sum, item) => sum + item.completedTopics);
-    final int total =
-        _subjects.fold(0, (sum, item) => sum + item.totalTopics);
-    return total == 0 ? 0.0 : done / total;
-  }
 
   List<_DailyAnalyticsPoint> get _weeklyData => [
         const _DailyAnalyticsPoint(
@@ -230,156 +181,152 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final AppSettingsController s = widget.settings;
-    final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
-    final Color primary = s.accentColor;
-    final Color secondary = s.secondaryColor;
+    return ListenableBuilder(
+      listenable: widget.syllabus,
+      builder: (context, _) {
+        final AppSettingsController s = widget.settings;
+        final SyllabusController syl = widget.syllabus;
+        final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
+        final Color primary = s.accentColor;
+        final Color secondary = s.secondaryColor;
 
-    final int targetMinutes = s.dailyTargetMinutes;
-    final double dailyGoalProgress =
-        targetMinutes == 0 ? 0 : (_studiedTodayMinutes / targetMinutes).clamp(0.0, 1.0);
-    final int remainingTodayMinutes =
-        (targetMinutes - _studiedTodayMinutes).clamp(0, targetMinutes);
+        final int targetMinutes = s.dailyTargetMinutes;
+        final double dailyGoalProgress = targetMinutes == 0
+            ? 0
+            : (_studiedTodayMinutes / targetMinutes).clamp(0.0, 1.0);
+        final int remainingTodayMinutes =
+            (targetMinutes - _studiedTodayMinutes).clamp(0, targetMinutes);
 
-    final double sectionGap = s.isCompactDensity ? 14 : 20;
-    final double cardPad = s.isCompactDensity ? 16 : 20;
+        final double sectionGap = s.isCompactDensity ? 14 : 20;
+        final double cardPad = s.isCompactDensity ? 16 : 20;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final bool isWide = constraints.maxWidth >= 820;
-        final double horizontalPadding = isWide ? 28 : 16;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final bool isWide = constraints.maxWidth >= 820;
+            final double horizontalPadding = isWide ? 28 : 16;
 
-        final int totalCompletedTopics =
-            _subjects.fold(0, (sum, item) => sum + item.completedTopics);
-        final int totalTopics =
-            _subjects.fold(0, (sum, item) => sum + item.totalTopics);
-
-        return SingleChildScrollView(
-          padding: EdgeInsets.symmetric(
-            horizontal: horizontalPadding,
-            vertical: s.isCompactDensity ? 14 : 20,
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1160),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. PERSONALIZED WELCOME & EXAM COUNTDOWN BANNER
-                  if (s.showHeroCountdown) ...[
-                    _WelcomeHeroCard(
-                      greeting: _getTimeGreeting(),
-                      studentName: s.studentName,
-                      examName: s.examName,
-                      daysUntilExam: s.daysUntilExam,
-                      pendingCount: _pendingTasksCount,
-                      isWide: isWide,
-                      primary: primary,
-                      secondary: secondary,
-                      onStartStudyMode: widget.onStartStudyMode,
-                      onOpenCustomize: widget.onOpenCustomize,
-                    ),
-                    SizedBox(height: sectionGap),
-                  ],
-
-                  // 2. FOUR CORE METRIC CARDS
-                  _buildStatsGrid(
-                    isWide: isWide,
-                    palette: palette,
-                    primary: primary,
-                    secondary: secondary,
-                    targetMinutes: targetMinutes,
-                    totalCompletedTopics: totalCompletedTopics,
-                    totalTopics: totalTopics,
-                  ),
-                  SizedBox(height: sectionGap),
-
-                  // 3. SMART STUDY INSIGHT CARD (TOGGLEABLE)
-                  if (s.showInsightsBanner) ...[
-                    _buildSmartInsightBanner(
-                      palette: palette,
-                      primary: primary,
-                      remainingTodayMinutes: remainingTodayMinutes,
-                      cardPad: cardPad,
-                    ),
-                    SizedBox(height: sectionGap),
-                  ],
-
-                  // 4. INTERACTIVE 7-DAY ANALYTICS CHART (TOGGLEABLE)
-                  if (s.showWeeklyChart) ...[
-                    _buildWeeklyAnalyticsCard(
-                      palette: palette,
-                      primary: primary,
-                      targetMinutes: targetMinutes,
-                      cardPad: cardPad,
-                    ),
-                    SizedBox(height: sectionGap),
-                  ],
-
-                  // 5. MAIN CONTENT: TODAY'S SCHEDULE + DAILY PROGRESS + SUBJECTS
-                  if (isWide)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 6,
-                          child: _buildTodayScheduleCard(
-                            palette: palette,
-                            cardPad: cardPad,
-                          ),
+            return SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPadding,
+                vertical: s.isCompactDensity ? 14 : 20,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1160),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (s.showHeroCountdown) ...[
+                        _WelcomeHeroCard(
+                          greeting: _getTimeGreeting(),
+                          studentName: s.studentName,
+                          examName: s.examName,
+                          daysUntilExam: s.daysUntilExam,
+                          pendingCount: _pendingTasksCount,
+                          isWide: isWide,
+                          primary: primary,
+                          secondary: secondary,
+                          onStartStudyMode: widget.onStartStudyMode,
+                          onOpenCustomize: widget.onOpenCustomize,
                         ),
-                        SizedBox(width: sectionGap),
-                        Expanded(
-                          flex: 4,
-                          child: Column(
-                            children: [
-                              _buildDailyTargetCard(
+                        SizedBox(height: sectionGap),
+                      ],
+                      _buildStatsGrid(
+                        isWide: isWide,
+                        palette: palette,
+                        primary: primary,
+                        secondary: secondary,
+                        targetMinutes: targetMinutes,
+                        syl: syl,
+                      ),
+                      SizedBox(height: sectionGap),
+                      if (s.showInsightsBanner) ...[
+                        _buildSmartInsightBanner(
+                          palette: palette,
+                          primary: primary,
+                          remainingTodayMinutes: remainingTodayMinutes,
+                          syl: syl,
+                          cardPad: cardPad,
+                        ),
+                        SizedBox(height: sectionGap),
+                      ],
+                      if (s.showWeeklyChart) ...[
+                        _buildWeeklyAnalyticsCard(
+                          palette: palette,
+                          primary: primary,
+                          targetMinutes: targetMinutes,
+                          cardPad: cardPad,
+                        ),
+                        SizedBox(height: sectionGap),
+                      ],
+                      if (isWide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 6,
+                              child: _buildTodayScheduleCard(
                                 palette: palette,
-                                primary: primary,
-                                targetMinutes: targetMinutes,
-                                dailyGoalProgress: dailyGoalProgress,
-                                remainingTodayMinutes: remainingTodayMinutes,
                                 cardPad: cardPad,
                               ),
-                              if (s.showSubjectBreakdown) ...[
-                                SizedBox(height: sectionGap),
-                                _buildSubjectSnapshotCard(
-                                  palette: palette,
-                                  cardPad: cardPad,
-                                ),
-                              ],
-                            ],
-                          ),
+                            ),
+                            SizedBox(width: sectionGap),
+                            Expanded(
+                              flex: 4,
+                              child: Column(
+                                children: [
+                                  _buildDailyTargetCard(
+                                    palette: palette,
+                                    primary: primary,
+                                    targetMinutes: targetMinutes,
+                                    dailyGoalProgress: dailyGoalProgress,
+                                    remainingTodayMinutes:
+                                        remainingTodayMinutes,
+                                    cardPad: cardPad,
+                                  ),
+                                  if (s.showSubjectBreakdown) ...[
+                                    SizedBox(height: sectionGap),
+                                    _buildSubjectSnapshotCard(
+                                      palette: palette,
+                                      syl: syl,
+                                      cardPad: cardPad,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      else ...[
+                        _buildDailyTargetCard(
+                          palette: palette,
+                          primary: primary,
+                          targetMinutes: targetMinutes,
+                          dailyGoalProgress: dailyGoalProgress,
+                          remainingTodayMinutes: remainingTodayMinutes,
+                          cardPad: cardPad,
                         ),
+                        SizedBox(height: sectionGap),
+                        _buildTodayScheduleCard(
+                          palette: palette,
+                          cardPad: cardPad,
+                        ),
+                        if (s.showSubjectBreakdown) ...[
+                          SizedBox(height: sectionGap),
+                          _buildSubjectSnapshotCard(
+                            palette: palette,
+                            syl: syl,
+                            cardPad: cardPad,
+                          ),
+                        ],
                       ],
-                    )
-                  else ...[
-                    _buildDailyTargetCard(
-                      palette: palette,
-                      primary: primary,
-                      targetMinutes: targetMinutes,
-                      dailyGoalProgress: dailyGoalProgress,
-                      remainingTodayMinutes: remainingTodayMinutes,
-                      cardPad: cardPad,
-                    ),
-                    SizedBox(height: sectionGap),
-                    _buildTodayScheduleCard(
-                      palette: palette,
-                      cardPad: cardPad,
-                    ),
-                    if (s.showSubjectBreakdown) ...[
-                      SizedBox(height: sectionGap),
-                      _buildSubjectSnapshotCard(
-                        palette: palette,
-                        cardPad: cardPad,
-                      ),
+                      const SizedBox(height: 24),
                     ],
-                  ],
-                  const SizedBox(height: 24),
-                ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -391,8 +338,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required Color primary,
     required Color secondary,
     required int targetMinutes,
-    required int totalCompletedTopics,
-    required int totalTopics,
+    required SyllabusController syl,
   }) {
     final List<Widget> cards = [
       _MetricCard(
@@ -405,8 +351,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       _MetricCard(
         title: 'Syllabus Done',
-        value: '${(_overallSyllabusProgress * 100).round()}%',
-        subtitle: '$totalCompletedTopics of $totalTopics topics',
+        value: '${(syl.overallProgress * 100).round()}%',
+        subtitle:
+            '${syl.completedTopics} of ${syl.totalTopics} ${syl.labels.topicLabel.toLowerCase()}s',
         icon: Icons.pie_chart_rounded,
         accentColor: secondary,
         palette: palette,
@@ -422,7 +369,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _MetricCard(
         title: 'Total Studied',
         value: _formatMinutes(_previousTotalMinutes + _studiedTodayMinutes),
-        subtitle: 'This month',
+        subtitle: '${_formatMinutes(syl.remainingMinutes)} syllabus left',
         icon: Icons.schedule_rounded,
         accentColor: AppStatusColors.success,
         palette: palette,
@@ -468,16 +415,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required AppPalette palette,
     required Color primary,
     required int remainingTodayMinutes,
+    required SyllabusController syl,
     required double cardPad,
   }) {
-    // Find subject with lowest completion percentage
-    _SubjectSnapshot weakest = _subjects.first;
-    for (final _SubjectSnapshot sub in _subjects) {
-      if (sub.progress < weakest.progress) {
-        weakest = sub;
-      }
+    final SubjectItem? weakest = syl.lowestProgressSubject;
+    String insightMessage;
+
+    if (weakest == null) {
+      insightMessage =
+          'Open the Syllabus tab to add your subjects and unlock live syllabus pace insights!';
+    } else {
+      final int weakestPct = (weakest.progress * 100).round();
+      final String weakNote = syl.weakTopicsCount > 0
+          ? ' You also have ${syl.weakTopicsCount} weak topic(s) flagged for extra revision.'
+          : '';
+      insightMessage = remainingTodayMinutes == 0
+          ? 'Daily target complete! Consider revising ${weakest.name} ($weakestPct% done).$weakNote'
+          : '${weakest.name} needs the most attention ($weakestPct% done). Finish your remaining ${_formatMinutes(remainingTodayMinutes)} today to stay on pace.$weakNote';
     }
-    final int weakestPct = (weakest.progress * 100).round();
 
     return Container(
       width: double.infinity,
@@ -513,9 +468,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  remainingTodayMinutes == 0
-                      ? 'Daily target complete! Consider a quick 20m revision of ${weakest.name} ($weakestPct% done) to stay ahead.'
-                      : '${weakest.name} is your lowest-progress subject ($weakestPct%). Complete your next ${_formatMinutes(remainingTodayMinutes)} focus block to stay on track.',
+                  insightMessage,
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.4,
@@ -600,8 +553,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 16),
-
-          // Summary mini-pills
           Wrap(
             spacing: 10,
             runSpacing: 8,
@@ -621,8 +572,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 20),
-
-          // Interactive Bar Chart
           SizedBox(
             height: 165,
             child: Row(
@@ -700,8 +649,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           const SizedBox(height: 14),
-
-          // Selected Day Inspector Strip
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -885,6 +832,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildSubjectSnapshotCard({
     required AppPalette palette,
+    required SyllabusController syl,
     required double cardPad,
   }) {
     return Container(
@@ -901,7 +849,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               const Expanded(
                 child: Text(
-                  'Syllabus Snapshot',
+                  'Live Syllabus Snapshot',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -915,55 +863,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          ..._subjects.map((subject) {
-            final int pct = (subject.progress * 100).round();
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: subject.color,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          subject.name,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+          if (syl.subjects.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: OutlinedButton.icon(
+                  onPressed: widget.onOpenSyllabus,
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text('Add ${syl.labels.subjectLabel}s'),
+                ),
+              ),
+            )
+          else
+            ...syl.subjects.map((subject) {
+              final int pct = (subject.progress * 100).round();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(subject.icon, color: subject.color, size: 16),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            subject.name,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
-                      Text(
-                        '${subject.completedTopics}/${subject.totalTopics}  ($pct%)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textSecondary,
+                        Text(
+                          '${subject.completedTopics}/${subject.totalTopics}  ($pct%)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: palette.textSecondary,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  LinearProgressIndicator(
-                    value: subject.progress,
-                    minHeight: 7,
-                    borderRadius: BorderRadius.circular(99),
-                    backgroundColor: subject.color.withAlpha(28),
-                    valueColor: AlwaysStoppedAnimation<Color>(subject.color),
-                  ),
-                ],
-              ),
-            );
-          }),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(
+                      value: subject.progress,
+                      minHeight: 7,
+                      borderRadius: BorderRadius.circular(99),
+                      backgroundColor: subject.color.withAlpha(28),
+                      valueColor: AlwaysStoppedAnimation<Color>(subject.color),
+                    ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
