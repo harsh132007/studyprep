@@ -1,20 +1,31 @@
 import 'package:flutter/material.dart';
 import 'models/app_settings.dart';
+import 'models/syllabus_models.dart';
 import 'theme/app_theme.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/customization_screen.dart';
+import 'screens/syllabus_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final AppSettingsController settings = AppSettingsController();
-  await settings.load();
-  runApp(StudyPrepApp(settings: settings));
+  final SyllabusController syllabus = SyllabusController();
+  await Future.wait([
+    settings.load(),
+    syllabus.load(),
+  ]);
+  runApp(StudyPrepApp(settings: settings, syllabus: syllabus));
 }
 
 class StudyPrepApp extends StatelessWidget {
   final AppSettingsController settings;
+  final SyllabusController syllabus;
 
-  const StudyPrepApp({super.key, required this.settings});
+  const StudyPrepApp({
+    super.key,
+    required this.settings,
+    required this.syllabus,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +36,10 @@ class StudyPrepApp extends StatelessWidget {
           title: 'StudyPrep',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.build(settings),
-          home: MainNavigationShell(settings: settings),
+          home: MainNavigationShell(
+            settings: settings,
+            syllabus: syllabus,
+          ),
         );
       },
     );
@@ -50,8 +64,13 @@ class _NavSection {
 
 class MainNavigationShell extends StatefulWidget {
   final AppSettingsController settings;
+  final SyllabusController syllabus;
 
-  const MainNavigationShell({super.key, required this.settings});
+  const MainNavigationShell({
+    super.key,
+    required this.settings,
+    required this.syllabus,
+  });
 
   @override
   State<MainNavigationShell> createState() => _MainNavigationShellState();
@@ -79,8 +98,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     _NavSection(
       label: 'Syllabus',
       title: 'Syllabus Manager',
-      description:
-          'Organize subjects, chapters, topics, and subtopics with custom colors, weights, and live completion math.',
+      description: 'Organize subjects, chapters, topics, and subtopics.',
       icon: Icons.menu_book_outlined,
       selectedIcon: Icons.menu_book_rounded,
     ),
@@ -136,6 +154,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final List<Widget> pages = [
       DashboardScreen(
         settings: s,
+        syllabus: widget.syllabus,
         onStartStudyMode: () => _goToTab(3),
         onOpenPlanner: () => _goToTab(1),
         onOpenSyllabus: () => _goToTab(2),
@@ -147,10 +166,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         accentColor: primary,
         palette: palette,
       ),
-      _SectionPreviewCard(
-        section: _sections[2],
-        accentColor: primary,
-        palette: palette,
+      SyllabusScreen(
+        settings: s,
+        syllabus: widget.syllabus,
       ),
       _SectionPreviewCard(
         section: _sections[3],
