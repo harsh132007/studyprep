@@ -1,0 +1,859 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'syllabus_models.dart';
+
+/// Scheduling strategy chosen by the student.
+enum PlanStrategy {
+  priorityFirst,
+  balancedMix,
+  hardestFirst,
+  quickWins,
+}
+
+/// Type of study block in the planner.
+enum PlanTaskType {
+  study,
+  revision,
+  practice,
+  mockTest,
+}
+
+/// Customizable rules controlling how StudyPrep schedules your days.
+class PlannerRules {
+  final int weekdayMinutes;
+  final int weekendMinutes;
+  final int bufferPercent; // 0..35% daily safety margin
+  final int startHour; // 5..12 (e.g. 9 = 9:00 AM)
+  final PlanStrategy strategy;
+  final List<int> restWeekdays; // DateTime.monday (1) .. DateTime.sunday (7)
+  final bool autoInsertRevisions;
+  final int revisionEveryNTasks; // Insert 1 revision block after N study tasks
+  final bool syncCompletionToSyllabus;
+
+  const PlannerRules({
+    this.weekdayMinutes = 240,
+    this.weekendMinutes = 330,
+    this.bufferPercent = 15,
+    this.startHour = 9,
+    this.strategy = PlanStrategy.balancedMix,
+    this.restWeekdays = const [],
+    this.autoInsertRevisions = true,
+    this.revisionEveryNTasks = 3,
+    this.syncCompletionToSyllabus = true,
+  });
+
+  PlannerRules copyWith({
+    int? weekdayMinutes,
+    int? weekendMinutes,
+    int? bufferPercent,
+    int? startHour,
+    PlanStrategy? strategy,
+    List<int>? restWeekdays,
+    bool? autoInsertRevisions,
+    int? revisionEveryNTasks,
+    bool? syncCompletionToSyllabus,
+  }) {
+    return PlannerRules(
+      weekdayMinutes: weekdayMinutes ?? this.weekdayMinutes,
+      weekendMinutes: weekendMinutes ?? this.weekendMinutes,
+      bufferPercent: bufferPercent ?? this.bufferPercent,
+      startHour: startHour ?? this.startHour,
+      strategy: strategy ?? this.strategy,
+      restWeekdays: restWeekdays ?? this.restWeekdays,
+      autoInsertRevisions: autoInsertRevisions ?? this.autoInsertRevisions,
+      revisionEveryNTasks: revisionEveryNTasks ?? this.revisionEveryNTasks,
+      syncCompletionToSyllabus:
+          syncCompletionToSyllabus ?? this.syncCompletionToSyllabus,
+    );
+  }
+
+  /// Usable study minutes for a specific calendar date after buffer & rest days.
+  int usableMinutesForDate(DateTime date) {
+    if (restWeekdays.contains(date.weekday)) return 0;
+    final bool isWeekend =
+        date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+    final int raw = isWeekend ? weekendMinutes : weekdayMinutes;
+    final double factor = (100 - bufferPercent.clamp(0, 50)) / 100.0;
+    return (raw * factor).round().clamp(30, 840);
+  }
+
+  /// Raw configured capacity for a calendar date (before buffer deduction).
+  int rawMinutesForDate(DateTime date) {
+    if (restWeekdays.contains(date.weekday)) return 0;
+    final bool isWeekend =
+        date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+    return isWeekend ? weekendMinutes : weekdayMinutes;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'weekdayMinutes': weekdayMinutes,
+        'weekendMinutes': weekendMinutes,
+        'bufferPercent': bufferPercent,
+        'startHour': startHour,
+        'strategy': strategy.index,
+        'restWeekdays': restWeekdays,
+        'autoInsertRevisions': autoInsertRevisions,
+        'revisionEveryNTasks': revisionEveryNTasks,
+        'syncCompletionToSyllabus': syncCompletionToSyllabus,
+      };
+
+  factory PlannerRules.fromJson(Map<String, dynamic> json) {
+    final int stratIdx = (json['strategy'] as num?)?.toInt() ?? 1;
+    final List<dynamic> rawRest = json['restWeekdays'] as List<dynamic>? ?? [];
+    return PlannerRules(
+      weekdayMinutes:
+          ((json['weekdayMinutes'] as num?)?.toInt() ?? 240).clamp(30, 840),
+      weekendMinutes:
+          ((json['weekendMinutes'] as num?)?.toInt() ?? 330).clamp(30, 840),
+      bufferPercent:
+          ((json['bufferPercent'] as num?)?.toInt() ?? 15).clamp(0, 35),
+      startHour: ((json['startHour'] as num?)?.toInt() ?? 9).clamp(5, 16),
+      strategy: PlanStrategy
+          .values[stratIdx.clamp(0, PlanStrategy.values.length - 1)],
+      restWeekdays: rawRest
+          .whereType<num>()
+          .map((n) => n.toInt())
+          .where((d) => d >= 1 && d <= 7)
+          .toList(),
+      autoInsertRevisions: json['autoInsertRevisions'] as bool? ?? true,
+      revisionEveryNTasks:
+          ((json['revisionEveryNTasks'] as num?)?.toInt() ?? 3).clamp(2, 6),
+      syncCompletionToSyllabus:
+          json['syncCompletionToSyllabus'] as bool? ?? true,
+    );
+  }
+}
+
+/// One scheduled study task on a specific calendar date.
+class PlannedTask {
+  final String id;
+  String dateKey; // YYYY-MM-DD
+  String timeSlot; // e.g., "09:00 AM"
+  String subjectName;
+  String chapterTitle;
+  String title;
+  int durationMinutes;
+  int colorIndex;
+  PlanTaskType taskType;
+  bool isCompleted;
+  bool isAutoGenerated;
+  String notes;
+
+  // Optional links back to Syllabus items
+  String? subjectId;
+  String? chapterId;
+  String? topicId;
+
+  PlannedTask({
+    required this.id,
+    required this.dateKey,
+    required this.timeSlot,
+    required this.subjectName,
+    required this.chapterTitle,
+    required this.title,
+    required this.durationMinutes,
+    this.colorIndex = 0,
+    this.taskType = PlanTaskType.study,
+    this.isCompleted = false,
+    this.isAutoGenerated = false,
+    this.notes = '',
+    this.subjectId,
+    this.chapterId,
+    this.topicId,
+  });
+
+  Color get color =>
+      kSubjectColors[colorIndex.clamp(0, kSubjectColors.length - 1)];
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'dateKey': dateKey,
+        'timeSlot': timeSlot,
+        'subjectName': subjectName,
+        'chapterTitle': chapterTitle,
+        'title': title,
+        'durationMinutes': durationMinutes,
+        'colorIndex': colorIndex,
+        'taskType': taskType.index,
+        'isCompleted': isCompleted,
+        'isAutoGenerated': isAutoGenerated,
+        'notes': notes,
+        'subjectId': subjectId,
+        'chapterId': chapterId,
+        'topicId': topicId,
+      };
+
+  factory PlannedTask.fromJson(Map<String, dynamic> json) {
+    final int typeIdx = (json['taskType'] as num?)?.toInt() ?? 0;
+    return PlannedTask(
+      id: json['id'] as String? ?? '',
+      dateKey: json['dateKey'] as String? ?? dateToKey(DateTime.now()),
+      timeSlot: json['timeSlot'] as String? ?? '09:00 AM',
+      subjectName: json['subjectName'] as String? ?? 'General',
+      chapterTitle: json['chapterTitle'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      durationMinutes:
+          ((json['durationMinutes'] as num?)?.toInt() ?? 45).clamp(10, 360),
+      colorIndex: (json['colorIndex'] as num?)?.toInt() ?? 0,
+      taskType: PlanTaskType
+          .values[typeIdx.clamp(0, PlanTaskType.values.length - 1)],
+      isCompleted: json['isCompleted'] as bool? ?? false,
+      isAutoGenerated: json['isAutoGenerated'] as bool? ?? false,
+      notes: json['notes'] as String? ?? '',
+      subjectId: json['subjectId'] as String?,
+      chapterId: json['chapterId'] as String?,
+      topicId: json['topicId'] as String?,
+    );
+  }
+}
+
+/// Real-time exam readiness & schedule feasibility analysis.
+class PlanFeasibilityReport {
+  final int daysUntilExam;
+  final int studyDaysAvailable;
+  final int totalCapacityMinutes;
+  final int remainingSyllabusMinutes;
+  final int requiredMinutesPerStudyDay;
+  final int avgConfiguredMinutesPerStudyDay;
+  final int surplusMinutes; // Positive = spare time, Negative = deficit
+  final String statusLabel; // Ahead, On Track, Tight, Overloaded
+
+  const PlanFeasibilityReport({
+    required this.daysUntilExam,
+    required this.studyDaysAvailable,
+    required this.totalCapacityMinutes,
+    required this.remainingSyllabusMinutes,
+    required this.requiredMinutesPerStudyDay,
+    required this.avgConfiguredMinutesPerStudyDay,
+    required this.surplusMinutes,
+    required this.statusLabel,
+  });
+
+  double get utilizationRatio {
+    if (totalCapacityMinutes <= 0) {
+      return remainingSyllabusMinutes > 0 ? 1.5 : 0.0;
+    }
+    return remainingSyllabusMinutes / totalCapacityMinutes;
+  }
+}
+
+/// Internal candidate topic used while generating a smart study plan.
+class _CandidateTopic {
+  final SubjectItem subject;
+  final ChapterItem chapter;
+  final TopicItem topic;
+  final int neededMinutes;
+
+  const _CandidateTopic({
+    required this.subject,
+    required this.chapter,
+    required this.topic,
+    required this.neededMinutes,
+  });
+}
+
+/// Formats any DateTime as a stable YYYY-MM-DD key.
+String dateToKey(DateTime date) {
+  final String y = date.year.toString().padLeft(4, '0');
+  final String m = date.month.toString().padLeft(2, '0');
+  final String d = date.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
+}
+
+/// Parses a YYYY-MM-DD key back into a local midnight DateTime.
+DateTime keyToDate(String key) {
+  final List<String> parts = key.split('-');
+  if (parts.length != 3) {
+    final DateTime now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+  final int y = int.tryParse(parts[0]) ?? DateTime.now().year;
+  final int m = int.tryParse(parts[1]) ?? DateTime.now().month;
+  final int d = int.tryParse(parts[2]) ?? DateTime.now().day;
+  return DateTime(y, m, d);
+}
+
+/// Converts minutes-from-midnight (e.g., 540) into "09:00 AM".
+String formatClockFromMinutes(int minutesFromMidnight) {
+  final int clamped = minutesFromMidnight % (24 * 60);
+  final int hour24 = clamped ~/ 60;
+  final int min = clamped % 60;
+  final String period = hour24 >= 12 ? 'PM' : 'AM';
+  final int hour12 = hour24 == 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24);
+  return '${hour12.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')} $period';
+}
+
+/// Central controller for Smart Study Planning, Rescheduling, and Offline Persistence.
+class PlannerController extends ChangeNotifier {
+  static const String _kPlannerStorageKey = 'sp_planner_data_v1';
+
+  int _idSeed = 0;
+  PlannerRules rules = const PlannerRules();
+  List<PlannedTask> tasks = [];
+
+  String _nextId() {
+    _idSeed++;
+    return 'pt_${DateTime.now().microsecondsSinceEpoch}_$_idSeed';
+  }
+
+  DateTime get todayDate {
+    final DateTime now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  String get todayKey => dateToKey(todayDate);
+
+  // ---- QUERY GETTERS ----
+
+  List<PlannedTask> tasksForDate(DateTime date) {
+    final String key = dateToKey(date);
+    return tasks.where((t) => t.dateKey == key).toList();
+  }
+
+  List<PlannedTask> get todayTasks => tasksForDate(todayDate);
+
+  int plannedMinutesForDate(DateTime date) =>
+      tasksForDate(date).fold(0, (sum, t) => sum + t.durationMinutes);
+
+  int completedMinutesForDate(DateTime date) => tasksForDate(date)
+      .where((t) => t.isCompleted)
+      .fold(0, (sum, t) => sum + t.durationMinutes);
+
+  int get completedTodayMinutes => completedMinutesForDate(todayDate);
+
+  int get completedTodayCount =>
+      todayTasks.where((t) => t.isCompleted).length;
+
+  int get pendingTodayCount =>
+      todayTasks.where((t) => !t.isCompleted).length;
+
+  List<PlannedTask> get overdueTasks {
+    final String tKey = todayKey;
+    return tasks
+        .where((t) => !t.isCompleted && t.dateKey.compareTo(tKey) < 0)
+        .toList();
+  }
+
+  int get totalCompletedPlannedMinutes => tasks
+      .where((t) => t.isCompleted)
+      .fold(0, (sum, t) => sum + t.durationMinutes);
+
+  /// Computes a live Feasibility & Pace Forecast against your Exam Date and Syllabus.
+  PlanFeasibilityReport computeFeasibility({
+    required DateTime examDate,
+    required SyllabusController syllabus,
+  }) {
+    final DateTime start = todayDate;
+    final DateTime target =
+        DateTime(examDate.year, examDate.month, examDate.day);
+    final int rawDays = target.difference(start).inDays;
+    final int daysLeft = rawDays < 1 ? 1 : rawDays;
+
+    int studyDays = 0;
+    int totalUsable = 0;
+    for (int i = 0; i < daysLeft; i++) {
+      final DateTime day = start.add(Duration(days: i));
+      final int usable = rules.usableMinutesForDate(day);
+      if (usable > 0) {
+        studyDays++;
+        totalUsable += usable;
+      }
+    }
+
+    final int remainingMins = syllabus.remainingMinutes;
+    final int requiredPerDay =
+        studyDays == 0 ? remainingMins : (remainingMins / studyDays).ceil();
+    final int avgConfigured =
+        studyDays == 0 ? 0 : (totalUsable / studyDays).round();
+    final int surplus = totalUsable - remainingMins;
+
+    String status;
+    if (remainingMins == 0) {
+      status = 'Ahead';
+    } else if (totalUsable == 0 || remainingMins > totalUsable * 1.15) {
+      status = 'Overloaded';
+    } else if (remainingMins > totalUsable * 0.88) {
+      status = 'Tight';
+    } else if (remainingMins <= totalUsable * 0.65) {
+      status = 'Ahead';
+    } else {
+      status = 'On Track';
+    }
+
+    return PlanFeasibilityReport(
+      daysUntilExam: rawDays < 0 ? 0 : rawDays,
+      studyDaysAvailable: studyDays,
+      totalCapacityMinutes: totalUsable,
+      remainingSyllabusMinutes: remainingMins,
+      requiredMinutesPerStudyDay: requiredPerDay,
+      avgConfiguredMinutesPerStudyDay: avgConfigured,
+      surplusMinutes: surplus,
+      statusLabel: status,
+    );
+  }
+
+  // ---- LOAD & SAVE ----
+
+  Future<void> load({
+    required SyllabusController syllabus,
+    required DateTime examDate,
+  }) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(_kPlannerStorageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final Map<String, dynamic> decoded =
+            jsonDecode(raw) as Map<String, dynamic>;
+        if (decoded['rules'] is Map<String, dynamic>) {
+          rules =
+              PlannerRules.fromJson(decoded['rules'] as Map<String, dynamic>);
+        }
+        final List<dynamic> rawTasks =
+            decoded['tasks'] as List<dynamic>? ?? [];
+        tasks = rawTasks
+            .whereType<Map<String, dynamic>>()
+            .map(PlannedTask.fromJson)
+            .toList();
+      } else {
+        // First-time launch: generate a starter smart plan automatically
+        generateSmartPlan(
+          syllabus: syllabus,
+          examDate: examDate,
+          keepManualTasks: true,
+        );
+      }
+    } catch (_) {
+      tasks = [];
+    }
+    notifyListeners();
+  }
+
+  Future<void> _save() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String encoded = jsonEncode({
+        'rules': rules.toJson(),
+        'tasks': tasks.map((t) => t.toJson()).toList(),
+      });
+      await prefs.setString(_kPlannerStorageKey, encoded);
+    } catch (_) {
+      // Ignore storage write errors safely.
+    }
+  }
+
+  // ---- RULES UPDATE ----
+
+  void updateRules(PlannerRules newRules) {
+    rules = newRules;
+    notifyListeners();
+    _save();
+  }
+
+  // ---- TASK CRUD ----
+
+  void addTask({
+    required DateTime date,
+    required String timeSlot,
+    required String subjectName,
+    required String chapterTitle,
+    required String title,
+    required int durationMinutes,
+    required int colorIndex,
+    required PlanTaskType taskType,
+    String notes = '',
+    String? subjectId,
+    String? chapterId,
+    String? topicId,
+  }) {
+    tasks.add(
+      PlannedTask(
+        id: _nextId(),
+        dateKey: dateToKey(date),
+        timeSlot: timeSlot,
+        subjectName: subjectName.trim().isEmpty ? 'General' : subjectName.trim(),
+        chapterTitle: chapterTitle.trim(),
+        title: title.trim(),
+        durationMinutes: durationMinutes.clamp(10, 360),
+        colorIndex: colorIndex,
+        taskType: taskType,
+        isAutoGenerated: false,
+        notes: notes.trim(),
+        subjectId: subjectId,
+        chapterId: chapterId,
+        topicId: topicId,
+      ),
+    );
+    notifyListeners();
+    _save();
+  }
+
+  void updateTask({
+    required String taskId,
+    required DateTime date,
+    required String timeSlot,
+    required String subjectName,
+    required String chapterTitle,
+    required String title,
+    required int durationMinutes,
+    required int colorIndex,
+    required PlanTaskType taskType,
+    required String notes,
+  }) {
+    for (final PlannedTask t in tasks) {
+      if (t.id == taskId) {
+        t.dateKey = dateToKey(date);
+        t.timeSlot = timeSlot;
+        t.subjectName =
+            subjectName.trim().isEmpty ? 'General' : subjectName.trim();
+        t.chapterTitle = chapterTitle.trim();
+        t.title = title.trim();
+        t.durationMinutes = durationMinutes.clamp(10, 360);
+        t.colorIndex = colorIndex;
+        t.taskType = taskType;
+        t.notes = notes.trim();
+        break;
+      }
+    }
+    notifyListeners();
+    _save();
+  }
+
+  void deleteTask(String taskId) {
+    tasks.removeWhere((t) => t.id == taskId);
+    notifyListeners();
+    _save();
+  }
+
+  void toggleTaskCompletion(
+    String taskId, {
+    SyllabusController? syllabus,
+  }) {
+    PlannedTask? target;
+    for (final PlannedTask t in tasks) {
+      if (t.id == taskId) {
+        t.isCompleted = !t.isCompleted;
+        target = t;
+        break;
+      }
+    }
+
+    // Optionally sync completion back to linked Syllabus topic
+    if (target != null &&
+        rules.syncCompletionToSyllabus &&
+        syllabus != null &&
+        target.taskType == PlanTaskType.study &&
+        target.subjectId != null &&
+        target.chapterId != null &&
+        target.topicId != null) {
+      _syncTopicStatus(
+        syllabus: syllabus,
+        subjectId: target.subjectId!,
+        chapterId: target.chapterId!,
+        topicId: target.topicId!,
+        completed: target.isCompleted,
+      );
+    }
+
+    notifyListeners();
+    _save();
+  }
+
+  void _syncTopicStatus({
+    required SyllabusController syllabus,
+    required String subjectId,
+    required String chapterId,
+    required String topicId,
+    required bool completed,
+  }) {
+    for (final SubjectItem sub in syllabus.subjects) {
+      if (sub.id != subjectId) continue;
+      for (final ChapterItem ch in sub.chapters) {
+        if (ch.id != chapterId) continue;
+        for (final TopicItem top in ch.topics) {
+          if (top.id != topicId) continue;
+          syllabus.updateTopic(
+            subjectId: subjectId,
+            chapterId: chapterId,
+            topicId: topicId,
+            title: top.title,
+            status: completed ? TopicStatus.completed : TopicStatus.inProgress,
+            difficulty: top.difficulty,
+            estimatedMinutes: top.estimatedMinutes,
+            isWeak: top.isWeak,
+            notes: top.notes,
+          );
+          return;
+        }
+      }
+    }
+  }
+
+  /// Pushes a single unfinished task forward by 1 day (skipping rest days).
+  void moveTaskToNextStudyDay(String taskId) {
+    for (final PlannedTask t in tasks) {
+      if (t.id == taskId) {
+        DateTime nextDay = keyToDate(t.dateKey).add(const Duration(days: 1));
+        for (int tries = 0; tries < 7; tries++) {
+          if (rules.usableMinutesForDate(nextDay) > 0) break;
+          nextDay = nextDay.add(const Duration(days: 1));
+        }
+        t.dateKey = dateToKey(nextDay);
+        break;
+      }
+    }
+    notifyListeners();
+    _save();
+  }
+
+  /// 1-Tap Smart Rescheduler: moves all overdue unfinished tasks cleanly onto today & future open slots.
+  int rescheduleOverdueTasks() {
+    final List<PlannedTask> missed = overdueTasks;
+    if (missed.isEmpty) return 0;
+
+    final Map<String, int> usedPerDay = {};
+    final String tKey = todayKey;
+    for (final PlannedTask t in tasks) {
+      if (t.dateKey.compareTo(tKey) >= 0) {
+        usedPerDay[t.dateKey] = (usedPerDay[t.dateKey] ?? 0) + t.durationMinutes;
+      }
+    }
+
+    int dayOffset = 0;
+    for (final PlannedTask task in missed) {
+      bool placed = false;
+      while (dayOffset < 60 && !placed) {
+        final DateTime candidate = todayDate.add(Duration(days: dayOffset));
+        final int cap = rules.usableMinutesForDate(candidate);
+        final String key = dateToKey(candidate);
+        final int used = usedPerDay[key] ?? 0;
+
+        if (cap > 0 && (used + task.durationMinutes <= cap || used == 0)) {
+          final int slotStart = rules.startHour * 60 + used;
+          task.dateKey = key;
+          task.timeSlot = formatClockFromMinutes(slotStart);
+          usedPerDay[key] = used + task.durationMinutes;
+          placed = true;
+        } else {
+          dayOffset++;
+        }
+      }
+      if (!placed) {
+        task.dateKey = todayKey;
+      }
+    }
+
+    notifyListeners();
+    _save();
+    return missed.length;
+  }
+
+  // ---- SMART AUTO-PLANNER ENGINE ----
+
+  /// Automatically distributes all unfinished syllabus topics (+ optional revisions) across upcoming days.
+  int generateSmartPlan({
+    required SyllabusController syllabus,
+    required DateTime examDate,
+    bool keepManualTasks = true,
+  }) {
+    final String tKey = todayKey;
+
+    // Keep completed tasks (past & present) and optionally manual future tasks
+    tasks.removeWhere((t) {
+      if (t.isCompleted) return false;
+      if (t.dateKey.compareTo(tKey) < 0) return false;
+      if (keepManualTasks && !t.isAutoGenerated) return false;
+      return true;
+    });
+
+    // 1. Gather all unfinished topics from Syllabus
+    final List<_CandidateTopic> candidates = [];
+    for (final SubjectItem sub in syllabus.subjects) {
+      for (final ChapterItem ch in sub.chapters) {
+        for (final TopicItem top in ch.topics) {
+          if (top.status != TopicStatus.completed) {
+            final int mins = top.remainingMinutes > 0
+                ? top.remainingMinutes
+                : top.estimatedMinutes;
+            candidates.add(
+              _CandidateTopic(
+                subject: sub,
+                chapter: ch,
+                topic: top,
+                neededMinutes: mins.clamp(15, 240),
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    if (candidates.isEmpty) {
+      notifyListeners();
+      _save();
+      return 0;
+    }
+
+    // 2. Order candidates based on selected strategy
+    final List<_CandidateTopic> ordered = _orderCandidates(candidates);
+
+    // 3. Build task queue (including optional auto-revision blocks)
+    final List<PlannedTask> queue = [];
+    int studyCounter = 0;
+    final List<_CandidateTopic> weakOrHardPool = ordered
+        .where((c) => c.topic.isWeak || c.topic.difficulty == DifficultyLevel.hard)
+        .toList();
+    int revPoolIdx = 0;
+
+    for (final _CandidateTopic item in ordered) {
+      queue.add(
+        PlannedTask(
+          id: _nextId(),
+          dateKey: tKey,
+          timeSlot: formatClockFromMinutes(rules.startHour * 60),
+          subjectName: item.subject.name,
+          chapterTitle: item.chapter.title,
+          title: item.topic.title,
+          durationMinutes: item.neededMinutes,
+          colorIndex: item.subject.colorIndex,
+          taskType: PlanTaskType.study,
+          isCompleted: false,
+          isAutoGenerated: true,
+          notes: item.topic.notes,
+          subjectId: item.subject.id,
+          chapterId: item.chapter.id,
+          topicId: item.topic.id,
+        ),
+      );
+      studyCounter++;
+
+      if (rules.autoInsertRevisions &&
+          studyCounter % rules.revisionEveryNTasks == 0) {
+        final _CandidateTopic revSource = weakOrHardPool.isNotEmpty
+            ? weakOrHardPool[revPoolIdx % weakOrHardPool.length]
+            : item;
+        revPoolIdx++;
+        queue.add(
+          PlannedTask(
+            id: _nextId(),
+            dateKey: tKey,
+            timeSlot: formatClockFromMinutes(rules.startHour * 60),
+            subjectName: revSource.subject.name,
+            chapterTitle: revSource.chapter.title,
+            title: 'Active Recall Revision: ${revSource.topic.title}',
+            durationMinutes: 30,
+            colorIndex: revSource.subject.colorIndex,
+            taskType: PlanTaskType.revision,
+            isCompleted: false,
+            isAutoGenerated: true,
+            notes: 'Quick review + key formulas & weak points.',
+            subjectId: revSource.subject.id,
+            chapterId: revSource.chapter.id,
+            topicId: revSource.topic.id,
+          ),
+        );
+      }
+    }
+
+    // 4. Track already-used time per date (from completed/manual tasks)
+    final Map<String, int> usedPerDay = {};
+    final Map<String, int> countPerDay = {};
+    for (final PlannedTask existing in tasks) {
+      usedPerDay[existing.dateKey] =
+          (usedPerDay[existing.dateKey] ?? 0) + existing.durationMinutes;
+      countPerDay[existing.dateKey] = (countPerDay[existing.dateKey] ?? 0) + 1;
+    }
+
+    final int maxPlanHorizon = examDate.difference(todayDate).inDays.clamp(7, 180);
+
+    // 5. Place queued tasks into daily slots respecting capacity & rest days
+    int dayOffset = 0;
+    int placedCount = 0;
+    for (final PlannedTask item in queue) {
+      bool placed = false;
+      while (dayOffset <= maxPlanHorizon + 30 && !placed) {
+        final DateTime date = todayDate.add(Duration(days: dayOffset));
+        final int cap = rules.usableMinutesForDate(date);
+        final String key = dateToKey(date);
+        final int used = usedPerDay[key] ?? 0;
+
+        if (cap > 0 && (used + item.durationMinutes <= cap || used == 0)) {
+          final int breakPadding = (countPerDay[key] ?? 0) * 15;
+          final int slotStart = rules.startHour * 60 + used + breakPadding;
+          item.dateKey = key;
+          item.timeSlot = formatClockFromMinutes(slotStart);
+          tasks.add(item);
+          usedPerDay[key] = used + item.durationMinutes;
+          countPerDay[key] = (countPerDay[key] ?? 0) + 1;
+          placedCount++;
+          placed = true;
+        } else {
+          dayOffset++;
+        }
+      }
+    }
+
+    notifyListeners();
+    _save();
+    return placedCount;
+  }
+
+  List<_CandidateTopic> _orderCandidates(List<_CandidateTopic> input) {
+    final List<_CandidateTopic> list = List<_CandidateTopic>.from(input);
+    switch (rules.strategy) {
+      case PlanStrategy.priorityFirst:
+        list.sort((a, b) {
+          final int prioCmp = b.subject.priority.index
+              .compareTo(a.subject.priority.index);
+          if (prioCmp != 0) return prioCmp;
+          final int weakCmp = (b.topic.isWeak ? 1 : 0)
+              .compareTo(a.topic.isWeak ? 1 : 0);
+          if (weakCmp != 0) return weakCmp;
+          return b.subject.examWeightPercent
+              .compareTo(a.subject.examWeightPercent);
+        });
+        return list;
+
+      case PlanStrategy.hardestFirst:
+        list.sort((a, b) {
+          final int diffCmp = b.topic.difficulty.index
+              .compareTo(a.topic.difficulty.index);
+          if (diffCmp != 0) return diffCmp;
+          return (b.topic.isWeak ? 1 : 0).compareTo(a.topic.isWeak ? 1 : 0);
+        });
+        return list;
+
+      case PlanStrategy.quickWins:
+        list.sort((a, b) => a.neededMinutes.compareTo(b.neededMinutes));
+        return list;
+
+      case PlanStrategy.balancedMix:
+        // Group by subject and interleave round-robin for balanced days
+        final Map<String, List<_CandidateTopic>> buckets = {};
+        for (final _CandidateTopic c in list) {
+          buckets.putIfAbsent(c.subject.id, () => []).add(c);
+        }
+        final List<_CandidateTopic> interleaved = [];
+        bool addedAny = true;
+        int round = 0;
+        while (addedAny) {
+          addedAny = false;
+          for (final List<_CandidateTopic> bucket in buckets.values) {
+            if (round < bucket.length) {
+              interleaved.add(bucket[round]);
+              addedAny = true;
+            }
+          }
+          round++;
+        }
+        return interleaved;
+    }
+  }
+
+  void clearFutureTasks() {
+    final String tKey = todayKey;
+    tasks.removeWhere((t) => !t.isCompleted && t.dateKey.compareTo(tKey) >= 0);
+    notifyListeners();
+    _save();
+  }
+}
