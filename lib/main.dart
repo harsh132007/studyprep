@@ -1,30 +1,47 @@
 import 'package:flutter/material.dart';
 import 'models/app_settings.dart';
 import 'models/syllabus_models.dart';
+import 'models/planner_models.dart';
 import 'theme/app_theme.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/customization_screen.dart';
 import 'screens/syllabus_screen.dart';
+import 'screens/planner_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final AppSettingsController settings = AppSettingsController();
   final SyllabusController syllabus = SyllabusController();
+  final PlannerController planner = PlannerController();
+
   await Future.wait([
     settings.load(),
     syllabus.load(),
   ]);
-  runApp(StudyPrepApp(settings: settings, syllabus: syllabus));
+  await planner.load(
+    syllabus: syllabus,
+    examDate: settings.examDate,
+  );
+
+  runApp(
+    StudyPrepApp(
+      settings: settings,
+      syllabus: syllabus,
+      planner: planner,
+    ),
+  );
 }
 
 class StudyPrepApp extends StatelessWidget {
   final AppSettingsController settings;
   final SyllabusController syllabus;
+  final PlannerController planner;
 
   const StudyPrepApp({
     super.key,
     required this.settings,
     required this.syllabus,
+    required this.planner,
   });
 
   @override
@@ -39,6 +56,7 @@ class StudyPrepApp extends StatelessWidget {
           home: MainNavigationShell(
             settings: settings,
             syllabus: syllabus,
+            planner: planner,
           ),
         );
       },
@@ -65,11 +83,13 @@ class _NavSection {
 class MainNavigationShell extends StatefulWidget {
   final AppSettingsController settings;
   final SyllabusController syllabus;
+  final PlannerController planner;
 
   const MainNavigationShell({
     super.key,
     required this.settings,
     required this.syllabus,
+    required this.planner,
   });
 
   @override
@@ -90,8 +110,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     _NavSection(
       label: 'Planner',
       title: 'Smart Study Planner',
-      description:
-          'Set exam dates, daily study hours, auto-distributed schedules, revision days, and smart rescheduling.',
+      description: 'Auto-distributed schedules, revision blocks, and rescheduling.',
       icon: Icons.calendar_month_outlined,
       selectedIcon: Icons.calendar_month_rounded,
     ),
@@ -155,16 +174,18 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       DashboardScreen(
         settings: s,
         syllabus: widget.syllabus,
+        planner: widget.planner,
         onStartStudyMode: () => _goToTab(3),
         onOpenPlanner: () => _goToTab(1),
         onOpenSyllabus: () => _goToTab(2),
         onOpenAnalytics: () => _goToTab(4),
         onOpenCustomize: _openCustomizationStudio,
       ),
-      _SectionPreviewCard(
-        section: _sections[1],
-        accentColor: primary,
-        palette: palette,
+      PlannerScreen(
+        settings: s,
+        syllabus: widget.syllabus,
+        planner: widget.planner,
+        onStartStudyMode: () => _goToTab(3),
       ),
       SyllabusScreen(
         settings: s,
