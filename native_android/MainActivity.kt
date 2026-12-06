@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
@@ -165,6 +166,7 @@ object FocusGuardManager {
         editor.apply()
 
         scheduleEndAlarm(context, endTimeMillis)
+        FocusAccessibilityService.instance?.onGuardStarted()
     }
 
     fun stopFocusGuard(context: Context, showNotification: Boolean = false) {
@@ -179,6 +181,7 @@ object FocusGuardManager {
             .apply()
 
         cancelEndAlarm(context)
+        FocusAccessibilityService.instance?.onGuardStopped()
 
         if (wasDndEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -287,33 +290,127 @@ class StudyEndReceiver : BroadcastReceiver() {
 }
 
 class FocusAccessibilityService : AccessibilityService() {
+    companion object {
+        @Volatile
+        var instance: FocusAccessibilityService? = null
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
     private var lastRedirectTime: Long = 0L
+    private var lastToastTime: Long = 0L
+
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            if (FocusGuardManager.isActive(this@FocusAccessibilityService) &&
+                FocusGuardManager.isBlockerEnabled(this@FocusAccessibilityService)
+            ) {
+                inspectVisibleWindows()
+                handler.postDelayed(this, 450L)
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        if (FocusGuardManager.isActive(this) && FocusGuardManager.isBlockerEnabled(this)) {
+            onGuardStarted()
+        }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(watchdogRunnable)
+        if (instance == this) instance = null
+        super.onDestroy()
+    }
+
+    fun onGuardStarted() {
+        handler.removeCallbacks(watchdogRunnable)
+        handler.post(watchdogRunnable)
+    }
+
+    fun onGuardStopped() {
+        handler.removeCallbacks(watchdogRunnable)
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            return
-        }
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg.isBlank()) return
-
+        if (event == null) return
         if (!FocusGuardManager.isActive(this)) return
         if (!FocusGuardManager.isBlockerEnabled(this)) return
 
-        if (isPackageAllowed(pkg)) return
+        val pkg = event.packageName?.toString()
+        if (!pkg.isNullOrBlank()) {
+            evaluatePackage(pkg)
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) {
+            inspectVisibleWindows()
+        }
+    }
 
+    private fun inspectVisibleWindows() {
+        if (!FocusGuardManager.isActive(this) || !FocusGuardManager.isBlockerEnabled(this)) {
+            return
+        }
+        try {
+            val activePkg = rootInActiveWindow?.packageName?.toString()
+            if (!activePkg.isNullOrBlank() && !isPackageAllowed(activePkg)) {
+                enforceBlock(activePkg)
+                return
+            }
+
+            val windowList = windows ?: return
+            for (w in windowList) {
+                if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    val wPkg = w.root?.packageName?.toString()
+                    if (!wPkg.isNullOrBlank() && !isPackageAllowed(wPkg)) {
+                        enforceBlock(wPkg)
+                        return
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun evaluatePackage(pkg: String) {
+        if (!isPackageAllowed(pkg)) {
+            enforceBlock(pkg)
+        }
+    }
+
+    private fun enforceBlock(pkg: String) {
         val now = System.currentTimeMillis()
-        if (now - lastRedirectTime < 750L) return
+        if (now - lastRedirectTime < 350L) return
         lastRedirectTime = now
 
-        val appLabel = resolveAppName(pkg)
-        FocusGuardManager.recordBlockedAttempt(this, pkg, appLabel)
+        val isLauncher = isHomeLauncher(pkg)
+        val appLabel = if (isLauncher) "Minimize / Home Screen" else resolveAppName(pkg)
 
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(
-                applicationContext,
-                "StudyPrep Focus Mode: $appLabel is blocked",
-                Toast.LENGTH_SHORT
-            ).show()
+        if (!isLauncher) {
+            FocusGuardManager.recordBlockedAttempt(this, pkg, appLabel)
+        }
+
+        if (now - lastToastTime > 1600L) {
+            lastToastTime = now
+            handler.post {
+                Toast.makeText(
+                    applicationContext,
+                    if (isLauncher) {
+                        "StudyPrep Locked: Use Allowed Apps dock inside StudyPrep"
+                    } else {
+                        "StudyPrep Focus Mode: $appLabel is blocked"
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        // Dismiss floating windows / recents if open, then snap StudyPrep straight back to front
+        try {
+            performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        } catch (_: Exception) {
         }
 
         try {
@@ -321,26 +418,42 @@ class FocusAccessibilityService : AccessibilityService() {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
                 )
             }
             if (launchIntent != null) {
                 startActivity(launchIntent)
-            } else {
-                performGlobalAction(GLOBAL_ACTION_HOME)
             }
         } catch (_: Exception) {
-            performGlobalAction(GLOBAL_ACTION_HOME)
         }
     }
 
     override fun onInterrupt() {
+        handler.removeCallbacks(watchdogRunnable)
+    }
+
+    private fun isHomeLauncher(pkg: String): Boolean {
+        if (pkg == "com.miui.home" ||
+            pkg == "com.android.launcher" ||
+            pkg == "com.android.launcher3" ||
+            pkg == "com.google.android.apps.nexuslauncher" ||
+            pkg == "com.sec.android.app.launcher" ||
+            pkg == "com.oppo.launcher" ||
+            pkg == "com.bbk.launcher2"
+        ) {
+            return true
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val homePkg = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+        return homePkg != null && pkg == homePkg
     }
 
     private fun isPackageAllowed(pkg: String): Boolean {
         if (pkg == packageName) return true
 
-        // Essential Android system surfaces so navigation & keyboards never freeze
+        // Essential Android system UI & permissions so touch/back/volume never lock up
         if (pkg == "com.android.systemui" ||
             pkg == "android" ||
             pkg == "com.google.android.permissioncontroller" ||
@@ -351,12 +464,6 @@ class FocusAccessibilityService : AccessibilityService() {
             return true
         }
 
-        // Allow default Home launcher so user can switch between StudyPrep and allowed apps
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val homePkg = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo?.packageName
-        if (homePkg != null && pkg == homePkg) return true
-
         // Allow enabled keyboards / input methods
         try {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -366,7 +473,10 @@ class FocusAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
         }
 
-        // Allow user-whitelisted apps selected in Study Mode
+        // Home Launcher & Recent Apps are STRICTLY BLOCKED (prevents minimizing!)
+        if (isHomeLauncher(pkg)) return false
+
+        // Allow ONLY the user's selected apps from Study Mode
         val allowed = FocusGuardManager.getAllowedPackages(this)
         return allowed.contains(pkg)
     }
@@ -417,7 +527,7 @@ class MainActivity : FlutterActivity() {
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             startActivity(intent)
                             result.success(true)
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             result.success(false)
                         }
                     }
@@ -428,7 +538,7 @@ class MainActivity : FlutterActivity() {
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             startActivity(intent)
                             result.success(true)
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             result.success(false)
                         }
                     }
@@ -441,7 +551,7 @@ class MainActivity : FlutterActivity() {
                             }
                             startActivity(intent)
                             result.success(true)
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             result.success(false)
                         }
                     }
