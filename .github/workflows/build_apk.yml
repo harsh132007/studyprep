@@ -5,6 +5,10 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+concurrency:
+  group: build-studyprep-apk
+  cancel-in-progress: true
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -37,14 +41,24 @@ jobs:
       - name: Install packages
         run: flutter pub get
 
-      - name: Build Android APK
-        run: flutter build apk --release
+      - name: Build Smaller Split APKs
+        run: flutter build apk --release --split-per-abi
 
-      - name: Rename APK to StudyPrep.apk
-        run: cp build/app/outputs/flutter-apk/app-release.apk StudyPrep.apk
+      - name: Rename APKs
+        run: |
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk StudyPrep-64bit.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk StudyPrep-32bit.apk
 
-      - name: Upload StudyPrep.apk
+      - name: Upload StudyPrep (64-bit - Recommended)
         uses: actions/upload-artifact@v7
         with:
-          path: StudyPrep.apk
+          name: StudyPrep-64bit
+          path: StudyPrep-64bit.apk
+          archive: false
+
+      - name: Upload StudyPrep (32-bit - Older Tablets)
+        uses: actions/upload-artifact@v7
+        with:
+          name: StudyPrep-32bit
+          path: StudyPrep-32bit.apk
           archive: false
