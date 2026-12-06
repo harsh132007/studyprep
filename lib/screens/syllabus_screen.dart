@@ -467,7 +467,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       value: estimatedMinutes.toDouble(),
                       min: 15,
                       max: 240,
-                      divisions: 15, // 15-minute increments
+                      divisions: 15,
                       onChanged: (v) =>
                           setDialogState(() => estimatedMinutes = v.round()),
                     ),
@@ -797,22 +797,24 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
         final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
         final Color primary = s.accentColor;
 
-        // Keep selected subject valid
-        SubjectItem? selectedSubject;
+        // Keep selected subject valid using a non-nullable matched variable
+        SubjectItem? resolvedSubject;
         if (syl.subjects.isNotEmpty) {
-          selectedSubject = syl.subjects.first;
+          SubjectItem matched = syl.subjects.first;
           if (_selectedSubjectId != null) {
             for (final SubjectItem item in syl.subjects) {
               if (item.id == _selectedSubjectId) {
-                selectedSubject = item;
+                matched = item;
                 break;
               }
             }
           }
-          _selectedSubjectId = selectedSubject.id;
+          resolvedSubject = matched;
+          _selectedSubjectId = matched.id;
         } else {
           _selectedSubjectId = null;
         }
+        final SubjectItem? activeSubject = resolvedSubject;
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -846,79 +848,94 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
 
                 // 3. EMPTY STATE OR RESPONSIVE WORKSPACE
                 Expanded(
-                  child: syl.subjects.isEmpty
+                  child: activeSubject == null
                       ? _buildEmptyState(palette, primary, syl.labels)
-                      : isWide
-                          ? Padding(
-                              padding: EdgeInsets.fromLTRB(pad, 0, pad, 16),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  SizedBox(
-                                    width: 310,
-                                    child: _buildSubjectsList(
-                                      palette: palette,
-                                      syl: syl,
-                                      selectedSubjectId: selectedSubject!.id,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 18),
-                                  Expanded(
-                                    child: _buildSubjectDetailPane(
-                                      palette: palette,
-                                      primary: primary,
-                                      syl: syl,
-                                      subject: selectedSubject,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : Column(
-                              children: [
-                                SizedBox(
-                                  height: 92,
-                                  child: ListView.separated(
-                                    padding:
-                                        EdgeInsets.symmetric(horizontal: pad),
-                                    scrollDirection: Axis.horizontal,
-                                    itemCount: syl.subjects.length,
-                                    separatorBuilder: (_, __) =>
-                                        const SizedBox(width: 10),
-                                    itemBuilder: (context, index) {
-                                      final SubjectItem sub =
-                                          syl.subjects[index];
-                                      final bool isSel =
-                                          sub.id == selectedSubject!.id;
-                                      return _buildCompactSubjectChip(
-                                        subject: sub,
-                                        isSelected: isSel,
-                                        palette: palette,
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Expanded(
-                                  child: Padding(
-                                    padding:
-                                        EdgeInsets.fromLTRB(pad, 0, pad, 14),
-                                    child: _buildSubjectDetailPane(
-                                      palette: palette,
-                                      primary: primary,
-                                      syl: syl,
-                                      subject: selectedSubject!,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                      : _buildSyllabusWorkspace(
+                          isWide: isWide,
+                          pad: pad,
+                          palette: palette,
+                          primary: primary,
+                          syl: syl,
+                          selectedSubject: activeSubject,
+                        ),
                 ),
               ],
             );
           },
         );
       },
+    );
+  }
+
+  Widget _buildSyllabusWorkspace({
+    required bool isWide,
+    required double pad,
+    required AppPalette palette,
+    required Color primary,
+    required SyllabusController syl,
+    required SubjectItem selectedSubject,
+  }) {
+    if (isWide) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(pad, 0, pad, 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 310,
+              child: _buildSubjectsList(
+                palette: palette,
+                syl: syl,
+                selectedSubjectId: selectedSubject.id,
+              ),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: _buildSubjectDetailPane(
+                palette: palette,
+                primary: primary,
+                syl: syl,
+                subject: selectedSubject,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 92,
+          child: ListView.separated(
+            padding: EdgeInsets.symmetric(horizontal: pad),
+            scrollDirection: Axis.horizontal,
+            itemCount: syl.subjects.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final SubjectItem sub = syl.subjects[index];
+              final bool isSel = sub.id == selectedSubject.id;
+              return _buildCompactSubjectChip(
+                subject: sub,
+                isSelected: isSel,
+                palette: palette,
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(pad, 0, pad, 14),
+            child: _buildSubjectDetailPane(
+              palette: palette,
+              primary: primary,
+              syl: syl,
+              subject: selectedSubject,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1220,7 +1237,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ),
                     ),
                     if (sub.weakTopicsCount > 0)
-                      Icon(
+                      const Icon(
                         Icons.flag_rounded,
                         size: 14,
                         color: AppStatusColors.danger,
@@ -1319,7 +1336,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
       ),
       child: Column(
         children: [
-          // Subject Detail Header
           Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
@@ -1404,8 +1420,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
             ),
           ),
           Divider(height: 1, color: palette.border),
-
-          // Chapters & Topics List
           Expanded(
             child: subject.chapters.isEmpty
                 ? Center(
@@ -1604,7 +1618,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1-Tap Status Cycle Button
               InkWell(
                 onTap: () => syl.cycleTopicStatus(
                   subjectId: subject.id,
@@ -1688,7 +1701,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                   ],
                 ),
               ),
-              // Quick action icons
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1780,8 +1792,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               ),
             ],
           ),
-
-          // Expandable Subtopics Checklist
           if (isExpanded) ...[
             const Divider(height: 18),
             ...topic.subtopics.map(
