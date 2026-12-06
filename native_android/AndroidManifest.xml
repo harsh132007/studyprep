@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Completion notification when study timer auto-ends in background -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Allows instant automatic snap-back to StudyPrep on Android 10-15 & HyperOS -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:label="StudyPrep"
@@ -29,7 +31,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Real-time Strict App Blocker Service -->
+        <!-- Real-time Strict App Blocker + Full-Screen Lock Shield Service -->
         <service
             android:name=".FocusAccessibilityService"
             android:label="StudyPrep Focus Guard"
@@ -39,11 +41,14 @@
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
             <meta-data
+                android:name="android.accessibilityservice.AccessibilityService"
+                android:resource="@xml/focus_accessibility_config" />
+            <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/focus_accessibility_config" />
         </service>
 
-        <!-- Automatic Study End Receiver (turns DND & App Blocker OFF automatically) -->
+        <!-- Automatic Study End Receiver (turns DND, Shield & App Blocker OFF automatically) -->
         <receiver
             android:name=".StudyEndReceiver"
             android:exported="false" />
