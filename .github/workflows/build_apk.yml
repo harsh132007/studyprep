@@ -2,7 +2,7 @@ name: Build StudyPrep APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
 
 concurrency:
@@ -12,7 +12,6 @@ concurrency:
 jobs:
   build-android:
     runs-on: ubuntu-latest
-
     steps:
       - name: Download project code
         uses: actions/checkout@v4
@@ -20,23 +19,22 @@ jobs:
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: 'zulu'
           java-version: '17'
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-          cache: true
 
-      - name: Create Android scaffolding if needed
+      - name: Initialize Android & Native Focus Guard
         run: |
-          if [ ! -d "android" ]; then
-            flutter create --platforms=android --org=com.studyprep --project-name=studyprep _temp_scaffold
-            mv _temp_scaffold/android ./android
-            rm -rf _temp_scaffold
-            sed -i 's/android:label="studyprep"/android:label="StudyPrep"/g' android/app/src/main/AndroidManifest.xml
-          fi
+          flutter create --platforms=android .
+          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/kotlin/com/example/studyprep
+          cp native_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp native_android/focus_accessibility_config.xml android/app/src/main/res/xml/focus_accessibility_config.xml
+          cp native_android/MainActivity.kt android/app/src/main/kotlin/com/example/studyprep/MainActivity.kt
 
       - name: Install packages
         run: flutter pub get
@@ -50,15 +48,13 @@ jobs:
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk StudyPrep-32bit.apk
 
       - name: Upload StudyPrep (64-bit - Recommended)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: StudyPrep-64bit
           path: StudyPrep-64bit.apk
-          archive: false
 
       - name: Upload StudyPrep (32-bit - Older Tablets)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: StudyPrep-32bit
           path: StudyPrep-32bit.apk
-          archive: false
