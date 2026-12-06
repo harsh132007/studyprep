@@ -1,0 +1,50 @@
+name: Build StudyPrep APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download project code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Create Android scaffolding if needed
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --platforms=android --org=com.studyprep --project-name=studyprep _temp_scaffold
+            mv _temp_scaffold/android ./android
+            rm -rf _temp_scaffold
+            sed -i 's/android:label="studyprep"/android:label="StudyPrep"/g' android/app/src/main/AndroidManifest.xml
+          fi
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Build Android APK
+        run: flutter build apk --release
+
+      - name: Rename APK to StudyPrep.apk
+        run: cp build/app/outputs/flutter-apk/app-release.apk StudyPrep.apk
+
+      - name: Upload StudyPrep.apk
+        uses: actions/upload-artifact@v7
+        with:
+          path: StudyPrep.apk
+          archive: false
