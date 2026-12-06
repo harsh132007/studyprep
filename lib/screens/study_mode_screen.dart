@@ -271,6 +271,13 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   Future<void> _handleTimerNaturallyEnded() async {
     _tickTimer?.cancel();
     final stopData = await FocusGuardService.stopFocusGuard();
+    if (mounted) {
+  PostStudyTestScreen.launch(
+    context,
+    triggeredFromStudyEnd: true,
+  );
+    }
+    
     await FocusGuardService.saveActiveSessionMeta(null);
 
     final blockedCount = (stopData['sessionBlockedCount'] as int?) ?? 0;
