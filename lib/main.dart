@@ -7,6 +7,7 @@ import 'screens/dashboard_screen.dart';
 import 'screens/customization_screen.dart';
 import 'screens/syllabus_screen.dart';
 import 'screens/planner_screen.dart';
+import 'screens/study_mode_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -125,7 +126,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       label: 'Study',
       title: 'Study Mode',
       description:
-          'Distraction-free Pomodoro and customizable focus timers with break intervals, difficulty ratings, and notes.',
+          'Distraction-free Focus Guard with Auto-DND, Strict App Blocker, and Post-Study Assessment.',
       icon: Icons.timer_outlined,
       selectedIcon: Icons.timer_rounded,
     ),
@@ -191,11 +192,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         settings: s,
         syllabus: widget.syllabus,
       ),
-      _SectionPreviewCard(
-        section: _sections[3],
-        accentColor: primary,
-        palette: palette,
-      ),
+      const StudyModeScreen(),
       _SectionPreviewCard(
         section: _sections[4],
         accentColor: primary,
