@@ -5,14 +5,16 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/keyless_web_engine.dart';
+
 class QuizQuestion {
   final String id;
   final String question;
   final List<String> options;
   final int correctIndex;
   final String subtopic;
-  final String skillType; // Conceptual, Application, Recall, Problem Solving
-  final int difficulty; // 1 = Easy, 2 = Medium, 3 = Hard
+  final String skillType;
+  final int difficulty;
   final String explanation;
   final List<String> keywords;
 
@@ -166,7 +168,6 @@ class WeakAreaInsight {
   }
 }
 
-/// Entry stored in the Student's Mistake Notebook for spaced re-testing.
 class MistakeItem {
   final String id;
   final String subject;
@@ -174,7 +175,7 @@ class MistakeItem {
   final QuizQuestion question;
   final int? lastWrongOptionIndex;
   final int missCount;
-  final int streakCorrect; // Graduates to mastered once streakCorrect >= 2
+  final int streakCorrect;
   final bool isMastered;
   final int lastSeenMillis;
 
@@ -405,9 +406,7 @@ class AssessmentAnalyzer {
         }
       }
 
-      if (a.timeSpentSeconds > 45) {
-        slowQuestionCount++;
-      }
+      if (a.timeSpentSeconds > 45) slowQuestionCount++;
 
       bySubtopic.putIfAbsent(a.question.subtopic, () => []).add(a);
       bySkill.putIfAbsent(a.question.skillType, () => []).add(a);
@@ -433,8 +432,6 @@ class AssessmentAnalyzer {
     final double ratingOutOf10 = double.parse(
       rawRating.clamp(1.0, 10.0).toStringAsFixed(1),
     );
-
-    final String masteryLabel = _masteryLabelFor(ratingOutOf10);
 
     final List<WeakAreaInsight> weakAreas = [];
     final List<String> strongAreas = [];
@@ -488,7 +485,6 @@ class AssessmentAnalyzer {
     weakAreas.sort((a, b) => a.accuracyPercent.compareTo(b.accuracyPercent));
 
     final List<String> improvementSteps = [];
-
     final List<WeakAreaInsight> weakSubtopics =
         weakAreas.where((w) => w.category == 'Subtopic').toList();
     if (weakSubtopics.isNotEmpty) {
@@ -501,39 +497,36 @@ class AssessmentAnalyzer {
       );
     }
 
-    final List<WeakAreaInsight> weakSkills =
-        weakAreas.where((w) => w.category == 'Skill').toList();
-    for (final WeakAreaInsight ws in weakSkills.take(2)) {
+    for (final WeakAreaInsight ws
+        in weakAreas.where((w) => w.category == 'Skill').take(2)) {
       improvementSteps.add('${ws.areaName} Gap: ${ws.advice}');
     }
 
     if (rushedWrongCount >= 2) {
       improvementSteps.add(
-        'Slow Down on Question Stems: You answered $rushedWrongCount wrong questions in under 6 seconds—watch out for keywords like "NOT", "except", or unit conversions.',
+        'Slow Down on Question Stems: You answered $rushedWrongCount wrong questions in under 6 seconds—watch for keywords like "NOT" or unit conversions.',
       );
     }
-
     if (slowQuestionCount >= 3) {
       improvementSteps.add(
-        'Build Recall Speed: $slowQuestionCount questions took over 45 seconds. Create a 1-page formula/concept sheet for "$chapter" and drill it for 10 minutes tomorrow.',
+        'Build Recall Speed: $slowQuestionCount questions took over 45 seconds. Create a 1-page formula/concept sheet for "$chapter" and drill it tomorrow.',
       );
     }
-
     if (skipped > 0) {
       improvementSteps.add(
-        'Eliminate Unattempted Gaps: You skipped $skipped question(s). Read their explanations below and add those specific subtopics to your next revision block.',
+        'Eliminate Unattempted Gaps: You skipped $skipped question(s). Read their explanations below and add them to your next revision block.',
       );
     }
 
     if (improvementSteps.isEmpty) {
       improvementSteps.add(
-        'Excellent mastery of "$chapter"! Lock it into long-term memory with a quick 10-minute spaced-repetition review in 3 days and try Exam-Level difficulty next.',
+        'Excellent mastery of "$chapter"! Lock it into long-term memory with a quick 10-minute review in 3 days.',
       );
     } else {
       final int recMinutes =
           ratingOutOf10 < 5.0 ? 35 : (ratingOutOf10 < 7.5 ? 20 : 12);
       improvementSteps.add(
-        'Recommended Next Step: Spend ~$recMinutes minutes revising the highlighted wrong answers below, then retake a fresh 10–15 question test to push "$chapter" above 8.5/10.',
+        'Recommended Next Step: Spend ~$recMinutes minutes revising the highlighted wrong answers below, then retake a fresh test to push "$chapter" above 8.5/10.',
       );
     }
 
@@ -550,7 +543,7 @@ class AssessmentAnalyzer {
       skippedCount: skipped,
       accuracyPercent: accuracyRatio * 100.0,
       ratingOutOf10: ratingOutOf10,
-      masteryLabel: masteryLabel,
+      masteryLabel: _masteryLabelFor(ratingOutOf10),
       avgSecondsPerQuestion: avgSec,
       usedAiEngine: usedAiEngine,
       attempts: attempts,
@@ -584,7 +577,6 @@ class AssessmentAnalyzer {
   }
 }
 
-/// Persistent offline store for all post-study test reports, Mistake Notebook, & Gemini API key.
 class AssessmentStore extends ChangeNotifier {
   AssessmentStore._();
   static final AssessmentStore instance = AssessmentStore._();
@@ -655,7 +647,6 @@ class AssessmentStore extends ChangeNotifier {
         _mistakes = [];
       }
     } else if (_reports.isNotEmpty) {
-      // Backfill Mistake Notebook from existing reports automatically
       for (final AssessmentReport rep in _reports.reversed) {
         _ingestMistakesFromReport(rep);
       }
@@ -800,7 +791,11 @@ class AssessmentStore extends ChangeNotifier {
   }
 }
 
-/// 3-Tier Topic-Accurate Quiz Engine
+/// Zero-API-Key Multi-Layer Quiz Engine:
+/// 1) StudyPrep Cloud AI Relay (developer key stored safely on Google Apps Script)
+/// 2) Optional Personal Gemini Key (if set)
+/// 3) Live Mobile Internet Knowledge Engine (Wikipedia public API — 0 API key needed!)
+/// 4) Offline Notes-to-MCQ & Built-in Chapter Bank (when completely offline)
 class QuizGeneratorService {
   static const List<String> _preferredGeminiModels = [
     'gemini-3.5-flash-lite',
@@ -809,85 +804,17 @@ class QuizGeneratorService {
     'gemini-3.6-flash',
   ];
 
-  static Future<List<String>> _discoverFallbackModels(String apiKey) async {
-    final HttpClient client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 10);
-    try {
-      final Uri uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey',
-      );
-      final HttpClientRequest req = await client.getUrl(uri);
-      final HttpClientResponse res =
-          await req.close().timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) return [];
-      final String body = await res.transform(utf8.decoder).join();
-      final Map<String, dynamic> decoded =
-          jsonDecode(body) as Map<String, dynamic>;
-      final List<dynamic> models = decoded['models'] as List<dynamic>? ?? [];
-      final List<String> discovered = [];
-
-      for (final dynamic item in models) {
-        if (item is! Map) continue;
-        final String fullName = (item['name'] ?? '').toString();
-        if (!fullName.startsWith('models/gemini-')) continue;
-        final String shortName = fullName.replaceFirst('models/', '');
-        final String lower = shortName.toLowerCase();
-
-        if (lower.contains('image') ||
-            lower.contains('tts') ||
-            lower.contains('live') ||
-            lower.contains('transcribe') ||
-            lower.contains('embedding') ||
-            lower.contains('audio') ||
-            lower.contains('nano-banana') ||
-            lower.contains('2.0') ||
-            lower.contains('2.5')) {
-          continue;
-        }
-
-        final List<dynamic> methods =
-            item['supportedGenerationMethods'] as List<dynamic>? ?? [];
-        if (methods.any((m) => m.toString() == 'generateContent')) {
-          discovered.add(shortName);
-        }
-      }
-
-      discovered.sort((a, b) {
-        int score(String s) {
-          final String l = s.toLowerCase();
-          if (l.contains('flash-lite')) return 0;
-          if (l.contains('flash')) return 1;
-          if (l.contains('hydrogen')) return 2;
-          return 3;
-        }
-
-        return score(a).compareTo(score(b));
-      });
-      return discovered;
-    } catch (_) {
-      return [];
-    } finally {
-      client.close(force: true);
-    }
-  }
-
   static Future<ApiKeyTestResult> testGeminiKey(String rawKey) async {
     final String key = rawKey.trim();
     if (key.isEmpty) {
       return const ApiKeyTestResult(
         ok: false,
-        message: 'Please paste a Gemini API key first.',
+        message: 'No custom key entered — StudyPrep works automatically without one!',
       );
     }
 
-    final List<String> modelsToTry = List<String>.from(_preferredGeminiModels);
-    final List<String> discovered = await _discoverFallbackModels(key);
-    for (final String m in discovered) {
-      if (!modelsToTry.contains(m)) modelsToTry.add(m);
-    }
-
     String lastError = 'Could not reach Gemini API.';
-    for (final String model in modelsToTry) {
+    for (final String model in _preferredGeminiModels) {
       final HttpClient client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 12);
       try {
@@ -913,15 +840,13 @@ class QuizGeneratorService {
         if (res.statusCode == 200) {
           return ApiKeyTestResult(
             ok: true,
-            message: 'Connected! Ready to generate exact chapter tests ($model).',
+            message: 'Connected! Custom Gemini key ready ($model).',
           );
         }
         lastError = _extractApiError(body, res.statusCode);
-        if (res.statusCode == 400 || res.statusCode == 403) {
-          break;
-        }
+        if (res.statusCode == 400 || res.statusCode == 403) break;
       } on SocketException {
-        lastError = 'No internet connection on this tablet.';
+        lastError = 'No internet connection on this device.';
         break;
       } catch (e) {
         lastError = e.toString().replaceAll('Exception: ', '');
@@ -947,8 +872,28 @@ class QuizGeneratorService {
     final String cleanKey = apiKey.trim();
     final Random rng = Random();
 
+    // LAYER 1: Keyless Cloud AI Relay (students need ZERO API key!)
+    final List<QuizQuestion> relayQuestions =
+        await KeylessWebEngine.generateQuizViaCloudRelay(
+      subject: subject,
+      chapter: chapter,
+      subtopicsInput: subtopicsInput,
+      studyNotesInput: studyNotesInput,
+      examLevel: examLevel,
+      questionCount: safeCount,
+      difficultyMode: difficultyMode,
+    );
+    if (relayQuestions.length >= 10) {
+      return GeneratedQuizResult(
+        questions:
+            relayQuestions.take(safeCount).map((q) => q.shuffled(rng)).toList(),
+        usedAiEngine: true,
+        engineLabel: 'Cloud AI Quiz (No Key Needed)',
+      );
+    }
+
+    // LAYER 2: Optional Personal Gemini Key (if manually saved)
     if (cleanKey.isNotEmpty) {
-      String? aiError;
       try {
         final List<QuizQuestion> aiQuestions = await _generateWithGemini(
           apiKey: cleanKey,
@@ -961,116 +906,101 @@ class QuizGeneratorService {
           difficultyMode: difficultyMode,
         );
         if (aiQuestions.length >= 10) {
-          final List<QuizQuestion> shuffled =
-              aiQuestions.take(safeCount).map((q) => q.shuffled(rng)).toList();
           return GeneratedQuizResult(
-            questions: shuffled,
+            questions:
+                aiQuestions.take(safeCount).map((q) => q.shuffled(rng)).toList(),
             usedAiEngine: true,
             engineLabel: 'AI Custom Chapter Test',
           );
         }
-      } catch (e) {
-        aiError = e.toString().replaceAll('Exception: ', '');
+      } catch (_) {
+        // Fall through seamlessly to Keyless Live Mobile Internet Engine
       }
-
-      final GeneratedQuizResult fallback = _buildOfflineBestMatch(
-        subject: subject,
-        chapter: chapter,
-        subtopicsInput: subtopicsInput,
-        studyNotesInput: studyNotesInput,
-        count: safeCount,
-        difficultyMode: difficultyMode,
-        rng: rng,
-      );
-      return GeneratedQuizResult(
-        questions: fallback.questions,
-        usedAiEngine: false,
-        engineLabel: fallback.engineLabel,
-        noticeMessage:
-            'AI connection failed ($aiError). Using ${fallback.engineLabel}.',
-      );
     }
 
-    return _buildOfflineBestMatch(
+    // LAYER 3: Direct Live Mobile Internet Knowledge Engine (100% Zero API Key!)
+    final List<QuizQuestion> liveWebQuestions =
+        await KeylessWebEngine.generateQuizFromLiveInternet(
       subject: subject,
       chapter: chapter,
       subtopicsInput: subtopicsInput,
-      studyNotesInput: studyNotesInput,
-      count: safeCount,
-      difficultyMode: difficultyMode,
+      targetCount: safeCount,
       rng: rng,
     );
-  }
 
-  static GeneratedQuizResult _buildOfflineBestMatch({
-    required String subject,
-    required String chapter,
-    required String subtopicsInput,
-    required String studyNotesInput,
-    required int count,
-    required String difficultyMode,
-    required Random rng,
-  }) {
-    if (studyNotesInput.trim().length >= 60) {
+    if (liveWebQuestions.isNotEmpty) {
+      final List<QuizQuestion> combined = List<QuizQuestion>.from(liveWebQuestions);
+      if (combined.length < safeCount && studyNotesInput.trim().length >= 50) {
+        final List<QuizQuestion> noteQs = _OfflineNotesQuizBuilder.fromNotes(
+          chapter: chapter,
+          subtopicsInput: subtopicsInput,
+          notes: studyNotesInput,
+          targetCount: safeCount - combined.length,
+          rng: rng,
+        );
+        combined.addAll(noteQs);
+      }
+      if (combined.length < safeCount) {
+        final List<QuizQuestion> extra = _buildOfflineFallback(
+          subject: subject,
+          chapter: chapter,
+          subtopicsInput: subtopicsInput,
+          count: safeCount - combined.length,
+          rng: rng,
+        );
+        combined.addAll(extra);
+      }
+      return GeneratedQuizResult(
+        questions: combined.take(safeCount).toList(),
+        usedAiEngine: true,
+        engineLabel: 'Live Internet Quiz (Key-Free)',
+        noticeMessage:
+            'Generated ${liveWebQuestions.length} live internet question(s) directly on "$chapter" — zero API key required!',
+      );
+    }
+
+    // LAYER 4: Offline Notes-to-MCQ / Offline Fallback (when mobile internet is off)
+    if (studyNotesInput.trim().length >= 50) {
       final List<QuizQuestion> notesQs = _OfflineNotesQuizBuilder.fromNotes(
         chapter: chapter,
         subtopicsInput: subtopicsInput,
         notes: studyNotesInput,
-        targetCount: count,
+        targetCount: safeCount,
         rng: rng,
       );
       if (notesQs.length >= 4) {
         final List<QuizQuestion> combined = List<QuizQuestion>.from(notesQs);
-        if (combined.length < count) {
-          final _OfflineMatchResult extra = _OfflineQuestionBank.buildQuestions(
+        if (combined.length < safeCount) {
+          combined.addAll(_buildOfflineFallback(
             subject: subject,
             chapter: chapter,
             subtopicsInput: subtopicsInput,
-            count: count - combined.length,
-            difficultyMode: difficultyMode,
+            count: safeCount - combined.length,
             rng: rng,
-          );
-          combined.addAll(extra.questions);
+          ));
         }
         return GeneratedQuizResult(
-          questions: combined.take(count).toList(),
+          questions: combined.take(safeCount).toList(),
           usedAiEngine: false,
-          engineLabel: 'Your Notes Quiz (${notesQs.length} from notes)',
-          noticeMessage: notesQs.length >= count
-              ? 'Generated all $count questions directly from your pasted "$chapter" notes!'
-              : 'Built ${notesQs.length} questions from your pasted notes + ${count - notesQs.length} related questions.',
+          engineLabel: 'Your Notes Quiz',
+          noticeMessage:
+              'Built ${notesQs.length} questions directly from your pasted "$chapter" notes!',
         );
       }
     }
 
-    final _OfflineMatchResult match = _OfflineQuestionBank.buildQuestions(
-      subject: subject,
-      chapter: chapter,
-      subtopicsInput: subtopicsInput,
-      count: count,
-      difficultyMode: difficultyMode,
-      rng: rng,
-    );
-
-    String notice;
-    if (match.chapterMatchedCount >= count) {
-      notice =
-          'Offline Chapter Bank matched "$chapter" (${match.chapterMatchedCount}/$count chapter-specific). Add a free Gemini API key for unlimited custom questions.';
-    } else if (match.chapterMatchedCount > 0) {
-      notice =
-          'Offline Bank found ${match.chapterMatchedCount} exact "$chapter" question(s) and filled the rest from $subject. Add a free Gemini API key or paste your notes for 100% exact "$chapter" questions.';
-    } else {
-      notice =
-          'No built-in offline bank for "$chapter" yet—showing related $subject questions. Tap "Set Free Key" (or paste your chapter notes) to get 100% exact "$chapter" questions!';
-    }
-
     return GeneratedQuizResult(
-      questions: match.questions,
+      questions: _buildOfflineFallback(
+        subject: subject,
+        chapter: chapter,
+        subtopicsInput: subtopicsInput,
+        count: safeCount,
+        rng: rng,
+      ),
       usedAiEngine: false,
-      engineLabel: match.chapterMatchedCount > 0
-          ? 'Offline Chapter Match'
-          : 'Offline Fallback Bank',
-      noticeMessage: notice,
+      engineLabel: 'Offline Mode',
+      noticeMessage:
+          'No internet connection detected—using offline practice questions. Turn on mobile data for live chapter tests!',
     );
   }
 
@@ -1085,66 +1015,28 @@ class QuizGeneratorService {
     required String difficultyMode,
   }) async {
     final String subtopicLine = subtopicsInput.trim().isEmpty
-        ? 'Spread questions evenly across the core concepts, formulas, definitions, applications, and common exam traps strictly inside "$chapter".'
+        ? 'Spread questions across core concepts, formulas, definitions, and applications strictly inside "$chapter".'
         : 'Focus specifically on these subtopics inside "$chapter": $subtopicsInput.';
 
     final String notesBlock = studyNotesInput.trim().isEmpty
         ? ''
-        : '\nStudent Study Notes / Key Points (prioritize testing these concepts too):\n"""\n${studyNotesInput.trim().substring(0, min(studyNotesInput.trim().length, 2500))}\n"""\n';
+        : '\nStudent Study Notes:\n"""\n${studyNotesInput.trim().substring(0, min(studyNotesInput.trim().length, 2000))}\n"""\n';
 
     final String prompt = '''
-You are an expert exam professor creating a diagnostic multiple-choice test for a student who JUST finished studying a specific chapter.
-
-Subject: $subject
-EXACT Chapter / Topic Studied: $chapter
-Student Level / Exam: $examLevel
-Difficulty Style: $difficultyMode
-Number of Questions: EXACTLY $questionCount
+Create EXACTLY $questionCount multiple-choice questions strictly on "$chapter" in "$subject" ($examLevel, $difficultyMode).
 $subtopicLine
 $notesBlock
-
-STRICT RELEVANCE RULES (MANDATORY):
-1. 100% of the $questionCount questions MUST belong STRICTLY to the chapter/topic "$chapter" (within "$subject"). NEVER include questions from unrelated chapters.
-2. Each question must have EXACTLY 4 clear, distinct options and 1 unambiguously correct answer.
-3. Vary "correctIndex" randomly across 0, 1, 2, and 3 (do NOT put every correct answer at index 0).
-4. Set "subtopic" to the specific subtopic inside "$chapter" being tested (3 to 5 distinct subtopics across the test so weak areas can be pinpointed accurately).
-5. Set "skillType" to one of: "Conceptual", "Application", "Recall", "Problem Solving".
-6. Set "difficulty" to 1 (Easy), 2 (Medium), or 3 (Hard) matching "$difficultyMode" and "$examLevel".
-7. Give a concise 1–2 sentence "explanation" proving why the correct option is right.
-8. Return ONLY valid JSON matching this exact schema (no markdown fences or extra commentary):
-{
-  "questions": [
-    {
-      "id": "q1",
-      "question": "Specific question strictly about $chapter?",
-      "options": ["Choice A", "Choice B", "Choice C", "Choice D"],
-      "correctIndex": 2,
-      "subtopic": "Specific Subtopic of $chapter",
-      "skillType": "Conceptual",
-      "difficulty": 2,
-      "explanation": "Clear explanation."
-    }
-  ]
-}
+Return ONLY valid JSON:
+{"questions":[{"id":"q1","question":"...","options":["A","B","C","D"],"correctIndex":0,"subtopic":"...","skillType":"Conceptual","difficulty":2,"explanation":"..."}]}
 ''';
 
-    final List<String> modelsToTry = List<String>.from(_preferredGeminiModels);
-    bool triedDiscovery = false;
-    String lastError = 'Unknown AI error';
-
-    int idx = 0;
-    while (idx < modelsToTry.length) {
-      final String model = modelsToTry[idx];
-      idx++;
-
+    for (final String model in _preferredGeminiModels) {
       final HttpClient client = HttpClient();
-      client.connectionTimeout = const Duration(seconds: 25);
-
+      client.connectionTimeout = const Duration(seconds: 20);
       try {
         final Uri uri = Uri.parse(
           'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
         );
-
         final HttpClientRequest request = await client.postUrl(uri);
         request.headers.contentType = ContentType.json;
         request.write(
@@ -1165,52 +1057,30 @@ STRICT RELEVANCE RULES (MANDATORY):
         );
 
         final HttpClientResponse response =
-            await request.close().timeout(const Duration(seconds: 45));
+            await request.close().timeout(const Duration(seconds: 40));
+        if (response.statusCode != 200) continue;
         final String body = await response.transform(utf8.decoder).join();
-
-        if (response.statusCode != 200) {
-          lastError = _extractApiError(body, response.statusCode);
-          if (response.statusCode == 403 ||
-              (response.statusCode == 400 &&
-                  lastError.toLowerCase().contains('api key'))) {
-            throw Exception(lastError);
-          }
-          if (!triedDiscovery && idx >= _preferredGeminiModels.length) {
-            triedDiscovery = true;
-            final List<String> liveModels =
-                await _discoverFallbackModels(apiKey);
-            for (final String lm in liveModels) {
-              if (!modelsToTry.contains(lm)) modelsToTry.add(lm);
-            }
-          }
-          continue;
-        }
-
         final Map<String, dynamic> outer =
             jsonDecode(body) as Map<String, dynamic>;
         final List<dynamic> candidates =
             outer['candidates'] as List<dynamic>? ?? [];
-        if (candidates.isEmpty) {
-          lastError = 'Empty AI response';
-          continue;
-        }
+        if (candidates.isEmpty) continue;
 
-        final Map<String, dynamic> content =
-            candidates.first['content'] as Map<String, dynamic>;
-        final List<dynamic> parts = content['parts'] as List<dynamic>? ?? [];
-
-        final StringBuffer buffer = StringBuffer();
-        for (final dynamic part in parts) {
-          if (part is Map && part['thought'] != true && part['text'] != null) {
-            buffer.write(part['text'].toString());
+        final List<dynamic> parts =
+            (candidates.first['content']?['parts'] as List<dynamic>?) ?? [];
+        final StringBuffer buf = StringBuffer();
+        for (final dynamic p in parts) {
+          if (p is Map && p['thought'] != true && p['text'] != null) {
+            buf.write(p['text'].toString());
           }
         }
-        String rawText = buffer.toString().trim();
-        if (rawText.isEmpty && parts.isNotEmpty && parts.last is Map) {
-          rawText = (parts.last['text'] ?? '').toString().trim();
+        String rawText = buf.toString().trim();
+        if (rawText.startsWith('```json')) rawText = rawText.substring(7);
+        if (rawText.startsWith('```')) rawText = rawText.substring(3);
+        if (rawText.endsWith('```')) {
+          rawText = rawText.substring(0, rawText.length - 3);
         }
-
-        final dynamic parsed = _extractJsonPayload(rawText);
+        final dynamic parsed = jsonDecode(rawText.trim());
         final List<dynamic> qList = parsed is Map<String, dynamic>
             ? (parsed['questions'] as List<dynamic>? ?? [])
             : (parsed is List<dynamic> ? parsed : []);
@@ -1219,54 +1089,14 @@ STRICT RELEVANCE RULES (MANDATORY):
             .whereType<Map>()
             .map((m) => QuizQuestion.fromJson(Map<String, dynamic>.from(m)))
             .toList();
-
-        if (built.length >= 10) {
-          return built;
-        }
-        lastError = 'AI returned fewer than 10 questions';
-      } on SocketException {
-        throw Exception('No internet connection');
-      } catch (e) {
-        lastError = e.toString().replaceAll('Exception: ', '');
-        if (lastError.toLowerCase().contains('api key') ||
-            lastError.contains('HTTP 403')) {
-          rethrow;
-        }
+        if (built.length >= 10) return built;
+      } catch (_) {
+        continue;
       } finally {
         client.close(force: true);
       }
     }
-
-    throw Exception(lastError);
-  }
-
-  static dynamic _extractJsonPayload(String rawText) {
-    String clean = rawText.trim();
-    if (clean.startsWith('```json')) {
-      clean = clean.substring(7);
-    } else if (clean.startsWith('```')) {
-      clean = clean.substring(3);
-    }
-    if (clean.endsWith('```')) {
-      clean = clean.substring(0, clean.length - 3);
-    }
-    clean = clean.trim();
-
-    try {
-      return jsonDecode(clean);
-    } catch (_) {
-      final int firstBrace = clean.indexOf('{');
-      final int lastBrace = clean.lastIndexOf('}');
-      if (firstBrace != -1 && lastBrace > firstBrace) {
-        return jsonDecode(clean.substring(firstBrace, lastBrace + 1));
-      }
-      final int firstBracket = clean.indexOf('[');
-      final int lastBracket = clean.lastIndexOf(']');
-      if (firstBracket != -1 && lastBracket > firstBracket) {
-        return jsonDecode(clean.substring(firstBracket, lastBracket + 1));
-      }
-      rethrow;
-    }
+    return [];
   }
 
   static String _extractApiError(String body, int statusCode) {
@@ -1279,17 +1109,294 @@ STRICT RELEVANCE RULES (MANDATORY):
     } catch (_) {}
     return 'HTTP $statusCode';
   }
+
+  static List<QuizQuestion> _buildOfflineFallback({
+    required String subject,
+    required String chapter,
+    required String subtopicsInput,
+    required int count,
+    required Random rng,
+  }) {
+    final String topic =
+        chapter.trim().isEmpty ? 'this chapter' : chapter.trim();
+    final List<String> subs = subtopicsInput
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    String subAt(int i, String fallback) =>
+        subs.isNotEmpty ? subs[i % subs.length] : fallback;
+
+    final List<QuizQuestion> list = [
+      QuizQuestion(
+        id: 'u1',
+        question:
+            'In "$topic", what best confirms you truly understand a core concept rather than memorizing words?',
+        options: [
+          'Applying the principle to an unfamiliar example without notes',
+          'Re-reading the highlighted paragraph three times',
+          'Copying the textbook heading word for word',
+          'Recognizing the term in the table of contents',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(0, 'Core Principles'),
+        skillType: 'Conceptual',
+        difficulty: 1,
+        explanation:
+            'Transferring a principle to a new unseen example proves conceptual understanding.',
+      ),
+      QuizQuestion(
+        id: 'u2',
+        question:
+            'When solving an exam problem on "${subAt(1, topic)}", which first step prevents avoidable mistakes?',
+        options: [
+          'Identifying given conditions, units, and constraints before solving',
+          'Jumping directly to the longest formula you remember',
+          'Skipping condition checks to save 5 seconds',
+          'Picking the option that looks longest',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(1, 'Problem Framing'),
+        skillType: 'Application',
+        difficulty: 2,
+        explanation:
+            'Most exam errors come from misreading constraints or units before applying a rule.',
+      ),
+      QuizQuestion(
+        id: 'u3',
+        question:
+            'If two concepts in "$topic" seem nearly identical, how do you distinguish them cleanly?',
+        options: [
+          'Compare their validity conditions and an edge case where one fails',
+          'Check which one appeared earlier in the book',
+          'Memorize only the shorter definition',
+          'Assume both always give identical results',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(2, 'Concept Contrast'),
+        skillType: 'Conceptual',
+        difficulty: 2,
+        explanation:
+            'Boundary conditions and counterexamples separate easily confused concepts.',
+      ),
+      QuizQuestion(
+        id: 'u4',
+        question:
+            'Which revision schedule gives the strongest long-term memory for "$topic"?',
+        options: [
+          'Spaced active-recall tests at 1 day, 3 days, and 7 days',
+          'Passive re-reading of the full chapter every night',
+          'Highlighting 80% of the textbook page',
+          'Waiting until the night before the exam',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(3, 'Retention Strategy'),
+        skillType: 'Recall',
+        difficulty: 1,
+        explanation:
+            'Spaced active recall strengthens memory retrieval pathways.',
+      ),
+      QuizQuestion(
+        id: 'u5',
+        question:
+            'When a rule in "$topic" produces an unexpected answer, what should you verify FIRST?',
+        options: [
+          'Whether the underlying assumptions or domain limits of that rule hold',
+          'Whether reversing the sign randomly fixes it',
+          'Whether ignoring half the given data simplifies it',
+          'Whether the textbook has a printing error',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(0, 'Assumptions & Limits'),
+        skillType: 'Problem Solving',
+        difficulty: 3,
+        explanation:
+            'Applying a rule outside its valid assumptions is a classic exam trap.',
+      ),
+      QuizQuestion(
+        id: 'u6',
+        question:
+            'How can you quickly verify a multi-step answer in "$topic" during a timed exam?',
+        options: [
+          'Plug the result back into the original condition or test a limiting case',
+          'Check if the number looks round',
+          'Re-read only the final line of scratch work',
+          'Assume the first calculation has no sign error',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(1, 'Verification'),
+        skillType: 'Problem Solving',
+        difficulty: 3,
+        explanation:
+            'Back-substitution and limiting cases catch sign and logic errors immediately.',
+      ),
+      QuizQuestion(
+        id: 'u7',
+        question:
+            'Why do multiple-choice questions on "$topic" include tempting wrong options?',
+        options: [
+          'They match the exact outputs of the most common student misconceptions',
+          'They are chosen purely at random',
+          'They are always the shortest words',
+          'They are meant to be picked when unsure',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(2, 'Exam Traps'),
+        skillType: 'Application',
+        difficulty: 2,
+        explanation:
+            'Spotting common misconceptions lets you eliminate distractors fast.',
+      ),
+      QuizQuestion(
+        id: 'u8',
+        question:
+            'How should you connect "$topic" with earlier chapters in "$subject"?',
+        options: [
+          'Map prerequisite rules feeding into this chapter and future dependent topics',
+          'Treat every chapter as completely isolated facts',
+          'Skip prerequisite links to save time',
+          'Only connect concepts if they share the same page',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(3, 'Topic Synthesis'),
+        skillType: 'Conceptual',
+        difficulty: 2,
+        explanation:
+            'High-weightage exam questions frequently combine ideas across linked chapters.',
+      ),
+      QuizQuestion(
+        id: 'u9',
+        question:
+            'After missing a question on "$topic", what guarantees you will not miss it again?',
+        options: [
+          'Logging why you missed it and re-testing a similar question 24 hours later',
+          'Glancing at the answer letter and closing the app',
+          'Skipping that subtopic completely',
+          'Memorizing only the letter A/B/C/D',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(0, 'Error Analysis'),
+        skillType: 'Application',
+        difficulty: 1,
+        explanation:
+            'Error notebooks paired with delayed re-testing permanently remove recurring weak spots.',
+      ),
+      QuizQuestion(
+        id: 'u10',
+        question:
+            'What exposes the "illusion of competence" right after finishing "$topic"?',
+        options: [
+          'Testing yourself from a blank page without looking at solved examples',
+          'Watching a summary video at 2x speed',
+          'Reading solved examples while nodding along',
+          'Organizing colored pens before studying',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(1, 'Active Recall'),
+        skillType: 'Conceptual',
+        difficulty: 2,
+        explanation:
+            'Blank-page testing immediately separates recognition from true mastery.',
+      ),
+      QuizQuestion(
+        id: 'u11',
+        question:
+            'Which summary format makes "$topic" fastest to revise 1 day before the exam?',
+        options: [
+          'A 1-page flowchart or comparison table highlighting exceptions & key rules',
+          'Copying 6 full textbook pages word for word',
+          'Unlabeled sketches without formulas',
+          'Long unstructured paragraphs',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(2, 'Visual Synthesis'),
+        skillType: 'Recall',
+        difficulty: 1,
+        explanation:
+            'Structured comparison tables compress relationships and exceptions for rapid recall.',
+      ),
+      QuizQuestion(
+        id: 'u12',
+        question:
+            'When a question in "$topic" uses words like "ONLY", "ALWAYS", or "EXCEPT", what should you do?',
+        options: [
+          'Test every choice against counterexamples and check the exact qualifier',
+          'Ignore the qualifier and pick the first familiar phrase',
+          'Always pick option C',
+          'Skip the question immediately',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(3, 'Critical Elimination'),
+        skillType: 'Problem Solving',
+        difficulty: 2,
+        explanation:
+            'Qualifiers flip truth values and are one of the top causes of negative marks.',
+      ),
+      QuizQuestion(
+        id: 'u13',
+        question:
+            'When are you ready to switch "$topic" from untimed practice to timed exam sprints?',
+        options: [
+          'After scoring consistently above 80% accuracy with clear reasoning',
+          'Right after skimming the chapter titles once',
+          'Before solving any basic examples',
+          'Only after forgetting the formulas',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(0, 'Mastery Readiness'),
+        skillType: 'Application',
+        difficulty: 2,
+        explanation:
+            'Accuracy must come before speed so timed drills reinforce right habits.',
+      ),
+      QuizQuestion(
+        id: 'u14',
+        question:
+            'Taking 45+ seconds to recall a basic definition in "$topic" signals:',
+        options: [
+          'Fragile recall that needs quick flashcard or mistake-drill reinforcement',
+          'Permanent mastery requiring zero review',
+          'That the topic will not appear in exams',
+          'That timing never matters',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(1, 'Retrieval Fluency'),
+        skillType: 'Recall',
+        difficulty: 2,
+        explanation:
+            'Slow retrieval breaks down under exam pressure; brief drills make recall automatic.',
+      ),
+      QuizQuestion(
+        id: 'u15',
+        question:
+            'If one subtopic of "$topic" scores below 50%, what is the highest-impact move?',
+        options: [
+          'Break it into micro-concepts, re-learn the core rule, and re-test within 48 hours',
+          'Avoid it until exam week',
+          'Only re-test chapters you already score 95% on',
+          'Read twice as fast without checking answers',
+        ],
+        correctIndex: 0,
+        subtopic: subAt(2, 'Targeted Remediation'),
+        skillType: 'Problem Solving',
+        difficulty: 1,
+        explanation:
+            'Targeted remediation within 48 hours produces the fastest score jump.',
+      ),
+    ];
+
+    list.shuffle(rng);
+    return list.take(count).map((q) => q.shuffled(rng)).toList();
+  }
 }
 
 class _OfflineNotesQuizBuilder {
   static const Set<String> _stopWords = {
     'the', 'and', 'for', 'that', 'this', 'with', 'from', 'into', 'when',
     'where', 'which', 'what', 'have', 'been', 'were', 'being', 'about',
-    'between', 'through', 'during', 'before', 'after', 'above', 'below',
-    'under', 'over', 'again', 'further', 'then', 'once', 'here', 'there',
-    'their', 'they', 'them', 'these', 'those', 'because', 'while', 'also',
-    'only', 'very', 'more', 'most', 'some', 'such', 'than', 'each', 'other',
-    'called', 'known', 'used', 'using', 'occurs', 'means', 'refers', 'always',
+    'between', 'through', 'during', 'before', 'after', 'their', 'they',
+    'these', 'those', 'because', 'while', 'also', 'only', 'very', 'more',
+    'most', 'some', 'such', 'than', 'each', 'other', 'called', 'known',
   };
 
   static List<QuizQuestion> fromNotes({
@@ -1307,26 +1414,6 @@ class _OfflineNotesQuizBuilder {
 
     if (rawChunks.length < 3) return [];
 
-    final List<MapEntry<String, String>> pairs = [];
-    for (final String line in rawChunks) {
-      final RegExpMatch? colonMatch =
-          RegExp(r'^([^:=\-]{3,45})\s*[:=\-]\s*(.{8,220})$').firstMatch(line);
-      if (colonMatch != null) {
-        pairs.add(MapEntry(
-          colonMatch.group(1)!.trim(),
-          colonMatch.group(2)!.trim(),
-        ));
-        continue;
-      }
-      final RegExpMatch? isMatch = RegExp(
-        r'^([A-Za-z0-9\s\(\)]{3,40}?)\s+(?:is|are|means|refers to|states that)\s+(.{10,200})$',
-        caseSensitive: false,
-      ).firstMatch(line);
-      if (isMatch != null) {
-        pairs.add(MapEntry(isMatch.group(1)!.trim(), isMatch.group(2)!.trim()));
-      }
-    }
-
     final List<String> vocab = [];
     for (final String chunk in rawChunks) {
       for (final RegExpMatch m
@@ -1338,632 +1425,53 @@ class _OfflineNotesQuizBuilder {
         }
       }
     }
-
-    final List<String> subs = subtopicsInput
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
+    if (vocab.length < 4) return [];
 
     final List<QuizQuestion> generated = [];
+    final List<String> shuffledChunks = List<String>.from(rawChunks)
+      ..shuffle(rng);
     int qNum = 1;
 
-    if (pairs.length >= 4) {
-      for (int i = 0; i < pairs.length && generated.length < targetCount; i++) {
-        final MapEntry<String, String> item = pairs[i];
-        final List<String> distractorDefs = pairs
-            .where((p) => p.key != item.key)
-            .map((p) => p.value)
-            .toList()
-          ..shuffle(rng);
+    for (final String sentence in shuffledChunks) {
+      if (generated.length >= targetCount) break;
+      final List<String> candidates = RegExp(r'\b[A-Za-z][A-Za-z0-9\-]{4,24}\b')
+          .allMatches(sentence)
+          .map((m) => m.group(0)!)
+          .where((w) => !_stopWords.contains(w.toLowerCase()))
+          .toList();
+      if (candidates.isEmpty) continue;
 
-        if (distractorDefs.length >= 3) {
-          final String sub = subs.isNotEmpty ? subs[i % subs.length] : item.key;
-          generated.add(
-            QuizQuestion(
-              id: 'note_def_${qNum++}',
-              question:
-                  'In "$chapter", which statement accurately describes "${item.key}"?',
-              options: [
-                item.value,
-                distractorDefs[0],
-                distractorDefs[1],
-                distractorDefs[2],
-              ],
-              correctIndex: 0,
-              subtopic: sub,
-              skillType: 'Recall',
-              difficulty: 2,
-              explanation:
-                  'From your notes on "$chapter": ${item.key} — ${item.value}.',
-            ).shuffled(rng),
-          );
-        }
-
-        if (generated.length < targetCount && pairs.length >= 4) {
-          final List<String> distractorTerms = pairs
-              .where((p) => p.key != item.key)
-              .map((p) => p.key)
-              .toList()
-            ..shuffle(rng);
-          if (distractorTerms.length >= 3) {
-            generated.add(
-              QuizQuestion(
-                id: 'note_term_${qNum++}',
-                question:
-                    'Which concept in "$chapter" matches: "${item.value}"?',
-                options: [
-                  item.key,
-                  distractorTerms[0],
-                  distractorTerms[1],
-                  distractorTerms[2],
-                ],
-                correctIndex: 0,
-                subtopic: item.key,
-                skillType: 'Conceptual',
-                difficulty: 2,
-                explanation:
-                    '"${item.key}" corresponds directly to: ${item.value}.',
-              ).shuffled(rng),
-            );
-          }
-        }
-      }
-    }
-
-    if (vocab.length >= 4) {
-      final List<String> shuffledChunks = List<String>.from(rawChunks)
+      candidates.sort((a, b) => b.length.compareTo(a.length));
+      final String targetWord = candidates.first;
+      final List<String> distractors = vocab
+          .where((v) => v.toLowerCase() != targetWord.toLowerCase())
+          .toList()
         ..shuffle(rng);
-      for (int i = 0;
-          i < shuffledChunks.length && generated.length < targetCount;
-          i++) {
-        final String sentence = shuffledChunks[i];
-        final List<String> candidates = RegExp(r'\b[A-Za-z][A-Za-z0-9\-]{4,24}\b')
-            .allMatches(sentence)
-            .map((m) => m.group(0)!)
-            .where((w) => !_stopWords.contains(w.toLowerCase()))
-            .toList();
-        if (candidates.isEmpty) continue;
+      if (distractors.length < 3) continue;
 
-        candidates.sort((a, b) => b.length.compareTo(a.length));
-        final String targetWord = candidates.first;
-        final List<String> distractors = vocab
-            .where((v) => v.toLowerCase() != targetWord.toLowerCase())
-            .toList()
-          ..shuffle(rng);
-        if (distractors.length < 3) continue;
-
-        final String blanked = sentence.replaceFirst(
-          RegExp('\\b${RegExp.escape(targetWord)}\\b'),
-          '________',
-        );
-        final String sub =
-            subs.isNotEmpty ? subs[i % subs.length] : '$chapter Key Concepts';
-
-        generated.add(
-          QuizQuestion(
-            id: 'note_cloze_${qNum++}',
-            question: 'Complete this key fact from "$chapter":\n"$blanked"',
-            options: [
-              targetWord,
-              distractors[0],
-              distractors[1],
-              distractors[2],
-            ],
-            correctIndex: 0,
-            subtopic: sub,
-            skillType: 'Recall',
-            difficulty: 2,
-            explanation: 'Complete statement from your notes: "$sentence".',
-          ).shuffled(rng),
-        );
-      }
+      final String blanked = sentence.replaceFirst(
+        RegExp('\\b${RegExp.escape(targetWord)}\\b'),
+        '________',
+      );
+      generated.add(
+        QuizQuestion(
+          id: 'note_cloze_${qNum++}',
+          question: 'Complete this key fact from "$chapter":\n"$blanked"',
+          options: [
+            targetWord,
+            distractors[0],
+            distractors[1],
+            distractors[2],
+          ],
+          correctIndex: 0,
+          subtopic: '$chapter Notes',
+          skillType: 'Recall',
+          difficulty: 2,
+          explanation: 'From your notes: "$sentence".',
+        ).shuffled(rng),
+      );
     }
 
     return generated;
   }
-}
-
-class _OfflineMatchResult {
-  final List<QuizQuestion> questions;
-  final int chapterMatchedCount;
-
-  const _OfflineMatchResult({
-    required this.questions,
-    required this.chapterMatchedCount,
-  });
-}
-
-class _OfflineQuestionBank {
-  static _OfflineMatchResult buildQuestions({
-    required String subject,
-    required String chapter,
-    required String subtopicsInput,
-    required int count,
-    required String difficultyMode,
-    required Random rng,
-  }) {
-    final String chapterQuery =
-        '${chapter.toLowerCase()} ${subtopicsInput.toLowerCase()}';
-    final List<String> chapterTokens = _tokenize(chapterQuery);
-
-    final List<QuizQuestion> subjectPool = _pickSubjectPool(subject, chapterQuery);
-
-    final List<MapEntry<QuizQuestion, int>> scored = [];
-    for (final QuizQuestion q in subjectPool) {
-      int score = 0;
-      final String qMeta =
-          '${q.subtopic.toLowerCase()} ${q.keywords.join(' ').toLowerCase()} ${q.question.toLowerCase()}';
-      for (final String token in chapterTokens) {
-        if (q.subtopic.toLowerCase().contains(token)) {
-          score += 5;
-        } else if (q.keywords.any((k) => k.toLowerCase().contains(token))) {
-          score += 4;
-        } else if (qMeta.contains(token)) {
-          score += 2;
-        }
-      }
-      scored.add(MapEntry(q, score));
-    }
-
-    final List<MapEntry<QuizQuestion, int>> matched =
-        scored.where((e) => e.value > 0).toList();
-    final List<MapEntry<QuizQuestion, int>> unmatched =
-        scored.where((e) => e.value == 0).toList();
-
-    matched.shuffle(rng);
-    matched.sort((a, b) => b.value.compareTo(a.value));
-    unmatched.shuffle(rng);
-
-    if (difficultyMode == 'Exam-Level') {
-      unmatched.sort((a, b) => b.key.difficulty.compareTo(a.key.difficulty));
-    } else if (difficultyMode == 'Conceptual') {
-      unmatched.sort((a, b) => (a.key.skillType == 'Conceptual' ? 0 : 1)
-          .compareTo(b.key.skillType == 'Conceptual' ? 0 : 1));
-    }
-
-    final List<QuizQuestion> finalList = [];
-    for (final MapEntry<QuizQuestion, int> e in matched) {
-      if (finalList.length >= count) break;
-      finalList.add(e.key.shuffled(rng));
-    }
-    final int chapterMatchedCount = finalList.length;
-
-    for (final MapEntry<QuizQuestion, int> e in unmatched) {
-      if (finalList.length >= count) break;
-      finalList.add(e.key.shuffled(rng));
-    }
-
-    if (finalList.length < count) {
-      final List<QuizQuestion> universal = _buildUniversalDiagnosticBank(
-        subject: subject,
-        chapter: chapter,
-        subtopicsInput: subtopicsInput,
-      )..shuffle(rng);
-      for (final QuizQuestion q in universal) {
-        if (finalList.length >= count) break;
-        finalList.add(q.shuffled(rng));
-      }
-    }
-
-    return _OfflineMatchResult(
-      questions: finalList.take(count).toList(),
-      chapterMatchedCount: chapterMatchedCount,
-    );
-  }
-
-  static List<String> _tokenize(String input) {
-    const Set<String> ignore = {
-      'chapter', 'topic', 'unit', 'part', 'class', 'the', 'and', 'of', 'in',
-      'to', 'for', 'on', 'with', 'basic', 'basics', 'introduction', 'intro',
-    };
-    return RegExp(r'[a-z0-9]{3,}')
-        .allMatches(input.toLowerCase())
-        .map((m) => m.group(0)!)
-        .where((t) => !ignore.contains(t))
-        .toSet()
-        .toList();
-  }
-
-  static List<QuizQuestion> _pickSubjectPool(String subject, String chapterQuery) {
-    final String combined = '${subject.toLowerCase()} $chapterQuery';
-    if (_matchesAny(combined, [
-      'physics', 'motion', 'force', 'newton', 'energy', 'work', 'power',
-      'optics', 'light', 'electric', 'electrostat', 'charge', 'coulomb', 'gauss',
-      'capacitor', 'magnet', 'wave', 'thermo', 'gravitation', 'kinematics',
-      'rotational', 'current', 'circuit', 'ohm', 'quantum', 'photoelectric'
-    ])) {
-      return _physicsBank;
-    }
-    if (_matchesAny(combined, [
-      'chem', 'organic', 'inorganic', 'atom', 'mole', 'acid', 'base', 'ph',
-      'bond', 'periodic', 'equilibrium', 'kinetics', 'alkane', 'alcohol',
-      'redox', 'solution', 'electrochem', 'hydrocarbon', 'polymer', 'carbocation'
-    ])) {
-      return _chemistryBank;
-    }
-    if (_matchesAny(combined, [
-      'math', 'algebra', 'calculus', 'integral', 'derivative', 'differentiation',
-      'matrix', 'matrices', 'determinant', 'vector', 'trig', 'geometry',
-      'probability', 'statistics', 'quadratic', 'function', 'limit', 'sequence',
-      'series', 'coordinate', 'logarithm', 'permutation', 'combination'
-    ])) {
-      return _mathBank;
-    }
-    if (_matchesAny(combined, [
-      'bio', 'cell', 'mitosis', 'meiosis', 'genetic', 'dna', 'rna', 'anatomy',
-      'plant', 'human', 'ecology', 'evolution', 'enzyme', 'photosynthesis',
-      'respiration', 'nervous', 'hormone', 'reproduction', 'microbe', 'immun',
-      'kidney', 'heart', 'blood'
-    ])) {
-      return _biologyBank;
-    }
-    if (_matchesAny(combined, [
-      'computer', 'coding', 'program', 'python', 'java', 'dart', 'flutter',
-      'algorithm', 'data structure', 'dsa', 'sql', 'database', 'network',
-      'os', 'operating system', 'array', 'tree', 'graph', 'oop', 'stack',
-      'queue', 'sorting', 'dynamic programming', 'tcp', 'http'
-    ])) {
-      return _csBank;
-    }
-    if (_matchesAny(combined, [
-      'history', 'polity', 'civics', 'geography', 'economics', 'constitution',
-      'revolution', 'war', 'empire', 'gdp', 'inflation', 'parliament', 'social',
-      'monsoon', 'fiscal', 'federal'
-    ])) {
-      return _humanitiesBank;
-    }
-    return [];
-  }
-
-  static bool _matchesAny(String text, List<String> keywords) {
-    for (final String k in keywords) {
-      if (text.contains(k)) return true;
-    }
-    return false;
-  }
-
-  static List<QuizQuestion> _buildUniversalDiagnosticBank({
-    required String subject,
-    required String chapter,
-    required String subtopicsInput,
-  }) {
-    final String topic =
-        chapter.trim().isEmpty ? 'this chapter' : chapter.trim();
-    final List<String> subs = subtopicsInput
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-    String subAt(int i, String fallback) =>
-        subs.isNotEmpty ? subs[i % subs.length] : fallback;
-
-    return [
-      QuizQuestion(
-        id: 'u1',
-        question:
-            'In "$topic", what is the most reliable way to verify you truly understand a core principle rather than memorizing words?',
-        options: [
-          'Explaining how it works on an unfamiliar example without notes',
-          'Re-reading the highlighted paragraph three times',
-          'Copying the textbook definition word for word',
-          'Recognizing the heading when you see it in the index',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(0, 'Core Principles'),
-        skillType: 'Conceptual',
-        difficulty: 1,
-        explanation:
-            'Transferring a principle to a new unseen example proves conceptual understanding rather than surface familiarity.',
-      ),
-      QuizQuestion(
-        id: 'u2',
-        question:
-            'When solving an exam question on "${subAt(1, topic)}", which step prevents the highest number of avoidable mistakes?',
-        options: [
-          'Identifying given conditions, constraints, and what is actually asked before solving',
-          'Jumping directly to the longest formula you remember',
-          'Skipping unit or condition checks to save 5 seconds',
-          'Picking the option that looks most complex',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(1, 'Problem Framing'),
-        skillType: 'Application',
-        difficulty: 2,
-        explanation:
-            'Most exam errors come from misreading constraints, units, or boundary conditions before applying a rule.',
-      ),
-      QuizQuestion(
-        id: 'u3',
-        question:
-            'Suppose two concepts inside "$topic" look nearly identical in an exam. What is the best test to distinguish them?',
-        options: [
-          'Compare their necessary conditions and an edge case where one fails while the other holds',
-          'Check which concept appeared earlier in the chapter',
-          'Memorize only the shorter definition',
-          'Assume both always produce the same output',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(2, 'Concept Contrast'),
-        skillType: 'Conceptual',
-        difficulty: 2,
-        explanation:
-            'Boundary conditions and counterexamples cleanly separate easily confused concepts.',
-      ),
-      QuizQuestion(
-        id: 'u4',
-        question:
-            'Which revision habit best strengthens long-term retention of "$topic" after today\'s study session?',
-        options: [
-          'Active recall quizzes spaced at 1 day, 3 days, and 7 days',
-          'Passive re-reading of the full chapter every single night',
-          'Highlighting 80% of the textbook page in bright colors',
-          'Waiting until the night before the exam to revisit it',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(3, 'Retention Strategy'),
-        skillType: 'Recall',
-        difficulty: 1,
-        explanation:
-            'Spaced active recall forces retrieval pathways to strengthen and exposes weak spots early.',
-      ),
-      QuizQuestion(
-        id: 'u5',
-        question:
-            'In "$topic", when a standard rule or formula gives an unexpected result, what should you check FIRST?',
-        options: [
-          'Whether the underlying assumptions or domain conditions of that rule are satisfied',
-          'Whether the textbook printed a typo',
-          'Whether reversing the sign randomly fixes the answer',
-          'Whether ignoring half the given data simplifies it',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(0, 'Assumptions & Limits'),
-        skillType: 'Problem Solving',
-        difficulty: 3,
-        explanation:
-            'Every rule has validity conditions; applying a rule outside its valid domain is a classic exam trap.',
-      ),
-      QuizQuestion(
-        id: 'u6',
-        question:
-            'While testing yourself on "${subAt(1, topic)}", you hesitate for 40 seconds before recalling a key term. What does that signal?',
-        options: [
-          'Fragile recall—the concept needs targeted practice before exam pressure',
-          'Complete mastery that needs zero further review',
-          'You should delete the topic from your syllabus',
-          'Time spent thinking never affects exam performance',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(1, 'Retrieval Fluency'),
-        skillType: 'Recall',
-        difficulty: 2,
-        explanation:
-            'Slow retrieval indicates fragile memory traces that often break down under timed exam stress.',
-      ),
-      QuizQuestion(
-        id: 'u7',
-        question:
-            'In a multi-step question from "$topic", how do you verify your final answer quickly?',
-        options: [
-          'Plug the result back into the original condition or test an extreme/limiting case',
-          'Check if the answer is a round integer',
-          'Re-read only the final line of your scratch work',
-          'Assume the first calculation is always error-free',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(2, 'Verification'),
-        skillType: 'Problem Solving',
-        difficulty: 3,
-        explanation:
-            'Back-substitution and limiting-case sanity checks catch sign, scale, and logic errors immediately.',
-      ),
-      QuizQuestion(
-        id: 'u8',
-        question:
-            'Why do tricky multiple-choice questions on "$topic" include "distractor" options?',
-        options: [
-          'They match the exact outputs produced by the most common student misconceptions',
-          'They are chosen completely at random without relation to the topic',
-          'They are always the shortest answers',
-          'They are meant to be chosen whenever you are unsure',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(3, 'Exam Traps'),
-        skillType: 'Application',
-        difficulty: 2,
-        explanation:
-            'Recognizing common mistakes helps eliminate distractors rapidly.',
-      ),
-      QuizQuestion(
-        id: 'u9',
-        question:
-            'How should you connect "$topic" with earlier chapters in "$subject"?',
-        options: [
-          'Map how prerequisites feed into this chapter and which future topics depend on it',
-          'Treat every chapter as completely isolated facts',
-          'Skip prerequisite links to save time',
-          'Only study links if they appear in bold text',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(0, 'Topic Synthesis'),
-        skillType: 'Conceptual',
-        difficulty: 2,
-        explanation:
-            'High-weightage exam questions frequently combine ideas across linked chapters.',
-      ),
-      QuizQuestion(
-        id: 'u10',
-        question:
-            'If you get a question wrong on "${subAt(2, topic)}", what turns that mistake into guaranteed improvement?',
-        options: [
-          'Logging the exact reason you missed it and solving a similar variant 24 hours later',
-          'Glancing at the answer key and immediately closing the book',
-          'Blaming the question wording and skipping the topic',
-          'Memorizing only the letter (A/B/C/D) of the answer',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(2, 'Error Analysis'),
-        skillType: 'Application',
-        difficulty: 1,
-        explanation:
-            'Error logs paired with delayed re-testing permanently remove recurring weak spots.',
-      ),
-    ];
-  }
-
-  static final List<QuizQuestion> _physicsBank = [
-    const QuizQuestion(
-      id: 'p1',
-      question:
-          'If the net external force acting on a moving body suddenly becomes zero, what happens to its velocity?',
-      options: [
-        'It remains constant in both magnitude and direction',
-        'It drops immediately to zero',
-        'It decreases uniformly until the body stops',
-        'It changes direction but keeps constant speed',
-      ],
-      correctIndex: 0,
-      subtopic: 'Laws of Motion',
-      skillType: 'Conceptual',
-      difficulty: 1,
-      explanation:
-          'By Newton\'s First Law, zero net force means zero acceleration, so velocity stays constant.',
-      keywords: ['newton', 'inertia', 'force', 'motion', 'laws'],
-    ),
-    const QuizQuestion(
-      id: 'p2',
-      question:
-          'A body of mass 2 kg moves with velocity 4 m/s. What is its kinetic energy?',
-      options: ['16 J', '8 J', '32 J', '4 J'],
-      correctIndex: 0,
-      subtopic: 'Work, Energy & Power',
-      skillType: 'Problem Solving',
-      difficulty: 1,
-      explanation: 'KE = 1/2 * m * v^2 = 0.5 * 2 * 16 = 16 J.',
-      keywords: ['work', 'energy', 'power', 'kinetic'],
-    ),
-    const QuizQuestion(
-      id: 'p4',
-      question:
-          'If the distance between two point charges is doubled, the electrostatic force between them becomes:',
-      options: ['One-fourth', 'Half', 'Double', 'Four times'],
-      correctIndex: 0,
-      subtopic: 'Electrostatics',
-      skillType: 'Application',
-      difficulty: 1,
-      explanation:
-          'Coulomb\'s Law follows an inverse-square relationship (F proportional to 1/r^2), so doubling r reduces F by 4.',
-      keywords: ['electrostatics', 'coulomb', 'charge', 'electric', 'field', 'gauss'],
-    ),
-    const QuizQuestion(
-      id: 'p5',
-      question:
-          'Two identical resistors of 6 Ohm each are connected in parallel. What is their equivalent resistance?',
-      options: ['3 Ohm', '12 Ohm', '6 Ohm', '1.5 Ohm'],
-      correctIndex: 0,
-      subtopic: 'Current Electricity',
-      skillType: 'Problem Solving',
-      difficulty: 1,
-      explanation: 'For two equal resistors in parallel, R_eq = R/2 = 6/2 = 3 Ohm.',
-      keywords: ['current', 'electricity', 'circuit', 'resistor', 'ohm', 'parallel'],
-    ),
-  ];
-
-  static final List<QuizQuestion> _chemistryBank = [
-    const QuizQuestion(
-      id: 'c3',
-      question: 'What is the hybridization of carbon in methane (CH4)?',
-      options: ['sp3', 'sp2', 'sp', 'sp3d'],
-      correctIndex: 0,
-      subtopic: 'Chemical Bonding',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Carbon forms 4 sigma bonds with no lone pairs, giving tetrahedral sp3 hybridization.',
-      keywords: ['bonding', 'chemical', 'hybridization', 'vsepr', 'molecular'],
-    ),
-    const QuizQuestion(
-      id: 'c5',
-      question: 'What is the pH of a 0.001 M strong monoprotic acid (HCl) solution at 25°C?',
-      options: ['3', '1', '11', '4'],
-      correctIndex: 0,
-      subtopic: 'Acids & Bases',
-      skillType: 'Problem Solving',
-      difficulty: 1,
-      explanation: '[H+] = 10^-3 M, so pH = -log10(10^-3) = 3.',
-      keywords: ['acid', 'base', 'ph', 'salt', 'ionic', 'equilibrium'],
-    ),
-  ];
-
-  static final List<QuizQuestion> _mathBank = [
-    const QuizQuestion(
-      id: 'm1',
-      question: 'What is the derivative of f(x) = x^3 + 5x with respect to x?',
-      options: ['3x^2 + 5', '3x^2', 'x^2 + 5', '3x^3 + 5'],
-      correctIndex: 0,
-      subtopic: 'Differential Calculus',
-      skillType: 'Problem Solving',
-      difficulty: 1,
-      explanation: 'By the power rule, d/dx(x^3) = 3x^2 and d/dx(5x) = 5.',
-      keywords: ['calculus', 'derivative', 'differentiation', 'differential'],
-    ),
-    const QuizQuestion(
-      id: 'm8',
-      question: 'Evaluate the definite integral of 2x from x = 0 to x = 3:',
-      options: ['9', '6', '18', '3'],
-      correctIndex: 0,
-      subtopic: 'Integral Calculus',
-      skillType: 'Problem Solving',
-      difficulty: 2,
-      explanation: 'Antiderivative of 2x is x^2; evaluated from 0 to 3 gives 3^2 - 0^2 = 9.',
-      keywords: ['integral', 'integrals', 'integration', 'calculus'],
-    ),
-  ];
-
-  static final List<QuizQuestion> _biologyBank = [
-    const QuizQuestion(
-      id: 'b1',
-      question: 'Which organelle is the primary site of ATP generation via oxidative phosphorylation?',
-      options: ['Mitochondrion', 'Golgi apparatus', 'Lysosome', 'Ribosome'],
-      correctIndex: 0,
-      subtopic: 'Cell Biology',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Mitochondria house the electron transport chain and ATP synthase on their inner membrane.',
-      keywords: ['cell', 'organelle', 'mitochondria', 'atp', 'respiration'],
-    ),
-  ];
-
-  static final List<QuizQuestion> _csBank = [
-    const QuizQuestion(
-      id: 'cs1',
-      question: 'What is the worst-case time complexity of Binary Search on a sorted array of n elements?',
-      options: ['O(log n)', 'O(n)', 'O(1)', 'O(n log n)'],
-      correctIndex: 0,
-      subtopic: 'Algorithms & Complexity',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Binary search halves the remaining search space on every comparison, taking at most log2(n) steps.',
-      keywords: ['algorithm', 'search', 'binary', 'complexity', 'dsa', 'array'],
-    ),
-  ];
-
-  static final List<QuizQuestion> _humanitiesBank = [
-    const QuizQuestion(
-      id: 'h2',
-      question: 'In a democratic system, the principle of "Separation of Powers" divides government authority among:',
-      options: [
-        'Legislature, Executive, and Judiciary',
-        'Central bank, Military, and Media',
-        'Only State and Local councils',
-        'Political parties and private corporations',
-      ],
-      correctIndex: 0,
-      subtopic: 'Polity & Governance',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Dividing law-making, execution, and judicial review prevents concentration of power.',
-      keywords: ['polity', 'constitution', 'civics', 'democracy', 'parliament'],
-    ),
-  ];
 }
