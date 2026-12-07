@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
-import '../models/assessment_models.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 
@@ -21,6 +20,8 @@ class CustomizationScreen extends StatefulWidget {
 
 class _CustomizationScreenState extends State<CustomizationScreen> {
   late final TextEditingController _nameController;
+  late final TextEditingController _classController;
+  late final TextEditingController _ambitionController;
   late final TextEditingController _examController;
   late final TextEditingController _secondaryExamController;
   late final TextEditingController _taglineController;
@@ -29,6 +30,10 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.settings.studentName);
+    _classController =
+        TextEditingController(text: widget.settings.studentClass);
+    _ambitionController =
+        TextEditingController(text: widget.settings.studentAmbition);
     _examController = TextEditingController(text: widget.settings.examName);
     _secondaryExamController =
         TextEditingController(text: widget.settings.secondaryExamName);
@@ -38,6 +43,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _classController.dispose();
+    _ambitionController.dispose();
     _examController.dispose();
     _secondaryExamController.dispose();
     _taglineController.dispose();
@@ -61,8 +68,9 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
 
   Future<void> _pickExamDate({bool isSecondary = false}) async {
     final DateTime now = DateTime.now();
-    final DateTime current =
-        isSecondary ? widget.settings.secondaryExamDate : widget.settings.examDate;
+    final DateTime current = isSecondary
+        ? widget.settings.secondaryExamDate
+        : widget.settings.examDate;
     final DateTime initial =
         current.isBefore(now) ? now.add(const Duration(days: 1)) : current;
 
@@ -88,6 +96,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
       newExamName: _examController.text,
       newTagline: _taglineController.text,
       newSecondaryExamName: _secondaryExamController.text,
+      newStudentClass: _classController.text,
+      newStudentAmbition: _ambitionController.text,
     );
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -97,16 +107,11 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     );
   }
 
-  // ==========================================================================
-  // JSON BACKUP, RESTORE & SELECTIVE RESET
-  // ==========================================================================
-
   Future<void> _exportBackupJson() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final Map<String, dynamic> dataMap = {};
     for (final String key in prefs.getKeys()) {
       if (key.startsWith('sp_') || key.startsWith('studyprep_')) {
-        // Keep API key excluded from plain export for safety
         if (key == 'studyprep_gemini_api_key') continue;
         dataMap[key] = prefs.get(key);
       }
@@ -282,6 +287,9 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                     if (ctx.mounted) Navigator.pop(ctx);
                     if (mounted) {
                       _nameController.text = widget.settings.studentName;
+                      _classController.text = widget.settings.studentClass;
+                      _ambitionController.text =
+                          widget.settings.studentAmbition;
                       _examController.text = widget.settings.examName;
                       _secondaryExamController.text =
                           widget.settings.secondaryExamName;
@@ -378,6 +386,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     if (shouldReset == true) {
       widget.settings.resetToDefaults();
       _nameController.text = widget.settings.studentName;
+      _classController.text = widget.settings.studentClass;
+      _ambitionController.text = widget.settings.studentAmbition;
       _examController.text = widget.settings.examName;
       _secondaryExamController.text = widget.settings.secondaryExamName;
       _taglineController.text = widget.settings.tagline;
@@ -568,22 +578,64 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                     ),
                     const SizedBox(height: 18),
 
-                    // SECTION 2: PROFILE & DUAL EXAM COUNTDOWNS
+                    // SECTION 2: STUDENT PROFILE, BUDDY & DUAL EXAM COUNTDOWNS
                     _SectionCard(
-                      title: 'Student Profile & Exam Countdowns',
+                      title: 'Student Profile, Ambition & Countdowns',
                       subtitle:
-                          'Track your primary target exam plus an optional secondary milestone.',
+                          'Personalize your Study Buddy, class, dream ambition, and exam goals.',
                       icon: Icons.flag_rounded,
                       accentColor: s.accentColor,
                       palette: palette,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Text(
+                            'Study Buddy Avatar',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: List.generate(kStudyBuddies.length, (i) {
+                              final StudyBuddyPreset b = kStudyBuddies[i];
+                              final bool sel = i == s.avatarIndex;
+                              return ChoiceChip(
+                                label: Text('${b.emoji} ${b.name}'),
+                                selected: sel,
+                                onSelected: (_) => s.setAvatarIndex(i),
+                              );
+                            }),
+                          ),
+                          const SizedBox(height: 14),
                           TextField(
                             controller: _nameController,
                             decoration: const InputDecoration(
                               labelText: 'Your Name',
                               prefixIcon: Icon(Icons.person_outline_rounded),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _classController,
+                            decoration: const InputDecoration(
+                              labelText: 'Class / Grade / Course',
+                              hintText: 'e.g., Class 12, B.Tech 2nd Year',
+                              prefixIcon: Icon(Icons.class_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _ambitionController,
+                            decoration: const InputDecoration(
+                              labelText: 'Your Big Ambition / Dream',
+                              hintText:
+                                  'e.g., Become a Doctor, IIT Engineer, IAS Officer',
+                              prefixIcon: Icon(Icons.stars_rounded),
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -627,7 +679,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                               style: TextStyle(color: palette.textSecondary),
                             ),
                             trailing: OutlinedButton(
-                              onPressed: () => _pickExamDate(isSecondary: false),
+                              onPressed: () =>
+                                  _pickExamDate(isSecondary: false),
                               child: const Text('Change'),
                             ),
                           ),
@@ -646,8 +699,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                               ),
                             ),
                             value: s.hasSecondaryExam,
-                            onChanged: (v) =>
-                                s.setSecondaryExam(enabled: v),
+                            onChanged: (v) => s.setSecondaryExam(enabled: v),
                           ),
                           if (s.hasSecondaryExam) ...[
                             const SizedBox(height: 8),
@@ -689,13 +741,26 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                             ),
                           ],
                           const SizedBox(height: 10),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: FilledButton.icon(
-                              onPressed: _saveProfileDetails,
-                              icon: const Icon(Icons.save_rounded, size: 18),
-                              label: const Text('Save Profile Text'),
-                            ),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).pop();
+                                  s.replayOnboarding();
+                                },
+                                icon: const Icon(Icons.waving_hand_rounded,
+                                    size: 18),
+                                label: const Text('Replay Welcome Screen'),
+                              ),
+                              FilledButton.icon(
+                                onPressed: _saveProfileDetails,
+                                icon: const Icon(Icons.save_rounded, size: 18),
+                                label: const Text('Save Profile'),
+                              ),
+                            ],
                           ),
                           const Divider(height: 28),
                           Row(
