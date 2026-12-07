@@ -25,7 +25,6 @@ class PostStudyTestScreen extends StatefulWidget {
     this.triggeredFromStudyEnd = true,
   });
 
-  /// Call this anywhere (especially right when Study Mode ends!)
   static Future<AssessmentReport?> launch(
     BuildContext context, {
     int studiedMinutes = 25,
@@ -45,7 +44,6 @@ class PostStudyTestScreen extends StatefulWidget {
     );
   }
 
-  /// Opens the complete saved History & Weak Chapter Scorecard screen
   static Future<void> openHistory(BuildContext context) {
     return Navigator.of(context).push(
       MaterialPageRoute(
@@ -64,11 +62,13 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
   late final TextEditingController _subjectController;
   late final TextEditingController _chapterController;
   late final TextEditingController _subtopicsController;
+  late final TextEditingController _notesController;
 
   _AssessmentStage _stage = _AssessmentStage.setup;
 
-  int _questionCount = 12; // Customizable 10 to 15
+  int _questionCount = 12; // 10 to 15
   String _difficultyMode = 'Adaptive';
+  String _examLevel = 'High School / Boards';
 
   static const List<String> _subjectPresets = [
     'Physics',
@@ -81,6 +81,13 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
     'English',
   ];
 
+  static const List<String> _examLevels = [
+    'High School / Boards',
+    'JEE / NEET',
+    'University / B.Tech',
+    'UPSC / Competitive',
+  ];
+
   static const List<String> _difficultyModes = [
     'Adaptive',
     'Conceptual',
@@ -91,6 +98,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
   // Active Quiz State
   List<QuizQuestion> _questions = [];
   bool _usedAiEngine = false;
+  String _engineLabel = '';
   String? _engineNotice;
   int _currentIndex = 0;
   final Map<int, int> _selectedAnswers = {};
@@ -108,6 +116,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
     _subjectController = TextEditingController(text: widget.initialSubject);
     _chapterController = TextEditingController(text: widget.initialTopic);
     _subtopicsController = TextEditingController();
+    _notesController = TextEditingController();
     _store.ensureLoaded().then((_) {
       if (mounted) setState(() {});
     });
@@ -119,6 +128,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
     _subjectController.dispose();
     _chapterController.dispose();
     _subtopicsController.dispose();
+    _notesController.dispose();
     super.dispose();
   }
 
@@ -158,6 +168,8 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
       subject: subject,
       chapter: chapter,
       subtopicsInput: _subtopicsController.text.trim(),
+      studyNotesInput: _notesController.text.trim(),
+      examLevel: _examLevel,
       questionCount: _questionCount,
       difficultyMode: _difficultyMode,
       apiKey: _store.geminiApiKey,
@@ -168,6 +180,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
     setState(() {
       _questions = result.questions;
       _usedAiEngine = result.usedAiEngine;
+      _engineLabel = result.engineLabel;
       _engineNotice = result.noticeMessage;
       _currentIndex = 0;
       _selectedAnswers.clear();
@@ -240,68 +253,153 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
   Future<void> _openAiKeyDialog() async {
     final TextEditingController keyCtrl =
         TextEditingController(text: _store.geminiApiKey);
+    bool testing = false;
+    ApiKeyTestResult? testResult;
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.auto_awesome_rounded),
-            SizedBox(width: 8),
-            Expanded(child: Text('AI Question Engine (Gemini)')),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Paste your free Gemini API key to generate 100% tailored 10–15 question tests for ANY chapter or topic in the world. Your key stays privately on your tablet.',
-                style: TextStyle(fontSize: 13),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded),
+                SizedBox(width: 8),
+                Expanded(child: Text('100% Exact Chapter AI Engine')),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'To generate 10–15 exact questions for ANY chapter or topic in ANY subject, add a free Gemini API key (takes 30 seconds):',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: _withOpacityCompat(
+                        Theme.of(ctx).colorScheme.primary,
+                        0.08,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '1. Open Chrome → aistudio.google.com/apikey',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          '2. Tap "Create API Key" and copy the key (starts with AIza...)',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          '3. Paste below → tap "Test Key" → tap "Save Key".',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: keyCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Gemini API Key',
+                      hintText: 'AIzaSy...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: testing
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  testing = true;
+                                  testResult = null;
+                                });
+                                final ApiKeyTestResult res =
+                                    await QuizGeneratorService.testGeminiKey(
+                                  keyCtrl.text,
+                                );
+                                if (ctx.mounted) {
+                                  setDialogState(() {
+                                    testing = false;
+                                    testResult = res;
+                                  });
+                                }
+                              },
+                        icon: testing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.wifi_tethering_rounded, size: 18),
+                        label: Text(testing ? 'Testing...' : 'Test Key'),
+                      ),
+                    ],
+                  ),
+                  if (testResult != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: _withOpacityCompat(
+                          testResult!.ok ? Colors.green : Colors.red,
+                          0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        testResult!.message,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: testResult!.ok
+                              ? Colors.green.shade700
+                              : Colors.red.shade700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: keyCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Gemini API Key',
-                  hintText: 'AIza...',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  await _store.saveApiKey('');
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) setState(() {});
+                },
+                child: const Text('Clear'),
               ),
-              const SizedBox(height: 10),
-              Text(
-                'Leave blank anytime to use the built-in Smart Offline Engine.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(ctx).textTheme.bodySmall?.color,
-                ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  await _store.saveApiKey(keyCtrl.text);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) setState(() {});
+                },
+                child: const Text('Save Key'),
               ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await _store.saveApiKey('');
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) setState(() {});
-            },
-            child: const Text('Clear Key'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await _store.saveApiKey(keyCtrl.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) setState(() {});
-            },
-            child: const Text('Save Key'),
-          ),
-        ],
+          );
+        },
       ),
     );
     keyCtrl.dispose();
@@ -333,7 +431,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                 _store.hasApiKey
                     ? Icons.auto_awesome_rounded
                     : Icons.auto_awesome_outlined,
-                color: _store.hasApiKey ? cs.primary : null,
+                color: _store.hasApiKey ? Colors.green : cs.primary,
               ),
               onPressed: _openAiKeyDialog,
             ),
@@ -355,7 +453,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
       case _AssessmentStage.setup:
         return 'Post-Study Check-In';
       case _AssessmentStage.generating:
-        return 'Preparing Your Test';
+        return 'Generating Topic Test';
       case _AssessmentStage.testing:
         return 'Topic Test (${_currentIndex + 1}/${_questions.length})';
       case _AssessmentStage.report:
@@ -373,7 +471,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            // Study Session Completed Banner
+            // Banner
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -409,7 +507,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                         Text(
                           widget.triggeredFromStudyEnd
                               ? 'Study Session Complete!'
-                              : 'Knowledge Mastery Test',
+                              : 'Chapter Mastery Test',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 19,
@@ -419,8 +517,8 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                         const SizedBox(height: 4),
                         Text(
                           widget.triggeredFromStudyEnd
-                              ? 'Auto-DND & App Blocker are now OFF. Tell us what you studied to get a 10–15 question mastery test & 1–10 rating.'
-                              : 'Enter any chapter or topic to test your mastery, get a 1–10 rating, and uncover weak areas.',
+                              ? 'Auto-DND & App Blocker are now OFF. Tell us the exact chapter you studied to get a 10–15 question test & 1–10 rating.'
+                              : 'Enter your chapter or topic to generate a targeted 10–15 question test, 1–10 rating, and weak-area plan.',
                           style: TextStyle(
                             color: _withOpacityCompat(Colors.white, 0.92),
                             fontSize: 13,
@@ -432,7 +530,67 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
+
+            // Prominent Engine Status Card (right at top so user knows why offline vs AI matters!)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _withOpacityCompat(
+                  _store.hasApiKey ? Colors.green : Colors.amber.shade700,
+                  0.11,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: _withOpacityCompat(
+                    _store.hasApiKey ? Colors.green : Colors.amber.shade700,
+                    0.4,
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _store.hasApiKey
+                        ? Icons.auto_awesome_rounded
+                        : Icons.tips_and_updates_rounded,
+                    color: _store.hasApiKey
+                        ? Colors.green
+                        : Colors.amber.shade800,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _store.hasApiKey
+                              ? 'AI Custom Chapter Engine Active (Gemini)'
+                              : 'Offline Mode Active — Add Free AI Key for ANY Chapter!',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _store.hasApiKey
+                              ? 'Every question will be generated strictly from your exact chapter, subtopics, and exam level.'
+                              : 'Without a free Gemini key, offline tests can only pull from limited built-in questions (or your pasted notes below).',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonal(
+                    onPressed: _openAiKeyDialog,
+                    child: Text(_store.hasApiKey ? 'AI Key' : 'Set Free Key'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
 
             // Form Card
             Container(
@@ -448,13 +606,11 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '1. What did you just study?',
+                    '1. What chapter or topic did you study?',
                     style: theme.textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
-
-                  // Quick Subject Chips
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -475,12 +631,11 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                     }).toList(),
                   ),
                   const SizedBox(height: 14),
-
                   TextField(
                     controller: _subjectController,
                     textCapitalization: TextCapitalization.words,
                     decoration: const InputDecoration(
-                      labelText: 'Subject (or type your own)',
+                      labelText: 'Subject',
                       hintText: 'e.g., Physics, Organic Chemistry, Data Structures',
                       prefixIcon: Icon(Icons.menu_book_rounded),
                       border: OutlineInputBorder(),
@@ -488,39 +643,72 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                     onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: 14),
-
                   TextField(
                     controller: _chapterController,
                     textCapitalization: TextCapitalization.sentences,
                     decoration: const InputDecoration(
-                      labelText: 'Chapter / Topic Studied *',
-                      hintText: 'e.g., Electrostatics, Rotational Motion, French Revolution',
+                      labelText: 'Exact Chapter / Topic Studied *',
+                      hintText:
+                          'e.g., Electrostatics, Rotational Motion, French Revolution',
                       prefixIcon: Icon(Icons.topic_rounded),
                       border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 14),
-
                   TextField(
                     controller: _subtopicsController,
                     maxLines: 2,
                     textCapitalization: TextCapitalization.sentences,
                     decoration: const InputDecoration(
-                      labelText: 'Key Subtopics / Concepts Covered (Optional)',
+                      labelText: 'Specific Subtopics Covered (Optional)',
                       hintText:
                           'Comma separated: e.g., Gauss Law, Electric Flux, Dipole Torque',
                       prefixIcon: Icon(Icons.list_alt_rounded),
                       border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _notesController,
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Paste Chapter Notes / Key Points (Optional — Works Offline too!)',
+                      hintText:
+                          'Tip: Write 4+ bullet points like "Gauss Law: Flux = Q/e0" to generate exact offline questions even without an API key.',
+                      prefixIcon: Icon(Icons.notes_rounded),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Exam Level
+                  Text(
+                    '2. Exam / Class Level',
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _examLevels.map((lvl) {
+                      return ChoiceChip(
+                        label: Text(lvl),
+                        selected: _examLevel == lvl,
+                        onSelected: (_) => setState(() => _examLevel = lvl),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 20),
 
                   // Test Length Selector (10 to 15)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        '2. Test Length',
+                        '3. Test Length',
                         style: theme.textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
@@ -549,12 +737,13 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                     max: 15,
                     divisions: 5,
                     label: '$_questionCount Questions',
-                    onChanged: (v) => setState(() => _questionCount = v.round()),
+                    onChanged: (v) =>
+                        setState(() => _questionCount = v.round()),
                   ),
                   const SizedBox(height: 12),
 
                   Text(
-                    '3. Difficulty Style',
+                    '4. Difficulty Style',
                     style: theme.textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
@@ -574,70 +763,15 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-
-            // AI / Offline Engine Status Card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: _withOpacityCompat(
-                  _store.hasApiKey ? Colors.green : cs.primary,
-                  0.10,
-                ),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: _withOpacityCompat(
-                    _store.hasApiKey ? Colors.green : cs.primary,
-                    0.35,
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _store.hasApiKey
-                        ? Icons.auto_awesome_rounded
-                        : Icons.offline_bolt_rounded,
-                    color: _store.hasApiKey ? Colors.green : cs.primary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _store.hasApiKey
-                              ? 'AI Question Engine Active (Gemini)'
-                              : 'Smart Offline Engine Active',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _store.hasApiKey
-                              ? 'Will generate custom questions strictly on your exact chapter & subtopics.'
-                              : 'Add a free Gemini API key for unlimited custom questions on any chapter.',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _openAiKeyDialog,
-                    child: Text(_store.hasApiKey ? 'Change' : 'Set AI Key'),
-                  ),
-                ],
-              ),
-            ),
             const SizedBox(height: 22),
 
-            // Launch Button
             SizedBox(
               height: 54,
               child: FilledButton.icon(
                 onPressed: _generateAndStartTest,
                 icon: const Icon(Icons.quiz_rounded),
                 label: Text(
-                  'Start $_questionCount-Question Test',
+                  'Generate $_questionCount-Question Chapter Test',
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -678,14 +812,16 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
             ),
             const SizedBox(height: 24),
             Text(
-              'Building Your $_questionCount-Question Test...',
+              'Creating $_questionCount Questions on "${_chapterController.text.trim()}"...',
               style: theme.textTheme.titleLarge
                   ?.copyWith(fontWeight: FontWeight.w700),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
-              'Analyzing "${_chapterController.text.trim()}" to test conceptual clarity, recall, and application.',
+              _store.hasApiKey
+                  ? 'Gemini AI is writing $_examLevel questions strictly focused on your chapter.'
+                  : 'Building questions from your pasted notes and chapter bank.',
               style: theme.textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -719,11 +855,21 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                 width: double.infinity,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                color: _withOpacityCompat(cs.primary, 0.12),
+                color: _withOpacityCompat(
+                  _usedAiEngine ? Colors.green : Colors.amber.shade700,
+                  0.12,
+                ),
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline_rounded,
-                        size: 16, color: cs.primary),
+                    Icon(
+                      _usedAiEngine
+                          ? Icons.auto_awesome_rounded
+                          : Icons.info_outline_rounded,
+                      size: 16,
+                      color: _usedAiEngine
+                          ? Colors.green
+                          : Colors.amber.shade800,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -808,7 +954,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Metadata Row
                         Wrap(
                           spacing: 8,
                           runSpacing: 6,
@@ -827,6 +972,8 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                                       : Colors.green),
                             ),
                             _pill('${qSec}s', Colors.blueGrey),
+                            if (_engineLabel.isNotEmpty)
+                              _pill(_engineLabel, Colors.indigo),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -841,7 +988,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                         ),
                         const SizedBox(height: 18),
 
-                        // Options A–D
                         ...List.generate(q.options.length, (optIdx) {
                           final bool isPicked = selectedOption == optIdx;
                           final String letter =
@@ -1080,7 +1226,6 @@ class AssessmentReportView extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(18),
           children: [
-            // Hero 1–10 Topic Mastery Card
             Container(
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
@@ -1096,7 +1241,6 @@ class AssessmentReportView extends StatelessWidget {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      // 1 to 10 Circular Gauge
                       SizedBox(
                         width: 112,
                         height: 112,
@@ -1160,7 +1304,7 @@ class AssessmentReportView extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${report.subject} • ${report.usedAiEngine ? 'AI Custom Test' : 'Smart Offline Test'}',
+                              '${report.subject} • ${report.usedAiEngine ? 'AI Custom Test' : 'Offline Chapter Test'}',
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
@@ -1169,8 +1313,6 @@ class AssessmentReportView extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 18),
-
-                  // 4 KPI Stats
                   Row(
                     children: [
                       _miniStat(
@@ -1203,7 +1345,7 @@ class AssessmentReportView extends StatelessWidget {
             ),
             const SizedBox(height: 18),
 
-            // Weak Areas Breakdown Card
+            // Weak Areas Card
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -1352,7 +1494,7 @@ class AssessmentReportView extends StatelessWidget {
             ),
             const SizedBox(height: 18),
 
-            // Improvement Action Plan Card
+            // Improvement Plan Card
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -1560,7 +1702,6 @@ class AssessmentReportView extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // Footer Actions
             if (onRetake != null || onDone != null)
               Row(
                 children: [
@@ -1666,7 +1807,6 @@ class _RatingGaugePainter extends CustomPainter {
   }
 }
 
-/// Complete Saved History & Priority Weak-Chapters Scorecard
 class AssessmentHistoryScreen extends StatefulWidget {
   const AssessmentHistoryScreen({super.key});
 
@@ -1780,7 +1920,7 @@ class _AssessmentHistoryScreenState extends State<AssessmentHistoryScreen> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Text(
-                            '${r.ratingOutOf10.toStringAsFixed(1)}',
+                            r.ratingOutOf10.toStringAsFixed(1),
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
