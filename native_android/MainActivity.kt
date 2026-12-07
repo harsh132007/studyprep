@@ -2,12 +2,15 @@ package com.example.studyprep
 
 import android.accessibilityservice.AccessibilityService
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -24,6 +27,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -59,18 +63,29 @@ object FocusGuardManager {
     var isStudyPrepInForeground: Boolean = false
 
     @Volatile
+    var currentTrackedForegroundPkg: String = ""
+
+    @Volatile
+    var lastProcessedUsageEventTs: Long = 0L
+
+    @Volatile
     private var allowedSwitchUntilMillis: Long = 0L
 
     @Volatile
-    var activeAllowedPkgHint: String? = null
+    private var lastRecordedPkg: String = ""
+
+    @Volatile
+    private var lastRecordedTime: Long = 0L
+
+    @Volatile
+    private var lastRedirectTime: Long = 0L
 
     fun markAllowedAppSwitch(targetPkg: String) {
-        activeAllowedPkgHint = targetPkg
+        currentTrackedForegroundPkg = targetPkg
         allowedSwitchUntilMillis = System.currentTimeMillis() + 3500L
     }
 
-    fun clearAllowedAppHint() {
-        activeAllowedPkgHint = null
+    fun clearAllowedAppSwitch() {
         allowedSwitchUntilMillis = 0L
     }
 
@@ -86,7 +101,38 @@ object FocusGuardManager {
         return nm.isNotificationPolicyAccessGranted
     }
 
-    fun isAccessibilityEnabled(context: Context): Boolean {
+    fun isOverlayGranted(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(context)
+        } else {
+            true
+        }
+    }
+
+    fun isUsageStatsGranted(context: Context): Boolean {
+        return try {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isAccessibilitySettingEnabled(context: Context): Boolean {
         val enabledServices = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -101,6 +147,8 @@ object FocusGuardManager {
                     entry.contains(serviceSimple, ignoreCase = true))
         }
     }
+
+    fun isAccessibilityConnected(): Boolean = FocusAccessibilityService.instance != null
 
     fun isActive(context: Context): Boolean {
         val p = prefs(context)
@@ -149,17 +197,24 @@ object FocusGuardManager {
         return result
     }
 
-    fun recordBlockedAttempt(context: Context, packageName: String, appName: String) {
+    fun recordBlockedAttemptIfNeeded(context: Context, packageName: String, appName: String) {
+        val now = System.currentTimeMillis()
+        if (packageName == lastRecordedPkg && now - lastRecordedTime < 2500L) {
+            return
+        }
+        lastRecordedPkg = packageName
+        lastRecordedTime = now
+
         val p = prefs(context)
         val count = p.getInt(KEY_BLOCKED_COUNT, 0) + 1
         val existing = p.getString(KEY_BLOCKED_LOG, "") ?: ""
         val safeName = appName.replace("|", " ").replace("\n", " ")
-        val entry = "$packageName|$safeName|${System.currentTimeMillis()}"
+        val entry = "$packageName|$safeName|$now"
         val updated = if (existing.isBlank()) entry else "$existing\n$entry"
         p.edit()
             .putInt(KEY_BLOCKED_COUNT, count)
             .putString(KEY_BLOCKED_LOG, updated)
-            .apply()
+            .commit()
     }
 
     fun startFocusGuard(
@@ -170,14 +225,15 @@ object FocusGuardManager {
         enableBlocker: Boolean,
         allowedPackages: List<String>
     ) {
-        val p = prefs(context)
+        val appCtx = context.applicationContext
+        val p = prefs(appCtx)
         val wasAlreadyActive = p.getBoolean(KEY_ACTIVE, false)
 
         if (enableDnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.isNotificationPolicyAccessGranted) {
                 if (!wasAlreadyActive) {
-                    p.edit().putInt(KEY_PREV_DND, nm.currentInterruptionFilter).apply()
+                    p.edit().putInt(KEY_PREV_DND, nm.currentInterruptionFilter).commit()
                 }
                 val targetFilter = when (dndLevel) {
                     1 -> NotificationManager.INTERRUPTION_FILTER_PRIORITY
@@ -203,16 +259,26 @@ object FocusGuardManager {
             editor.putInt(KEY_BLOCKED_COUNT, 0)
             editor.putString(KEY_BLOCKED_LOG, "")
         }
-        editor.apply()
+        // Synchronous commit so Foreground Service & Accessibility see the fresh state immediately!
+        editor.commit()
 
-        clearAllowedAppHint()
-        scheduleEndAlarm(context, endTimeMillis)
-        startForegroundGuardService(context)
+        // Reset clean state for every new session
+        clearAllowedAppSwitch()
+        currentTrackedForegroundPkg = appCtx.packageName
+        lastProcessedUsageEventTs = System.currentTimeMillis()
+        lastRecordedPkg = ""
+        lastRecordedTime = 0L
+        lastRedirectTime = 0L
+
+        FocusShieldOverlay.hide(appCtx)
+        scheduleEndAlarm(appCtx, endTimeMillis)
+        startForegroundGuardService(appCtx)
         FocusAccessibilityService.instance?.onGuardStarted()
     }
 
     fun stopFocusGuard(context: Context, showNotification: Boolean = false) {
-        val p = prefs(context)
+        val appCtx = context.applicationContext
+        val p = prefs(appCtx)
         val wasActive = p.getBoolean(KEY_ACTIVE, false)
         val wasDndEnabled = p.getBoolean(KEY_ENABLE_DND, false)
         val prevDnd = p.getInt(KEY_PREV_DND, NotificationManager.INTERRUPTION_FILTER_ALL)
@@ -220,15 +286,21 @@ object FocusGuardManager {
         p.edit()
             .putBoolean(KEY_ACTIVE, false)
             .putLong(KEY_END_TIME, 0L)
-            .apply()
+            .commit()
 
-        clearAllowedAppHint()
-        cancelEndAlarm(context)
-        stopForegroundGuardService(context)
+        clearAllowedAppSwitch()
+        currentTrackedForegroundPkg = ""
+        lastRecordedPkg = ""
+        lastRecordedTime = 0L
+        lastRedirectTime = 0L
+
+        cancelEndAlarm(appCtx)
+        FocusShieldOverlay.hide(appCtx)
         FocusAccessibilityService.instance?.onGuardStopped()
+        stopForegroundGuardService(appCtx)
 
         if (wasDndEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.isNotificationPolicyAccessGranted) {
                 val restoreFilter = if (prevDnd == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
                     NotificationManager.INTERRUPTION_FILTER_ALL
@@ -243,7 +315,146 @@ object FocusGuardManager {
         }
 
         if (showNotification && wasActive) {
-            showCompletionNotification(context)
+            showCompletionNotification(appCtx)
+        }
+    }
+
+    fun enforceBlock(context: Context, offenderPkg: String, isLauncher: Boolean) {
+        val appCtx = context.applicationContext
+        if (!isActive(appCtx) || !isBlockerEnabled(appCtx)) {
+            FocusShieldOverlay.hide(appCtx)
+            return
+        }
+        if (isScreenOffOrLocked(appCtx)) {
+            FocusShieldOverlay.hide(appCtx)
+            return
+        }
+
+        val appLabel = if (isLauncher) "Minimize / Home Screen" else resolveAppName(appCtx, offenderPkg)
+        recordBlockedAttemptIfNeeded(appCtx, offenderPkg, appLabel)
+
+        val reason = if (isLauncher) {
+            "StudyPrep cannot be minimized during Study Mode.\nTap Return to StudyPrep or open one of your Allowed Apps below."
+        } else {
+            "\"$appLabel\" is blocked during Study Mode.\nOnly your selected Allowed Apps can be opened until study time ends."
+        }
+
+        FocusShieldOverlay.showOrUpdate(appCtx, reason)
+
+        val now = System.currentTimeMillis()
+        if (now - lastRedirectTime >= 650L) {
+            lastRedirectTime = now
+            bringStudyPrepToFront(appCtx)
+        }
+    }
+
+    fun bringStudyPrepToFront(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                )
+            } ?: return
+
+            try {
+                appCtx.startActivity(launchIntent)
+            } catch (_: Exception) {
+                val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+                PendingIntent.getActivity(appCtx, 4215, launchIntent, piFlags).send()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun launchAllowedApp(context: Context, pkg: String): Boolean {
+        return try {
+            val appCtx = context.applicationContext
+            markAllowedAppSwitch(pkg)
+            val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                )
+            } ?: return false
+
+            FocusShieldOverlay.hide(appCtx)
+            try {
+                appCtx.startActivity(launchIntent)
+            } catch (_: Exception) {
+                val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+                PendingIntent.getActivity(appCtx, pkg.hashCode(), launchIntent, piFlags).send()
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isScreenOffOrLocked(context: Context): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isInteractive) return true
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+            km.isKeyguardLocked
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isSystemSurface(pkg: String): Boolean {
+        return pkg == "com.android.systemui" ||
+            pkg == "android" ||
+            pkg == "com.google.android.permissioncontroller" ||
+            pkg == "com.android.permissioncontroller" ||
+            pkg == "com.android.packageinstaller" ||
+            pkg == "com.google.android.packageinstaller"
+    }
+
+    fun isEnabledKeyboard(context: Context, pkg: String): Boolean {
+        return try {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.enabledInputMethodList.any { it.packageName == pkg }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isHomeLauncher(context: Context, pkg: String): Boolean {
+        if (pkg == "com.miui.home" ||
+            pkg == "com.android.launcher" ||
+            pkg == "com.android.launcher3" ||
+            pkg == "com.google.android.apps.nexuslauncher" ||
+            pkg == "com.sec.android.app.launcher" ||
+            pkg == "com.oppo.launcher" ||
+            pkg == "com.bbk.launcher2" ||
+            pkg == "com.mi.android.globallauncher" ||
+            pkg == "recents"
+        ) {
+            return true
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val homePkg = context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+        return homePkg != null && pkg == homePkg
+    }
+
+    fun isExplicitlyAllowedApp(context: Context, pkg: String): Boolean {
+        if (pkg.isBlank() || pkg == context.packageName || isHomeLauncher(context, pkg)) return false
+        return getAllowedPackages(context).contains(pkg)
+    }
+
+    fun resolveAppName(context: Context, pkg: String): String {
+        return try {
+            val appInfo = context.packageManager.getApplicationInfo(pkg, 0)
+            context.packageManager.getApplicationLabel(appInfo).toString()
+        } catch (_: Exception) {
+            pkg
         }
     }
 
@@ -346,19 +557,321 @@ object FocusGuardManager {
     }
 }
 
+/**
+ * Unified, single-instance Full-Screen Lock Shield shared by BOTH engines:
+ * - Uses TYPE_APPLICATION_OVERLAY when Display Over Other Apps is granted (works even if Accessibility dies!)
+ * - Falls back to TYPE_ACCESSIBILITY_OVERLAY when Accessibility is connected.
+ */
+object FocusShieldOverlay {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeWindowManager: WindowManager? = null
+    private var shieldView: View? = null
+    private var reasonTextView: TextView? = null
+    private var timerTextView: TextView? = null
+    private var isShowing: Boolean = false
+
+    fun showOrUpdate(context: Context, reason: String) {
+        val appCtx = context.applicationContext
+        mainHandler.post {
+            if (!FocusGuardManager.isActive(appCtx) || !FocusGuardManager.isBlockerEnabled(appCtx)) {
+                hideOnMain()
+                return@post
+            }
+
+            if (isShowing && shieldView != null) {
+                reasonTextView?.text = reason
+                updateCountdownOnMain(appCtx)
+                return@post
+            }
+
+            // Try 1: Display Over Other Apps Overlay (HyperOS-proof, works from Foreground Service!)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && FocusGuardManager.isOverlayGranted(appCtx)) {
+                val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                if (tryAttachShield(appCtx, wm, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, reason)) {
+                    return@post
+                }
+            }
+
+            // Try 2: Accessibility Overlay fallback if Accessibility Service is connected
+            val a11yService = FocusAccessibilityService.instance
+            if (a11yService != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                val wm = a11yService.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                tryAttachShield(a11yService, wm, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, reason)
+            }
+        }
+    }
+
+    fun updateCountdown(context: Context) {
+        val appCtx = context.applicationContext
+        mainHandler.post {
+            if (isShowing) {
+                updateCountdownOnMain(appCtx)
+            }
+        }
+    }
+
+    fun hide(context: Context) {
+        mainHandler.post {
+            hideOnMain()
+        }
+    }
+
+    private fun tryAttachShield(
+        uiContext: Context,
+        wm: WindowManager,
+        windowType: Int,
+        reason: String
+    ): Boolean {
+        return try {
+            val root = buildShieldView(uiContext, reason)
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                windowType,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+
+            wm.addView(root, params)
+            activeWindowManager = wm
+            shieldView = root
+            isShowing = true
+            updateCountdownOnMain(uiContext.applicationContext)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun hideOnMain() {
+        val v = shieldView ?: run {
+            isShowing = false
+            return
+        }
+        val wm = activeWindowManager
+        try {
+            wm?.removeViewImmediate(v)
+        } catch (_: Exception) {
+            try {
+                wm?.removeView(v)
+            } catch (_: Exception) {
+            }
+        }
+        activeWindowManager = null
+        shieldView = null
+        reasonTextView = null
+        timerTextView = null
+        isShowing = false
+    }
+
+    private fun updateCountdownOnMain(appCtx: Context) {
+        val tv = timerTextView ?: return
+        val endMs = FocusGuardManager.getEndTime(appCtx)
+        val remainingSec = ((endMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+        val hrs = remainingSec / 3600L
+        val mins = (remainingSec % 3600L) / 60L
+        val secs = remainingSec % 60L
+        tv.text = if (hrs > 0) {
+            String.format("%02d:%02d:%02d remaining", hrs, mins, secs)
+        } else {
+            String.format("%02d:%02d remaining", mins, secs)
+        }
+    }
+
+    private fun buildShieldView(ctx: Context, reason: String): View {
+        val appCtx = ctx.applicationContext
+        fun dp(value: Int): Int = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            ctx.resources.displayMetrics
+        ).toInt()
+
+        val outer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#F80B1120"))
+            setPadding(dp(28), dp(42), dp(28), dp(42))
+            isClickable = true
+            isFocusable = true
+        }
+
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(26), dp(28), dp(26), dp(28))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#162032"))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.parseColor("#334155"))
+            }
+        }
+
+        val badge = TextView(ctx).apply {
+            text = "STUDY MODE LOCKED"
+            setTextColor(Color.parseColor("#F59E0B"))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.14f
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#29F59E0B"))
+                cornerRadius = dp(99).toFloat()
+            }
+        }
+        card.addView(badge)
+
+        val title = TextView(ctx).apply {
+            text = "Stay Focused!"
+            setTextColor(Color.WHITE)
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(6))
+        }
+        card.addView(title)
+
+        val timerTv = TextView(ctx).apply {
+            text = "Focus Guard Active"
+            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(14))
+        }
+        timerTextView = timerTv
+        card.addView(timerTv)
+
+        val reasonTv = TextView(ctx).apply {
+            text = reason
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 14.5f
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, 0, 0, dp(22))
+        }
+        reasonTextView = reasonTv
+        card.addView(reasonTv)
+
+        val returnBtn = Button(ctx).apply {
+            text = "Return to StudyPrep"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(24), dp(14), dp(24), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#4F46E5"))
+                cornerRadius = dp(14).toFloat()
+            }
+            setOnClickListener {
+                FocusGuardManager.bringStudyPrepToFront(appCtx)
+            }
+        }
+        card.addView(
+            returnBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val allowed = FocusGuardManager.getAllowedPackages(appCtx).toList().sorted()
+        if (allowed.isNotEmpty()) {
+            val allowedHeader = TextView(ctx).apply {
+                text = "ALLOWED APPS (TAP TO OPEN)"
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.08f
+                setPadding(0, dp(22), 0, dp(10))
+            }
+            card.addView(allowedHeader)
+
+            val scroll = ScrollView(ctx).apply {
+                isVerticalScrollBarEnabled = true
+            }
+            val listLayout = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            for (pkg in allowed) {
+                val appName = FocusGuardManager.resolveAppName(appCtx, pkg)
+                val appBtn = Button(ctx).apply {
+                    text = "Open $appName"
+                    isAllCaps = false
+                    setTextColor(Color.parseColor("#E2E8F0"))
+                    textSize = 14f
+                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#1E293B"))
+                        cornerRadius = dp(12).toFloat()
+                        setStroke(dp(1), Color.parseColor("#334155"))
+                    }
+                    setOnClickListener {
+                        FocusGuardManager.launchAllowedApp(appCtx, pkg)
+                    }
+                }
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(8)
+                }
+                listLayout.addView(appBtn, lp)
+            }
+            scroll.addView(listLayout)
+            card.addView(
+                scroll,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(170).coerceAtMost(allowed.size * dp(56) + dp(12))
+                )
+            )
+        }
+
+        val cardParams = LinearLayout.LayoutParams(
+            dp(460).coerceAtMost((ctx.resources.displayMetrics.widthPixels * 0.9f).toInt()),
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        outer.addView(card, cardParams)
+        return outer
+    }
+}
+
+/**
+ * Engine 1 (Primary HyperOS-Proof Engine):
+ * Runs every 250ms while Study Mode is active, reading UsageStatsManager events
+ * and enforcing the full-screen Lock Shield even if Accessibility is killed by HyperOS!
+ */
 class StudyGuardForegroundService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val notifId = 4211
+    private var tickCount = 0
 
     private val ticker = object : Runnable {
         override fun run() {
             if (!FocusGuardManager.isActive(this@StudyGuardForegroundService)) {
+                FocusShieldOverlay.hide(this@StudyGuardForegroundService)
                 stopSelf()
                 return
             }
-            FocusAccessibilityService.instance?.ensureWatchdogRunning()
-            updateOngoingNotification()
-            handler.postDelayed(this, 1000L)
+
+            if (FocusGuardManager.isBlockerEnabled(this@StudyGuardForegroundService)) {
+                checkForegroundViaUsageStats()
+                FocusShieldOverlay.updateCountdown(this@StudyGuardForegroundService)
+            } else {
+                FocusShieldOverlay.hide(this@StudyGuardForegroundService)
+            }
+
+            tickCount++
+            if (tickCount % 4 == 0) {
+                updateOngoingNotification()
+            }
+
+            handler.postDelayed(this, 250L)
         }
     }
 
@@ -388,6 +901,7 @@ class StudyGuardForegroundService : Service() {
             }
         }
 
+        tickCount = 0
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         return START_STICKY
@@ -396,6 +910,78 @@ class StudyGuardForegroundService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
         super.onDestroy()
+    }
+
+    private fun checkForegroundViaUsageStats() {
+        val ctx = applicationContext
+
+        if (FocusGuardManager.isScreenOffOrLocked(ctx)) {
+            FocusShieldOverlay.hide(ctx)
+            return
+        }
+
+        // Poll UsageStatsManager for the newest ACTIVITY_RESUMED event
+        if (FocusGuardManager.isUsageStatsGranted(ctx)) {
+            try {
+                val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+                val now = System.currentTimeMillis()
+                val queryStart = (FocusGuardManager.lastProcessedUsageEventTs - 2000L)
+                    .coerceAtLeast(now - 60_000L)
+                val events = usm.queryEvents(queryStart, now)
+                val ev = UsageEvents.Event()
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(ev)
+                    @Suppress("DEPRECATION")
+                    val isResumed = (ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) ||
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                            ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED)
+                    if (isResumed && ev.timeStamp >= FocusGuardManager.lastProcessedUsageEventTs) {
+                        val pkg = ev.packageName ?: continue
+                        if (pkg.isNotBlank() &&
+                            !FocusGuardManager.isSystemSurface(pkg) &&
+                            !FocusGuardManager.isEnabledKeyboard(ctx, pkg)
+                        ) {
+                            FocusGuardManager.lastProcessedUsageEventTs = ev.timeStamp
+                            FocusGuardManager.currentTrackedForegroundPkg = pkg
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // If StudyPrep is genuinely in foreground, keep shield hidden (unless Accessibility caught a split-screen app)
+        if (FocusGuardManager.isStudyPrepInForeground) {
+            val splitBlocked = FocusAccessibilityService.instance?.findBlockedWindowInStack()
+            if (splitBlocked != null) {
+                FocusGuardManager.enforceBlock(ctx, splitBlocked, isLauncher = false)
+            } else {
+                FocusShieldOverlay.hide(ctx)
+            }
+            return
+        }
+
+        // Grace window while switching to a selected Allowed App
+        if (FocusGuardManager.isInAllowedSwitchWindow()) {
+            return
+        }
+
+        val currentPkg = FocusGuardManager.currentTrackedForegroundPkg
+
+        // If an explicitly Allowed App is currently active, let the student use it!
+        if (currentPkg.isNotBlank() && FocusGuardManager.isExplicitlyAllowedApp(ctx, currentPkg)) {
+            FocusShieldOverlay.hide(ctx)
+            return
+        }
+
+        // Otherwise StudyPrep is NOT in foreground and the active screen is Home, Recents, or a Blocked App!
+        val offender = if (currentPkg.isNotBlank() && currentPkg != packageName) {
+            currentPkg
+        } else {
+            "com.miui.home"
+        }
+        val isLauncher = FocusGuardManager.isHomeLauncher(ctx, offender)
+        FocusGuardManager.enforceBlock(ctx, offender, isLauncher = isLauncher)
     }
 
     private fun buildOngoingNotification(): Notification {
@@ -411,8 +997,8 @@ class StudyGuardForegroundService : Service() {
 
         val endMs = FocusGuardManager.getEndTime(this)
         val remainingSec = ((endMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-        val mins = (remainingSec / 60L)
-        val secs = (remainingSec % 60L)
+        val mins = remainingSec / 60L
+        val secs = remainingSec % 60L
         val timeText = String.format("%02d:%02d left", mins, secs)
 
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
@@ -431,7 +1017,7 @@ class StudyGuardForegroundService : Service() {
 
         builder.setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setContentTitle("StudyPrep Focus Guard Active ($timeText)")
-            .setContentText("Auto-DND & Strict App Blocker are ON until study time ends.")
+            .setContentText("Auto-DND & Strict App Blocker ON until study time ends.")
             .setOngoing(true)
 
         if (contentIntent != null) {
@@ -456,659 +1042,115 @@ class StudyEndReceiver : BroadcastReceiver() {
     }
 }
 
+/**
+ * Engine 2 (Instant Booster):
+ * Catches window changes, Recents, split-screen, and floating windows in <20ms when connected.
+ */
 class FocusAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         var instance: FocusAccessibilityService? = null
     }
 
-    private val handler = Handler(Looper.getMainLooper())
-    private var watchdogRunning: Boolean = false
-    private var lastRedirectTime: Long = 0L
-    private var lastRecordedPkg: String = ""
-    private var lastRecordedTime: Long = 0L
-    private var lastObservedNonSystemPkg: String = ""
-
-    // Full-screen un-bypassable Lock Shield (all state mutated ONLY on Main Looper)
-    private var shieldView: View? = null
-    private var shieldReasonText: TextView? = null
-    private var shieldTimerText: TextView? = null
-    private var isShieldShowing: Boolean = false
-
-    private val watchdogRunnable = object : Runnable {
-        override fun run() {
-            if (!FocusGuardManager.isActive(this@FocusAccessibilityService) ||
-                !FocusGuardManager.isBlockerEnabled(this@FocusAccessibilityService)
-            ) {
-                watchdogRunning = false
-                hideShieldOnMain()
-                return
-            }
-
-            if (isScreenOffOrLocked()) {
-                hideShieldOnMain()
-            } else {
-                updateShieldCountdownOnMain()
-                evaluateCurrentState()
-            }
-            handler.postDelayed(this, 250L)
-        }
-    }
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        if (FocusGuardManager.isActive(this) && FocusGuardManager.isBlockerEnabled(this)) {
-            onGuardStarted()
-        }
     }
 
     override fun onDestroy() {
-        watchdogRunning = false
-        handler.removeCallbacks(watchdogRunnable)
-        hideShieldOnMain()
         if (instance == this) instance = null
         super.onDestroy()
     }
 
     fun onGuardStarted() {
-        handler.post {
-            lastObservedNonSystemPkg = packageName
-            ensureWatchdogRunning()
-        }
-    }
-
-    fun ensureWatchdogRunning() {
-        handler.post {
-            if (!FocusGuardManager.isActive(this) || !FocusGuardManager.isBlockerEnabled(this)) {
-                return@post
-            }
-            if (!watchdogRunning) {
-                watchdogRunning = true
-                handler.removeCallbacks(watchdogRunnable)
-                handler.post(watchdogRunnable)
-            }
-        }
+        // Unified state managed by FocusGuardManager & StudyGuardForegroundService
     }
 
     fun onGuardStopped() {
-        handler.post {
-            watchdogRunning = false
-            handler.removeCallbacks(watchdogRunnable)
-            hideShieldOnMain()
-        }
-    }
-
-    fun onStudyPrepResumed() {
-        handler.post {
-            lastObservedNonSystemPkg = packageName
-            FocusGuardManager.clearAllowedAppHint()
-            hideShieldOnMain()
-        }
-    }
-
-    fun onUserTriedToMinimize() {
-        handler.post {
-            if (!FocusGuardManager.isActive(this) || !FocusGuardManager.isBlockerEnabled(this)) return@post
-            if (FocusGuardManager.isInAllowedSwitchWindow()) return@post
-            if (isScreenOffOrLocked()) return@post
-
-            lastObservedNonSystemPkg = "com.miui.home"
-            enforceBlockOnMain("com.miui.home", isLauncher = true)
-        }
+        FocusShieldOverlay.hide(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (!FocusGuardManager.isActive(this) || !FocusGuardManager.isBlockerEnabled(this)) {
-            if (isShieldShowing) {
-                handler.post { hideShieldOnMain() }
-            }
             return
         }
-
-        // Self-heal: always ensure watchdog is ticking whenever an event arrives during Study Mode
-        if (!watchdogRunning) {
-            ensureWatchdogRunning()
-        }
-
-        if (isScreenOffOrLocked()) return
+        if (FocusGuardManager.isScreenOffOrLocked(this)) return
 
         val eventPkg = event.packageName?.toString().orEmpty()
         val eventCls = event.className?.toString().orEmpty()
 
-        // 1. Detect Recents / Overview / Task Switcher immediately
         if (eventCls.contains("Recents", ignoreCase = true) ||
             eventCls.contains("Overview", ignoreCase = true) ||
             eventCls.contains("TaskStack", ignoreCase = true)
         ) {
             if (!FocusGuardManager.isInAllowedSwitchWindow()) {
-                handler.post {
-                    lastObservedNonSystemPkg = "recents"
-                    enforceBlockOnMain("recents", isLauncher = true)
-                }
+                FocusGuardManager.currentTrackedForegroundPkg = "recents"
+                FocusGuardManager.enforceBlock(this, "recents", isLauncher = true)
             }
             return
         }
 
-        if (eventPkg.isBlank() || isSystemSurface(eventPkg) || isEnabledKeyboard(eventPkg)) {
-            return
-        }
-
-        handler.post {
-            lastObservedNonSystemPkg = eventPkg
-
-            if (eventPkg == packageName) {
-                if (FocusGuardManager.isStudyPrepInForeground) {
-                    hideShieldOnMain()
-                }
-                return@post
-            }
-
-            if (isHomeLauncher(eventPkg)) {
-                FocusGuardManager.clearAllowedAppHint()
-                if (!FocusGuardManager.isInAllowedSwitchWindow()) {
-                    enforceBlockOnMain(eventPkg, isLauncher = true)
-                }
-                return@post
-            }
-
-            if (isExplicitlyAllowedApp(eventPkg)) {
-                FocusGuardManager.activeAllowedPkgHint = eventPkg
-                hideShieldOnMain()
-                return@post
-            }
-
-            // Any other non-selected app -> IMMEDIATELY BLOCK!
-            FocusGuardManager.clearAllowedAppHint()
-            enforceBlockOnMain(eventPkg, isLauncher = false)
-        }
-    }
-
-    private fun evaluateCurrentState() {
-        if (!FocusGuardManager.isActive(this) || !FocusGuardManager.isBlockerEnabled(this)) {
-            hideShieldOnMain()
-            return
-        }
-
-        // Case A: StudyPrep itself is genuinely resumed in the foreground
-        if (FocusGuardManager.isStudyPrepInForeground) {
-            // Still check for split-screen / floating blocked apps on tablets!
-            val blockedFloating = findBlockedWindowInStack()
-            if (blockedFloating != null) {
-                enforceBlockOnMain(blockedFloating, isLauncher = false)
-            } else {
-                hideShieldOnMain()
-            }
-            return
-        }
-
-        // Case B: User just tapped an Allowed App from Quick Dock / Lock Shield (grace period)
-        if (FocusGuardManager.isInAllowedSwitchWindow()) {
-            return
-        }
-
-        // Case C: StudyPrep is NOT in the foreground -> check what IS on screen!
-        val visibleAppWindows = collectVisibleAppWindows()
-
-        // C1. If ANY visible window (full-screen, split-screen, or floating) is a blocked app -> BLOCK!
-        for ((_, pkg) in visibleAppWindows) {
-            if (pkg != packageName && !isHomeLauncher(pkg) && !isExplicitlyAllowedApp(pkg)) {
-                FocusGuardManager.clearAllowedAppHint()
-                lastObservedNonSystemPkg = pkg
-                enforceBlockOnMain(pkg, isLauncher = false)
-                return
-            }
-        }
-
-        // C2. Check if an explicitly Allowed App is currently visible on screen
-        val visibleAllowed = visibleAppWindows.firstOrNull { (_, pkg) ->
-            isExplicitlyAllowedApp(pkg)
-        }
-        if (visibleAllowed != null) {
-            lastObservedNonSystemPkg = visibleAllowed.second
-            hideShieldOnMain()
-            return
-        }
-
-        // C3. Check rootInActiveWindow as secondary verification
-        val rootPkg = try {
-            rootInActiveWindow?.packageName?.toString().orEmpty()
-        } catch (_: Exception) {
-            ""
-        }
-        if (rootPkg.isNotBlank() && isExplicitlyAllowedApp(rootPkg)) {
-            lastObservedNonSystemPkg = rootPkg
-            hideShieldOnMain()
-            return
-        }
-
-        // C4. If last observed event was an explicitly Allowed App and no launcher was seen, keep unlocked
-        if (lastObservedNonSystemPkg.isNotBlank() &&
-            isExplicitlyAllowedApp(lastObservedNonSystemPkg) &&
-            !isHomeLauncher(rootPkg)
+        if (eventPkg.isBlank() ||
+            FocusGuardManager.isSystemSurface(eventPkg) ||
+            FocusGuardManager.isEnabledKeyboard(this, eventPkg)
         ) {
-            hideShieldOnMain()
             return
         }
 
-        // C5. Otherwise StudyPrep was minimized (Home screen / Recents / unknown screen) -> LOCK IT!
-        val offender = when {
-            rootPkg.isNotBlank() && rootPkg != packageName && !isSystemSurface(rootPkg) -> rootPkg
-            lastObservedNonSystemPkg.isNotBlank() && lastObservedNonSystemPkg != packageName -> lastObservedNonSystemPkg
-            else -> "com.miui.home"
+        FocusGuardManager.currentTrackedForegroundPkg = eventPkg
+
+        if (eventPkg == packageName) {
+            if (FocusGuardManager.isStudyPrepInForeground) {
+                FocusShieldOverlay.hide(this)
+            }
+            return
         }
-        val isLauncher = isHomeLauncher(offender) || offender == "recents"
-        enforceBlockOnMain(offender, isLauncher = isLauncher)
+
+        if (FocusGuardManager.isHomeLauncher(this, eventPkg)) {
+            if (!FocusGuardManager.isInAllowedSwitchWindow()) {
+                FocusGuardManager.enforceBlock(this, eventPkg, isLauncher = true)
+            }
+            return
+        }
+
+        if (FocusGuardManager.isExplicitlyAllowedApp(this, eventPkg)) {
+            FocusShieldOverlay.hide(this)
+            return
+        }
+
+        FocusGuardManager.enforceBlock(this, eventPkg, isLauncher = false)
     }
 
-    private fun collectVisibleAppWindows(): List<Pair<AccessibilityWindowInfo, String>> {
-        val result = mutableListOf<Pair<AccessibilityWindowInfo, String>>()
+    fun findBlockedWindowInStack(): String? {
         try {
-            val windowList = windows ?: return result
+            val windowList = windows ?: return null
             for (w in windowList) {
                 if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 val rect = Rect()
                 w.getBoundsInScreen(rect)
                 if (rect.width() < 150 || rect.height() < 150) continue
                 val pkg = w.root?.packageName?.toString().orEmpty()
-                if (pkg.isNotBlank() && !isSystemSurface(pkg) && !isEnabledKeyboard(pkg)) {
-                    result.add(Pair(w, pkg))
+                if (pkg.isBlank() ||
+                    pkg == packageName ||
+                    FocusGuardManager.isSystemSurface(pkg) ||
+                    FocusGuardManager.isEnabledKeyboard(this, pkg) ||
+                    FocusGuardManager.isHomeLauncher(this, pkg)
+                ) {
+                    continue
+                }
+                if (!FocusGuardManager.isExplicitlyAllowedApp(this, pkg)) {
+                    return pkg
                 }
             }
         } catch (_: Exception) {
-        }
-        return result
-    }
-
-    private fun findBlockedWindowInStack(): String? {
-        for ((_, pkg) in collectVisibleAppWindows()) {
-            if (pkg != packageName && !isHomeLauncher(pkg) && !isExplicitlyAllowedApp(pkg)) {
-                return pkg
-            }
         }
         return null
     }
 
-    private fun enforceBlockOnMain(pkg: String, isLauncher: Boolean) {
-        val now = System.currentTimeMillis()
-        val appLabel = if (isLauncher) "Home Screen / Minimize" else resolveAppName(pkg)
-
-        if (!isLauncher && (pkg != lastRecordedPkg || now - lastRecordedTime > 3000L)) {
-            lastRecordedPkg = pkg
-            lastRecordedTime = now
-            FocusGuardManager.recordBlockedAttempt(this, pkg, appLabel)
-        }
-
-        val reason = if (isLauncher) {
-            "StudyPrep cannot be minimized during Study Mode.\nTap Return to StudyPrep or open one of your Allowed Apps below."
-        } else {
-            "\"$appLabel\" is blocked during Study Mode.\nOnly your selected Allowed Apps can open until study time ends."
-        }
-
-        showOrUpdateShieldOnMain(reason)
-
-        if (now - lastRedirectTime >= 600L) {
-            lastRedirectTime = now
-            try {
-                performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-            } catch (_: Exception) {
-            }
-            bringStudyPrepToFront()
-        }
-    }
-
-    private fun showOrUpdateShieldOnMain(reason: String) {
-        if (!FocusGuardManager.isActive(this) || !FocusGuardManager.isBlockerEnabled(this)) {
-            hideShieldOnMain()
-            return
-        }
-
-        if (isShieldShowing && shieldView != null) {
-            shieldReasonText?.text = reason
-            updateShieldCountdownOnMain()
-            return
-        }
-
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val root = buildShieldView(reason)
-
-        val typesToTry = mutableListOf<Int>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-            typesToTry.add(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Settings.canDrawOverlays(this)) {
-            typesToTry.add(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        }
-
-        for (winType in typesToTry) {
-            try {
-                val params = WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    winType,
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_FULLSCREEN or
-                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.CENTER
-                }
-
-                wm.addView(root, params)
-                shieldView = root
-                isShieldShowing = true
-                updateShieldCountdownOnMain()
-                return
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    private fun hideShieldOnMain() {
-        val v = shieldView ?: run {
-            isShieldShowing = false
-            return
-        }
-        try {
-            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            wm.removeViewImmediate(v)
-        } catch (_: Exception) {
-            try {
-                val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                wm.removeView(v)
-            } catch (_: Exception) {
-            }
-        }
-        shieldView = null
-        shieldReasonText = null
-        shieldTimerText = null
-        isShieldShowing = false
-    }
-
-    private fun updateShieldCountdownOnMain() {
-        if (!isShieldShowing) return
-        val tv = shieldTimerText ?: return
-        val endMs = FocusGuardManager.getEndTime(this)
-        val remainingSec = ((endMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-        val hrs = remainingSec / 3600L
-        val mins = (remainingSec % 3600L) / 60L
-        val secs = remainingSec % 60L
-        tv.text = if (hrs > 0) {
-            String.format("%02d:%02d:%02d remaining", hrs, mins, secs)
-        } else {
-            String.format("%02d:%02d remaining", mins, secs)
-        }
-    }
-
-    private fun buildShieldView(reason: String): View {
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#F70B1120"))
-            setPadding(dp(28), dp(42), dp(28), dp(42))
-            isClickable = true
-            isFocusable = true
-        }
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(26), dp(28), dp(26), dp(28))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#162032"))
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.parseColor("#334155"))
-            }
-        }
-
-        val badge = TextView(this).apply {
-            text = "STUDY MODE LOCKED"
-            setTextColor(Color.parseColor("#F59E0B"))
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.14f
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#29F59E0B"))
-                cornerRadius = dp(99).toFloat()
-            }
-        }
-        card.addView(badge)
-
-        val title = TextView(this).apply {
-            text = "Stay Focused!"
-            setTextColor(Color.WHITE)
-            textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(6))
-        }
-        card.addView(title)
-
-        val timerTv = TextView(this).apply {
-            text = "Focus Guard Active"
-            setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(14))
-        }
-        shieldTimerText = timerTv
-        card.addView(timerTv)
-
-        val reasonTv = TextView(this).apply {
-            text = reason
-            setTextColor(Color.parseColor("#CBD5E1"))
-            textSize = 14.5f
-            gravity = Gravity.CENTER
-            setLineSpacing(dp(3).toFloat(), 1f)
-            setPadding(0, 0, 0, dp(22))
-        }
-        shieldReasonText = reasonTv
-        card.addView(reasonTv)
-
-        val returnBtn = Button(this).apply {
-            text = "Return to StudyPrep"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(24), dp(14), dp(24), dp(14))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#4F46E5"))
-                cornerRadius = dp(14).toFloat()
-            }
-            setOnClickListener {
-                bringStudyPrepToFront()
-            }
-        }
-        card.addView(
-            returnBtn,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        val allowed = FocusGuardManager.getAllowedPackages(this).toList().sorted()
-        if (allowed.isNotEmpty()) {
-            val allowedHeader = TextView(this).apply {
-                text = "ALLOWED APPS (TAP TO OPEN)"
-                setTextColor(Color.parseColor("#94A3B8"))
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.08f
-                setPadding(0, dp(22), 0, dp(10))
-            }
-            card.addView(allowedHeader)
-
-            val scroll = ScrollView(this).apply {
-                isVerticalScrollBarEnabled = true
-            }
-            val listLayout = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-            }
-            for (pkg in allowed) {
-                val appName = resolveAppName(pkg)
-                val appBtn = Button(this).apply {
-                    text = "Open $appName"
-                    isAllCaps = false
-                    setTextColor(Color.parseColor("#E2E8F0"))
-                    textSize = 14f
-                    setPadding(dp(18), dp(10), dp(18), dp(10))
-                    background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#1E293B"))
-                        cornerRadius = dp(12).toFloat()
-                        setStroke(dp(1), Color.parseColor("#334155"))
-                    }
-                    setOnClickListener {
-                        launchAllowedApp(pkg)
-                    }
-                }
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(8)
-                }
-                listLayout.addView(appBtn, lp)
-            }
-            scroll.addView(listLayout)
-            card.addView(
-                scroll,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(170).coerceAtMost(allowed.size * dp(56) + dp(12))
-                )
-            )
-        }
-
-        val cardParams = LinearLayout.LayoutParams(
-            dp(460).coerceAtMost((resources.displayMetrics.widthPixels * 0.9f).toInt()),
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        outer.addView(card, cardParams)
-        return outer
-    }
-
-    private fun bringStudyPrepToFront() {
-        try {
-            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                )
-            } ?: return
-
-            val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
-            try {
-                PendingIntent.getActivity(this, 4215, launchIntent, piFlags).send()
-            } catch (_: Exception) {
-                startActivity(launchIntent)
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun launchAllowedApp(pkg: String) {
-        try {
-            FocusGuardManager.markAllowedAppSwitch(pkg)
-            lastObservedNonSystemPkg = pkg
-            val launchIntent = packageManager.getLaunchIntentForPackage(pkg)?.apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                )
-            } ?: return
-            hideShieldOnMain()
-            val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
-            try {
-                PendingIntent.getActivity(this, pkg.hashCode(), launchIntent, piFlags).send()
-            } catch (_: Exception) {
-                startActivity(launchIntent)
-            }
-        } catch (_: Exception) {
-        }
-    }
-
     override fun onInterrupt() {
-        watchdogRunning = false
-        handler.removeCallbacks(watchdogRunnable)
-        hideShieldOnMain()
+        FocusShieldOverlay.hide(this)
     }
-
-    private fun isScreenOffOrLocked(): Boolean {
-        return try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            if (!pm.isInteractive) return true
-            val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-            km.isKeyguardLocked
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun isSystemSurface(pkg: String): Boolean {
-        return pkg == "com.android.systemui" ||
-            pkg == "android" ||
-            pkg == "com.google.android.permissioncontroller" ||
-            pkg == "com.android.permissioncontroller" ||
-            pkg == "com.android.packageinstaller" ||
-            pkg == "com.google.android.packageinstaller"
-    }
-
-    private fun isEnabledKeyboard(pkg: String): Boolean {
-        return try {
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.enabledInputMethodList.any { it.packageName == pkg }
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun isHomeLauncher(pkg: String): Boolean {
-        if (pkg == "com.miui.home" ||
-            pkg == "com.android.launcher" ||
-            pkg == "com.android.launcher3" ||
-            pkg == "com.google.android.apps.nexuslauncher" ||
-            pkg == "com.sec.android.app.launcher" ||
-            pkg == "com.oppo.launcher" ||
-            pkg == "com.bbk.launcher2" ||
-            pkg == "com.mi.android.globallauncher"
-        ) {
-            return true
-        }
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val homePkg = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo?.packageName
-        return homePkg != null && pkg == homePkg
-    }
-
-    private fun isExplicitlyAllowedApp(pkg: String): Boolean {
-        if (pkg.isBlank() || pkg == packageName || isHomeLauncher(pkg)) return false
-        return FocusGuardManager.getAllowedPackages(this).contains(pkg)
-    }
-
-    private fun resolveAppName(pkg: String): String {
-        return try {
-            val appInfo = packageManager.getApplicationInfo(pkg, 0)
-            packageManager.getApplicationLabel(appInfo).toString()
-        } catch (_: Exception) {
-            pkg
-        }
-    }
-
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
 }
 
 class MainActivity : FlutterActivity() {
@@ -1117,10 +1159,9 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         FocusGuardManager.isStudyPrepInForeground = true
-        FocusAccessibilityService.instance?.onStudyPrepResumed()
-        if (FocusGuardManager.isActive(this)) {
-            FocusAccessibilityService.instance?.ensureWatchdogRunning()
-        }
+        FocusGuardManager.currentTrackedForegroundPkg = packageName
+        FocusGuardManager.clearAllowedAppSwitch()
+        FocusShieldOverlay.hide(this)
     }
 
     override fun onPause() {
@@ -1132,10 +1173,12 @@ class MainActivity : FlutterActivity() {
         super.onUserLeaveHint()
         if (FocusGuardManager.isActive(this) &&
             FocusGuardManager.isBlockerEnabled(this) &&
-            !FocusGuardManager.isInAllowedSwitchWindow()
+            !FocusGuardManager.isInAllowedSwitchWindow() &&
+            !FocusGuardManager.isScreenOffOrLocked(this)
         ) {
             FocusGuardManager.isStudyPrepInForeground = false
-            FocusAccessibilityService.instance?.onUserTriedToMinimize()
+            FocusGuardManager.currentTrackedForegroundPkg = "com.miui.home"
+            FocusGuardManager.enforceBlock(this, "com.miui.home", isLauncher = true)
         }
     }
 
@@ -1147,10 +1190,18 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getStatus" -> {
                         val active = FocusGuardManager.isActive(this)
+                        val a11yConnected = FocusGuardManager.isAccessibilityConnected()
+                        val a11ySetting = FocusGuardManager.isAccessibilitySettingEnabled(this)
+                        val overlayOk = FocusGuardManager.isOverlayGranted(this)
+                        val usageOk = FocusGuardManager.isUsageStatsGranted(this)
+
                         result.success(
                             mapOf(
                                 "dndGranted" to FocusGuardManager.isDndGranted(this),
-                                "accessibilityEnabled" to FocusGuardManager.isAccessibilityEnabled(this),
+                                "overlayGranted" to overlayOk,
+                                "usageStatsGranted" to usageOk,
+                                "accessibilityEnabled" to (a11yConnected || a11ySetting),
+                                "accessibilityConnected" to a11yConnected,
                                 "isActive" to active,
                                 "endTimeMillis" to FocusGuardManager.getEndTime(this),
                                 "enableDnd" to FocusGuardManager.isDndEnabled(this),
@@ -1170,6 +1221,36 @@ class MainActivity : FlutterActivity() {
                                 Intent(Settings.ACTION_SETTINGS)
                             }
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "openOverlaySettings" -> {
+                        try {
+                            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:$packageName")
+                                )
+                            } else {
+                                Intent(Settings.ACTION_SETTINGS)
+                            }
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "openUsageAccessSettings" -> {
+                        try {
+                            val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
                             startActivity(intent)
                             result.success(true)
                         } catch (_: Exception) {
@@ -1246,19 +1327,7 @@ class MainActivity : FlutterActivity() {
                         if (pkg.isNullOrBlank()) {
                             result.success(false)
                         } else {
-                            try {
-                                FocusGuardManager.markAllowedAppSwitch(pkg)
-                                val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
-                                if (launchIntent != null) {
-                                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    startActivity(launchIntent)
-                                    result.success(true)
-                                } else {
-                                    result.success(false)
-                                }
-                            } catch (_: Exception) {
-                                result.success(false)
-                            }
+                            result.success(FocusGuardManager.launchAllowedApp(this, pkg))
                         }
                     }
 
