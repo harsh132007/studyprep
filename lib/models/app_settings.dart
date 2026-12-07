@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Represents one selectable brand accent color for StudyPrep.
 class AccentPreset {
   final String name;
   final Color color;
@@ -14,7 +13,6 @@ class AccentPreset {
   });
 }
 
-/// Curated set of 8 clean, modern accent palettes.
 const List<AccentPreset> kAccentPresets = [
   AccentPreset(
     name: 'Indigo',
@@ -58,11 +56,13 @@ const List<AccentPreset> kAccentPresets = [
   ),
 ];
 
-/// Holds all customizable preferences and persists them locally.
 class AppSettingsController extends ChangeNotifier {
   static const String _kStudentName = 'sp_student_name';
   static const String _kExamName = 'sp_exam_name';
   static const String _kExamDateMs = 'sp_exam_date_ms';
+  static const String _kHasSecondaryExam = 'sp_has_sec_exam';
+  static const String _kSecondaryExamName = 'sp_sec_exam_name';
+  static const String _kSecondaryExamDateMs = 'sp_sec_exam_date_ms';
   static const String _kTagline = 'sp_tagline';
   static const String _kDailyTargetMins = 'sp_daily_target_mins';
   static const String _kThemeModeIndex = 'sp_theme_mode_index';
@@ -76,8 +76,13 @@ class AppSettingsController extends ChangeNotifier {
   String studentName = 'Student';
   String examName = 'Final Examination';
   DateTime examDate = DateTime.now().add(const Duration(days: 45));
+
+  bool hasSecondaryExam = false;
+  String secondaryExamName = 'Pre-Board / Mock Milestone';
+  DateTime secondaryExamDate = DateTime.now().add(const Duration(days: 20));
+
   String tagline = 'Plan. Focus. Progress.';
-  int dailyTargetMinutes = 240; // 4 hours default
+  int dailyTargetMinutes = 240;
 
   /// 0 = Light, 1 = Dark, 2 = AMOLED Pure Black
   int themeModeIndex = 0;
@@ -121,33 +126,46 @@ class AppSettingsController extends ChangeNotifier {
     return diff < 0 ? 0 : diff;
   }
 
-  /// Loads saved settings from device storage on app startup.
+  int get daysUntilSecondaryExam {
+    final DateTime now = DateTime.now();
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    final DateTime target = DateTime(
+      secondaryExamDate.year,
+      secondaryExamDate.month,
+      secondaryExamDate.day,
+    );
+    final int diff = target.difference(today).inDays;
+    return diff < 0 ? 0 : diff;
+  }
+
   Future<void> load() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      studentName = prefs.getString(_kStudentName) ?? studentName;
-      examName = prefs.getString(_kExamName) ?? examName;
-      tagline = prefs.getString(_kTagline) ?? tagline;
-      dailyTargetMinutes =
-          prefs.getInt(_kDailyTargetMins) ?? dailyTargetMinutes;
-      themeModeIndex =
-          (prefs.getInt(_kThemeModeIndex) ?? themeModeIndex).clamp(0, 2);
-      accentColorIndex = (prefs.getInt(_kAccentIndex) ?? accentColorIndex)
-          .clamp(0, kAccentPresets.length - 1);
-      isCompactDensity = prefs.getBool(_kCompactDensity) ?? isCompactDensity;
-      showHeroCountdown = prefs.getBool(_kShowHero) ?? showHeroCountdown;
-      showWeeklyChart = prefs.getBool(_kShowWeeklyChart) ?? showWeeklyChart;
-      showInsightsBanner = prefs.getBool(_kShowInsight) ?? showInsightsBanner;
-      showSubjectBreakdown =
-          prefs.getBool(_kShowSubjects) ?? showSubjectBreakdown;
+      studentName = prefs.getString(_kStudentName) ?? 'Student';
+      examName = prefs.getString(_kExamName) ?? 'Final Examination';
+      hasSecondaryExam = prefs.getBool(_kHasSecondaryExam) ?? false;
+      secondaryExamName =
+          prefs.getString(_kSecondaryExamName) ?? 'Pre-Board / Mock Milestone';
+      tagline = prefs.getString(_kTagline) ?? 'Plan. Focus. Progress.';
+      dailyTargetMinutes = prefs.getInt(_kDailyTargetMins) ?? 240;
+      themeModeIndex = (prefs.getInt(_kThemeModeIndex) ?? 0).clamp(0, 2);
+      accentColorIndex =
+          (prefs.getInt(_kAccentIndex) ?? 0).clamp(0, kAccentPresets.length - 1);
+      isCompactDensity = prefs.getBool(_kCompactDensity) ?? false;
+      showHeroCountdown = prefs.getBool(_kShowHero) ?? true;
+      showWeeklyChart = prefs.getBool(_kShowWeeklyChart) ?? true;
+      showInsightsBanner = prefs.getBool(_kShowInsight) ?? true;
+      showSubjectBreakdown = prefs.getBool(_kShowSubjects) ?? true;
 
       final int? savedDateMs = prefs.getInt(_kExamDateMs);
       if (savedDateMs != null) {
         examDate = DateTime.fromMillisecondsSinceEpoch(savedDateMs);
       }
-    } catch (_) {
-      // Fall back safely to defaults if storage is unavailable.
-    }
+      final int? savedSecMs = prefs.getInt(_kSecondaryExamDateMs);
+      if (savedSecMs != null) {
+        secondaryExamDate = DateTime.fromMillisecondsSinceEpoch(savedSecMs);
+      }
+    } catch (_) {}
     _isLoaded = true;
     notifyListeners();
   }
@@ -158,6 +176,10 @@ class AppSettingsController extends ChangeNotifier {
       await prefs.setString(_kStudentName, studentName);
       await prefs.setString(_kExamName, examName);
       await prefs.setInt(_kExamDateMs, examDate.millisecondsSinceEpoch);
+      await prefs.setBool(_kHasSecondaryExam, hasSecondaryExam);
+      await prefs.setString(_kSecondaryExamName, secondaryExamName);
+      await prefs.setInt(
+          _kSecondaryExamDateMs, secondaryExamDate.millisecondsSinceEpoch);
       await prefs.setString(_kTagline, tagline);
       await prefs.setInt(_kDailyTargetMins, dailyTargetMinutes);
       await prefs.setInt(_kThemeModeIndex, themeModeIndex);
@@ -167,9 +189,7 @@ class AppSettingsController extends ChangeNotifier {
       await prefs.setBool(_kShowWeeklyChart, showWeeklyChart);
       await prefs.setBool(_kShowInsight, showInsightsBanner);
       await prefs.setBool(_kShowSubjects, showSubjectBreakdown);
-    } catch (_) {
-      // Ignore storage write errors gracefully.
-    }
+    } catch (_) {}
   }
 
   void cycleThemeMode() {
@@ -200,6 +220,7 @@ class AppSettingsController extends ChangeNotifier {
     required String newName,
     required String newExamName,
     required String newTagline,
+    String? newSecondaryExamName,
   }) {
     studentName = newName.trim().isEmpty ? 'Student' : newName.trim();
     examName = newExamName.trim().isEmpty
@@ -207,12 +228,32 @@ class AppSettingsController extends ChangeNotifier {
         : newExamName.trim();
     tagline =
         newTagline.trim().isEmpty ? 'Plan. Focus. Progress.' : newTagline.trim();
+    if (newSecondaryExamName != null) {
+      secondaryExamName = newSecondaryExamName.trim().isEmpty
+          ? 'Pre-Board / Mock Milestone'
+          : newSecondaryExamName.trim();
+    }
     notifyListeners();
     _save();
   }
 
   void setExamDate(DateTime date) {
     examDate = date;
+    notifyListeners();
+    _save();
+  }
+
+  void setSecondaryExam({
+    bool? enabled,
+    String? name,
+    DateTime? date,
+  }) {
+    if (enabled != null) hasSecondaryExam = enabled;
+    if (name != null) {
+      secondaryExamName =
+          name.trim().isEmpty ? 'Pre-Board / Mock Milestone' : name.trim();
+    }
+    if (date != null) secondaryExamDate = date;
     notifyListeners();
     _save();
   }
@@ -241,6 +282,9 @@ class AppSettingsController extends ChangeNotifier {
     studentName = 'Student';
     examName = 'Final Examination';
     examDate = DateTime.now().add(const Duration(days: 45));
+    hasSecondaryExam = false;
+    secondaryExamName = 'Pre-Board / Mock Milestone';
+    secondaryExamDate = DateTime.now().add(const Duration(days: 20));
     tagline = 'Plan. Focus. Progress.';
     dailyTargetMinutes = 240;
     themeModeIndex = 0;
