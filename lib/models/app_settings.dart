@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/reminder_service.dart';
 import '../services/student_sync_service.dart';
 
 class AccentPreset {
@@ -134,6 +135,11 @@ class AppSettingsController extends ChangeNotifier {
   static const String _kShowWeeklyChart = 'sp_show_weekly_chart';
   static const String _kShowInsight = 'sp_show_insight';
   static const String _kShowSubjects = 'sp_show_subjects';
+  static const String _kDailyReminderEnabled = 'sp_daily_reminder_enabled';
+  static const String _kDailyReminderHour = 'sp_daily_reminder_hour';
+  static const String _kDailyReminderMinute = 'sp_daily_reminder_minute';
+  static const String _kInactivityReminderEnabled = 'sp_inactivity_enabled';
+  static const String _kInactivityHours = 'sp_inactivity_hours';
 
   bool hasCompletedOnboarding = false;
   String studentId = '';
@@ -164,6 +170,13 @@ class AppSettingsController extends ChangeNotifier {
   bool showInsightsBanner = true;
   bool showSubjectBreakdown = true;
 
+  // Smart Notification & 24-Hour Inactivity Reminder preferences
+  bool dailyReminderEnabled = true;
+  int dailyReminderHour = 19; // 7:00 PM default
+  int dailyReminderMinute = 0;
+  bool inactivityReminderEnabled = true;
+  int inactivityHours = 24;
+
   bool _isLoaded = false;
   bool get isLoaded => _isLoaded;
 
@@ -186,6 +199,13 @@ class AppSettingsController extends ChangeNotifier {
       default:
         return 'Light';
     }
+  }
+
+  String get dailyReminderTimeLabel {
+    final int h12 = dailyReminderHour % 12 == 0 ? 12 : dailyReminderHour % 12;
+    final String m = dailyReminderMinute.toString().padLeft(2, '0');
+    final String amPm = dailyReminderHour >= 12 ? 'PM' : 'AM';
+    return '$h12:$m $amPm';
   }
 
   int get daysUntilExam {
@@ -248,6 +268,14 @@ class AppSettingsController extends ChangeNotifier {
       showInsightsBanner = prefs.getBool(_kShowInsight) ?? true;
       showSubjectBreakdown = prefs.getBool(_kShowSubjects) ?? true;
 
+      dailyReminderEnabled = prefs.getBool(_kDailyReminderEnabled) ?? true;
+      dailyReminderHour = (prefs.getInt(_kDailyReminderHour) ?? 19).clamp(0, 23);
+      dailyReminderMinute =
+          (prefs.getInt(_kDailyReminderMinute) ?? 0).clamp(0, 59);
+      inactivityReminderEnabled =
+          prefs.getBool(_kInactivityReminderEnabled) ?? true;
+      inactivityHours = (prefs.getInt(_kInactivityHours) ?? 24).clamp(1, 168);
+
       final int? savedDateMs = prefs.getInt(_kExamDateMs);
       if (savedDateMs != null) {
         examDate = DateTime.fromMillisecondsSinceEpoch(savedDateMs);
@@ -259,6 +287,8 @@ class AppSettingsController extends ChangeNotifier {
     } catch (_) {}
     _isLoaded = true;
     notifyListeners();
+
+    syncRemindersToNative();
 
     if (hasCompletedOnboarding && _needsProfileSync) {
       syncProfileNow();
@@ -291,10 +321,55 @@ class AppSettingsController extends ChangeNotifier {
       await prefs.setBool(_kShowWeeklyChart, showWeeklyChart);
       await prefs.setBool(_kShowInsight, showInsightsBanner);
       await prefs.setBool(_kShowSubjects, showSubjectBreakdown);
+      await prefs.setBool(_kDailyReminderEnabled, dailyReminderEnabled);
+      await prefs.setInt(_kDailyReminderHour, dailyReminderHour);
+      await prefs.setInt(_kDailyReminderMinute, dailyReminderMinute);
+      await prefs.setBool(
+          _kInactivityReminderEnabled, inactivityReminderEnabled);
+      await prefs.setInt(_kInactivityHours, inactivityHours);
     } catch (_) {}
   }
 
-  /// Syncs the student's profile to Google Sheets and returns the exact result.
+  /// Syncs Daily Study Reminder + 24-Hour Inactivity Reminder to native Android AlarmManager.
+  Future<void> syncRemindersToNative() async {
+    await ReminderService.syncReminders(
+      dailyEnabled: dailyReminderEnabled,
+      dailyHour: dailyReminderHour,
+      dailyMinute: dailyReminderMinute,
+      inactivityEnabled: inactivityReminderEnabled,
+      inactivityHours: inactivityHours,
+      studentName: studentName,
+      examName: examName,
+      ambition: studentAmbition,
+      buddyEmoji: currentBuddy.emoji,
+      daysLeft: daysUntilExam,
+    );
+  }
+
+  Future<void> setDailyReminder({
+    bool? enabled,
+    int? hour,
+    int? minute,
+  }) async {
+    if (enabled != null) dailyReminderEnabled = enabled;
+    if (hour != null) dailyReminderHour = hour.clamp(0, 23);
+    if (minute != null) dailyReminderMinute = minute.clamp(0, 59);
+    notifyListeners();
+    await _save();
+    await syncRemindersToNative();
+  }
+
+  Future<void> setInactivityReminder({
+    bool? enabled,
+    int? hours,
+  }) async {
+    if (enabled != null) inactivityReminderEnabled = enabled;
+    if (hours != null) inactivityHours = hours.clamp(1, 168);
+    notifyListeners();
+    await _save();
+    await syncRemindersToNative();
+  }
+
   Future<StudentSyncResult> syncProfileNow() async {
     if (studentId.isEmpty) {
       studentId = _generateStudentId();
@@ -356,6 +431,8 @@ class AppSettingsController extends ChangeNotifier {
     _needsProfileSync = true;
     notifyListeners();
     await _save();
+    await ReminderService.requestPermission();
+    await syncRemindersToNative();
     syncProfileNow();
   }
 
@@ -363,6 +440,7 @@ class AppSettingsController extends ChangeNotifier {
     hasCompletedOnboarding = true;
     notifyListeners();
     _save();
+    syncRemindersToNative();
   }
 
   void replayOnboarding() {
@@ -375,6 +453,7 @@ class AppSettingsController extends ChangeNotifier {
     avatarIndex = index.clamp(0, kStudyBuddies.length - 1);
     notifyListeners();
     _save();
+    syncRemindersToNative();
   }
 
   void setStudyStyle(String style) {
@@ -436,6 +515,7 @@ class AppSettingsController extends ChangeNotifier {
     _needsProfileSync = true;
     notifyListeners();
     _save();
+    syncRemindersToNative();
     if (autoSync) {
       syncProfileNow();
     }
@@ -446,6 +526,7 @@ class AppSettingsController extends ChangeNotifier {
     _needsProfileSync = true;
     notifyListeners();
     _save();
+    syncRemindersToNative();
     syncProfileNow();
   }
 
@@ -504,7 +585,13 @@ class AppSettingsController extends ChangeNotifier {
     showWeeklyChart = true;
     showInsightsBanner = true;
     showSubjectBreakdown = true;
+    dailyReminderEnabled = true;
+    dailyReminderHour = 19;
+    dailyReminderMinute = 0;
+    inactivityReminderEnabled = true;
+    inactivityHours = 24;
     notifyListeners();
     _save();
+    syncRemindersToNative();
   }
 }
