@@ -16,6 +16,9 @@ class PostStudyTestScreen extends StatefulWidget {
   final String initialSubject;
   final String initialTopic;
   final bool triggeredFromStudyEnd;
+  final List<QuizQuestion>? customQuestions;
+  final String? customQuizTitle;
+  final bool isMistakeDrill;
 
   const PostStudyTestScreen({
     super.key,
@@ -23,6 +26,9 @@ class PostStudyTestScreen extends StatefulWidget {
     this.initialSubject = '',
     this.initialTopic = '',
     this.triggeredFromStudyEnd = true,
+    this.customQuestions,
+    this.customQuizTitle,
+    this.isMistakeDrill = false,
   });
 
   static Future<AssessmentReport?> launch(
@@ -52,6 +58,55 @@ class PostStudyTestScreen extends StatefulWidget {
     );
   }
 
+  static Future<void> openMistakeNotebook(BuildContext context) {
+    return Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const MistakeNotebookScreen(),
+      ),
+    );
+  }
+
+  static Future<AssessmentReport?> launchMistakeDrill(
+    BuildContext context, {
+    String? subjectFilter,
+  }) async {
+    final store = AssessmentStore.instance;
+    await store.ensureLoaded();
+    final rng = Random();
+    List<MistakeItem> pool = store.activeMistakes;
+    if (subjectFilter != null &&
+        subjectFilter.isNotEmpty &&
+        subjectFilter != 'All') {
+      pool = pool
+          .where((m) =>
+              m.subject.trim().toLowerCase() ==
+              subjectFilter.trim().toLowerCase())
+          .toList();
+    }
+    if (pool.isEmpty || !context.mounted) return null;
+
+    final shuffledPool = List<MistakeItem>.from(pool)..shuffle(rng);
+    final selected = shuffledPool.take(15).toList();
+    final questions = selected.map((m) => m.question.shuffled(rng)).toList();
+
+    return Navigator.of(context).push<AssessmentReport>(
+      MaterialPageRoute(
+        builder: (_) => PostStudyTestScreen(
+          studiedMinutes: 15,
+          initialSubject:
+              (subjectFilter == null || subjectFilter == 'All')
+                  ? 'Mistake Notebook'
+                  : subjectFilter,
+          initialTopic: 'Past Mistakes Drill (${questions.length} Qs)',
+          triggeredFromStudyEnd: false,
+          customQuestions: questions,
+          customQuizTitle: 'Mistake Drill',
+          isMistakeDrill: true,
+        ),
+      ),
+    );
+  }
+
   @override
   State<PostStudyTestScreen> createState() => _PostStudyTestScreenState();
 }
@@ -66,7 +121,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
 
   _AssessmentStage _stage = _AssessmentStage.setup;
 
-  int _questionCount = 12; // 10 to 15
+  int _questionCount = 12;
   String _difficultyMode = 'Adaptive';
   String _examLevel = 'High School / Boards';
 
@@ -95,7 +150,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
     'Numerical / Applied',
   ];
 
-  // Active Quiz State
   List<QuizQuestion> _questions = [];
   bool _usedAiEngine = false;
   String _engineLabel = '';
@@ -106,7 +160,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
   final Map<int, int> _secondsPerQuestion = {};
   Timer? _questionTimer;
 
-  // Report State
   AssessmentReport? _report;
   bool _showWrongOnly = true;
 
@@ -120,6 +173,16 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
     _store.ensureLoaded().then((_) {
       if (mounted) setState(() {});
     });
+
+    if (widget.customQuestions != null && widget.customQuestions!.isNotEmpty) {
+      _questions = List<QuizQuestion>.from(widget.customQuestions!);
+      _usedAiEngine = false;
+      _engineLabel = widget.customQuizTitle ?? 'Mistake Drill';
+      _engineNotice =
+          'Mistake Drill: Answer each past mistake correctly twice to mark it Mastered!';
+      _stage = _AssessmentStage.testing;
+      _startQuestionTimer();
+    }
   }
 
   @override
@@ -241,6 +304,9 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
     );
 
     await _store.saveReport(report);
+    if (widget.isMistakeDrill) {
+      await _store.recordMistakeDrillResults(attempts);
+    }
 
     if (!mounted) return;
     setState(() {
@@ -292,7 +358,8 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                       children: [
                         Text(
                           '1. Open Chrome → aistudio.google.com/apikey',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600),
                         ),
                         SizedBox(height: 4),
                         Text(
@@ -420,6 +487,12 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
         actions: [
           if (_stage == _AssessmentStage.setup)
             IconButton(
+              tooltip: 'Mistake Notebook',
+              icon: const Icon(Icons.bookmark_remove_outlined),
+              onPressed: () => PostStudyTestScreen.openMistakeNotebook(context),
+            ),
+          if (_stage == _AssessmentStage.setup)
+            IconButton(
               tooltip: 'Past Test Ratings',
               icon: const Icon(Icons.history_rounded),
               onPressed: () => PostStudyTestScreen.openHistory(context),
@@ -455,7 +528,7 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
       case _AssessmentStage.generating:
         return 'Generating Topic Test';
       case _AssessmentStage.testing:
-        return 'Topic Test (${_currentIndex + 1}/${_questions.length})';
+        return '${widget.customQuizTitle ?? 'Topic Test'} (${_currentIndex + 1}/${_questions.length})';
       case _AssessmentStage.report:
         return 'Performance Analysis';
     }
@@ -471,7 +544,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            // Banner
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -531,8 +603,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
               ),
             ),
             const SizedBox(height: 16),
-
-            // Prominent Engine Status Card (right at top so user knows why offline vs AI matters!)
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -591,8 +661,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
               ),
             ),
             const SizedBox(height: 18),
-
-            // Form Card
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -682,8 +750,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-
-                  // Exam Level
                   Text(
                     '2. Exam / Class Level',
                     style: theme.textTheme.titleMedium
@@ -702,8 +768,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                     }).toList(),
                   ),
                   const SizedBox(height: 20),
-
-                  // Test Length Selector (10 to 15)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -741,7 +805,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                         setState(() => _questionCount = v.round()),
                   ),
                   const SizedBox(height: 12),
-
                   Text(
                     '4. Difficulty Style',
                     style: theme.textTheme.titleMedium
@@ -764,7 +827,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
               ),
             ),
             const SizedBox(height: 22),
-
             SizedBox(
               height: 54,
               child: FilledButton.icon(
@@ -780,7 +842,19 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
               ),
             ),
             const SizedBox(height: 12),
-
+            if (_store.allMistakes.isNotEmpty) ...[
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await PostStudyTestScreen.openMistakeNotebook(context);
+                  if (mounted) setState(() {});
+                },
+                icon: const Icon(Icons.bookmark_remove_rounded),
+                label: Text(
+                  'Mistake Notebook (${_store.activeMistakeCount} to master)',
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             if (_store.reports.isNotEmpty)
               OutlinedButton.icon(
                 onPressed: () => PostStudyTestScreen.openHistory(context),
@@ -849,7 +923,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
         child: Column(
           children: [
             LinearProgressIndicator(value: progress, minHeight: 5),
-
             if (_engineNotice != null)
               Container(
                 width: double.infinity,
@@ -880,8 +953,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                   ],
                 ),
               ),
-
-            // Question Number Strip
             SizedBox(
               height: 54,
               child: ListView.separated(
@@ -936,8 +1007,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                 },
               ),
             ),
-
-            // Question Body
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 18),
@@ -977,7 +1046,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                           ],
                         ),
                         const SizedBox(height: 16),
-
                         Text(
                           'Q${_currentIndex + 1}. ${q.question}',
                           style: theme.textTheme.titleMedium?.copyWith(
@@ -987,7 +1055,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                           ),
                         ),
                         const SizedBox(height: 18),
-
                         ...List.generate(q.options.length, (optIdx) {
                           final bool isPicked = selectedOption == optIdx;
                           final String letter =
@@ -1058,7 +1125,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                             ),
                           );
                         }),
-
                         const SizedBox(height: 8),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1100,8 +1166,6 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
                 ],
               ),
             ),
-
-            // Bottom Navigation Controls
             Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
               decoration: BoxDecoration(
@@ -1156,11 +1220,13 @@ class _PostStudyTestScreenState extends State<PostStudyTestScreen> {
       report: rep,
       showWrongOnly: _showWrongOnly,
       onToggleWrongOnly: (v) => setState(() => _showWrongOnly = v),
-      onRetake: () {
-        setState(() {
-          _stage = _AssessmentStage.setup;
-        });
-      },
+      onRetake: widget.isMistakeDrill
+          ? null
+          : () {
+              setState(() {
+                _stage = _AssessmentStage.setup;
+              });
+            },
       onDone: () => Navigator.of(context).pop(rep),
     );
   }
@@ -1304,7 +1370,7 @@ class AssessmentReportView extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${report.subject} • ${report.usedAiEngine ? 'AI Custom Test' : 'Offline Chapter Test'}',
+                              '${report.subject} • ${report.usedAiEngine ? 'AI Custom Test' : 'Diagnostic Test'}',
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
@@ -1344,8 +1410,6 @@ class AssessmentReportView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-
-            // Weak Areas Card
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -1463,7 +1527,6 @@ class AssessmentReportView extends StatelessWidget {
                         ),
                       );
                     }),
-
                   if (report.strongAreas.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -1493,8 +1556,6 @@ class AssessmentReportView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-
-            // Improvement Plan Card
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -1557,8 +1618,6 @@ class AssessmentReportView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-
-            // Question-by-Question Review Header
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -1586,7 +1645,6 @@ class AssessmentReportView extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-
             if (visibleAttempts.isEmpty)
               Container(
                 padding: const EdgeInsets.all(16),
@@ -1699,9 +1757,7 @@ class AssessmentReportView extends StatelessWidget {
                   ),
                 );
               }),
-
             const SizedBox(height: 16),
-
             if (onRetake != null || onDone != null)
               Row(
                 children: [
@@ -1804,6 +1860,334 @@ class _RatingGaugePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RatingGaugePainter oldDelegate) {
     return oldDelegate.progress != progress || oldDelegate.color != color;
+  }
+}
+
+/// Dedicated Mistake Notebook with "Quiz My Past Mistakes" Drill Mode
+class MistakeNotebookScreen extends StatefulWidget {
+  const MistakeNotebookScreen({super.key});
+
+  @override
+  State<MistakeNotebookScreen> createState() => _MistakeNotebookScreenState();
+}
+
+class _MistakeNotebookScreenState extends State<MistakeNotebookScreen> {
+  final AssessmentStore _store = AssessmentStore.instance;
+  String _selectedSubject = 'All';
+  bool _activeOnly = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _store.ensureLoaded().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme cs = theme.colorScheme;
+    final bool isDark = theme.brightness == Brightness.dark;
+    final Color cardBg = isDark ? cs.surfaceContainerHigh : cs.surface;
+
+    final List<MistakeItem> all = _store.allMistakes;
+    final Set<String> subjectSet = {'All'};
+    for (final MistakeItem m in all) {
+      if (m.subject.trim().isNotEmpty) subjectSet.add(m.subject.trim());
+    }
+    final List<String> subjects = subjectSet.toList();
+    if (!subjects.contains(_selectedSubject)) {
+      _selectedSubject = 'All';
+    }
+
+    final List<MistakeItem> filtered = all.where((m) {
+      if (_activeOnly && m.isMastered) return false;
+      if (_selectedSubject != 'All' &&
+          m.subject.trim().toLowerCase() !=
+              _selectedSubject.trim().toLowerCase()) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final int activeInFilter = filtered.where((m) => !m.isMastered).length;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Mistake Notebook'),
+        actions: [
+          TextButton(
+            onPressed: () => setState(() => _activeOnly = !_activeOnly),
+            child: Text(_activeOnly ? 'Active Only' : 'Show All'),
+          ),
+        ],
+      ),
+      body: all.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.bookmark_added_outlined,
+                      size: 64,
+                      color: _withOpacityCompat(cs.primary, 0.5),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'No Missed Questions Recorded Yet',
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Whenever you miss or skip a question in any Post-Study Test, it is automatically saved here so you can drill it later.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 860),
+                child: Column(
+                  children: [
+                    // Hero Drill Banner
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _withOpacityCompat(cs.primary, 0.11),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: _withOpacityCompat(cs.primary, 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${_store.activeMistakeCount} Active Mistake(s) to Master',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Answer a missed question correctly twice in Mistake Drill to graduate it.',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            FilledButton.icon(
+                              onPressed: activeInFilter == 0
+                                  ? null
+                                  : () async {
+                                      await PostStudyTestScreen.launchMistakeDrill(
+                                        context,
+                                        subjectFilter: _selectedSubject,
+                                      );
+                                      if (mounted) setState(() {});
+                                    },
+                              icon: const Icon(Icons.quiz_rounded, size: 18),
+                              label: Text(
+                                'Quiz Mistakes (${activeInFilter.clamp(0, 15)})',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // Subject Filter Chips
+                    SizedBox(
+                      height: 46,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: subjects.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (_, i) {
+                          final String subj = subjects[i];
+                          return ChoiceChip(
+                            label: Text(subj),
+                            selected: _selectedSubject == subj,
+                            onSelected: (_) =>
+                                setState(() => _selectedSubject = subj),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Mistake List
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'No mistakes in this filter! Switch to "Show All" to review mastered ones.',
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+                              itemCount: filtered.length,
+                              itemBuilder: (_, idx) {
+                                final MistakeItem m = filtered[idx];
+                                final String wrongAns =
+                                    m.lastWrongOptionIndex == null
+                                        ? 'Skipped'
+                                        : m.question
+                                            .options[m.lastWrongOptionIndex!];
+                                final String rightAns = m.question
+                                    .options[m.question.correctIndex];
+                                final Color statusCol = m.isMastered
+                                    ? Colors.green.shade600
+                                    : Colors.deepOrange;
+
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    color: cardBg,
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: _withOpacityCompat(statusCol, 0.35),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          _chipBadge(
+                                            '${m.subject} • ${m.chapter}',
+                                            cs.primary,
+                                          ),
+                                          _chipBadge(
+                                            m.isMastered
+                                                ? 'Mastered (2/2)'
+                                                : 'Missed ${m.missCount}x • Streak ${m.streakCorrect}/2',
+                                            statusCol,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        m.question.question,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'Your Last Pick: $wrongAns',
+                                        style: TextStyle(
+                                          color: Colors.red.shade600,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Correct Answer: $rightAns',
+                                        style: TextStyle(
+                                          color: Colors.green.shade700,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(
+                                          color: _withOpacityCompat(
+                                              cs.outline, 0.08),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          'Why: ${m.question.explanation}',
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: [
+                                          TextButton.icon(
+                                            onPressed: () async {
+                                              await _store
+                                                  .toggleMistakeMastered(m.id);
+                                              if (mounted) setState(() {});
+                                            },
+                                            icon: Icon(
+                                              m.isMastered
+                                                  ? Icons.replay_rounded
+                                                  : Icons.check_circle_outline,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              m.isMastered
+                                                  ? 'Re-open'
+                                                  : 'Mark Mastered',
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Delete',
+                                            onPressed: () async {
+                                              await _store.deleteMistake(m.id);
+                                              if (mounted) setState(() {});
+                                            },
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 19,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _chipBadge(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: _withOpacityCompat(color, 0.14),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
   }
 }
 
