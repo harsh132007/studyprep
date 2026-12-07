@@ -1,15 +1,19 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
+import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 
 class _DailyAnalyticsPoint {
+  final DateTime date;
   final String dayLabel;
   final int actualMinutes;
   final int sessionsCount;
 
   const _DailyAnalyticsPoint({
+    required this.date,
     required this.dayLabel,
     required this.actualMinutes,
     required this.sessionsCount,
@@ -42,49 +46,143 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
-  static const int _previousTotalMinutes = 2160; // 36h earlier this month
-  static const int _studyStreakDays = 7;
-
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
   int _selectedChartDayIndex = 6;
+  List<StudySessionRecord> _focusHistory = [];
 
-  List<_DailyAnalyticsPoint> _buildWeeklyData(PlannerController pl) => [
-        const _DailyAnalyticsPoint(
-          dayLabel: 'Mon',
-          actualMinutes: 210,
-          sessionsCount: 4,
-        ),
-        const _DailyAnalyticsPoint(
-          dayLabel: 'Tue',
-          actualMinutes: 265,
-          sessionsCount: 5,
-        ),
-        const _DailyAnalyticsPoint(
-          dayLabel: 'Wed',
-          actualMinutes: 180,
-          sessionsCount: 3,
-        ),
-        const _DailyAnalyticsPoint(
-          dayLabel: 'Thu',
-          actualMinutes: 290,
-          sessionsCount: 6,
-        ),
-        const _DailyAnalyticsPoint(
-          dayLabel: 'Fri',
-          actualMinutes: 240,
-          sessionsCount: 5,
-        ),
-        const _DailyAnalyticsPoint(
-          dayLabel: 'Sat',
-          actualMinutes: 310,
-          sessionsCount: 6,
-        ),
+  static const List<String> _weekdayShorts = [
+    'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadFocusHistory();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadFocusHistory();
+    }
+  }
+
+  Future<void> _loadFocusHistory() async {
+    final List<StudySessionRecord> sessions =
+        await FocusGuardService.loadHistory();
+    if (!mounted) return;
+    setState(() {
+      _focusHistory = sessions;
+    });
+  }
+
+  /// Combines real Planner completed tasks + real Study Mode focus sessions by date.
+  Map<String, ({int minutes, int sessions})> _buildRealDailyTotals(
+    PlannerController pl,
+  ) {
+    final Map<String, int> plannerMins = {};
+    final Map<String, int> plannerCount = {};
+    for (final PlannedTask t in pl.tasks) {
+      if (!t.isCompleted) continue;
+      plannerMins[t.dateKey] = (plannerMins[t.dateKey] ?? 0) + t.durationMinutes;
+      plannerCount[t.dateKey] = (plannerCount[t.dateKey] ?? 0) + 1;
+    }
+
+    final Map<String, int> focusMins = {};
+    final Map<String, int> focusCount = {};
+    for (final StudySessionRecord s in _focusHistory) {
+      if (s.actualMinutes <= 0) continue;
+      final int ts = s.endedAtMillis > 0 ? s.endedAtMillis : s.startedAtMillis;
+      if (ts <= 0) continue;
+      final String key = dateToKey(DateTime.fromMillisecondsSinceEpoch(ts));
+      focusMins[key] = (focusMins[key] ?? 0) + s.actualMinutes;
+      focusCount[key] = (focusCount[key] ?? 0) + 1;
+    }
+
+    final Set<String> allKeys = {...plannerMins.keys, ...focusMins.keys};
+    final Map<String, ({int minutes, int sessions})> combined = {};
+    for (final String key in allKeys) {
+      final int pM = plannerMins[key] ?? 0;
+      final int fM = focusMins[key] ?? 0;
+      final int totalM = max(pM, fM) +
+          (pM > 0 && fM > 0 ? (min(pM, fM) * 0.35).round() : 0);
+      final int totalS = (plannerCount[key] ?? 0) + (focusCount[key] ?? 0);
+      combined[key] = (minutes: totalM, sessions: totalS);
+    }
+    return combined;
+  }
+
+  List<_DailyAnalyticsPoint> _buildWeeklyData(
+    PlannerController pl,
+    Map<String, ({int minutes, int sessions})> dailyTotals,
+  ) {
+    final DateTime today = pl.todayDate;
+    final List<_DailyAnalyticsPoint> points = [];
+    for (int i = 6; i >= 0; i--) {
+      final DateTime d = today.subtract(Duration(days: i));
+      final String key = dateToKey(d);
+      final entry = dailyTotals[key];
+      points.add(
         _DailyAnalyticsPoint(
-          dayLabel: 'Today',
-          actualMinutes: pl.completedTodayMinutes,
-          sessionsCount: pl.completedTodayCount,
+          date: d,
+          dayLabel: i == 0 ? 'Today' : _weekdayShorts[d.weekday - 1],
+          actualMinutes: entry?.minutes ?? 0,
+          sessionsCount: entry?.sessions ?? 0,
         ),
-      ];
+      );
+    }
+    return points;
+  }
+
+  ({int currentStreak, int bestStreak, int totalMinutes}) _computeRealSummary(
+    PlannerController pl,
+    Map<String, ({int minutes, int sessions})> dailyTotals,
+  ) {
+    int totalMins = 0;
+    dailyTotals.forEach((_, v) => totalMins += v.minutes);
+
+    if (dailyTotals.isEmpty) {
+      return (currentStreak: 0, bestStreak: 0, totalMinutes: 0);
+    }
+
+    final DateTime today = pl.todayDate;
+    int best = 0;
+    int running = 0;
+    for (int i = 364; i >= 0; i--) {
+      final String key = dateToKey(today.subtract(Duration(days: i)));
+      if ((dailyTotals[key]?.minutes ?? 0) > 0) {
+        running++;
+        if (running > best) best = running;
+      } else {
+        running = 0;
+      }
+    }
+
+    int current = 0;
+    for (int i = 0; i < 365; i++) {
+      final String key = dateToKey(today.subtract(Duration(days: i)));
+      if ((dailyTotals[key]?.minutes ?? 0) > 0) {
+        current++;
+      } else {
+        if (i == 0) continue; // Keep streak alive if today isn't logged yet
+        break;
+      }
+    }
+
+    return (
+      currentStreak: current,
+      bestStreak: best,
+      totalMinutes: totalMins,
+    );
+  }
 
   String _formatMinutes(int totalMinutes) {
     final int hours = totalMinutes ~/ 60;
@@ -113,7 +211,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final Color primary = s.accentColor;
         final Color secondary = s.secondaryColor;
 
-        final int studiedTodayMinutes = pl.completedTodayMinutes;
+        final dailyTotals = _buildRealDailyTotals(pl);
+        final summary = _computeRealSummary(pl, dailyTotals);
+        final int studiedTodayMinutes =
+            dailyTotals[pl.todayKey]?.minutes ?? 0;
+
         final int targetMinutes = s.dailyTargetMinutes;
         final double dailyGoalProgress = targetMinutes == 0
             ? 0
@@ -129,133 +231,142 @@ class _DashboardScreenState extends State<DashboardScreen> {
             final bool isWide = constraints.maxWidth >= 820;
             final double horizontalPadding = isWide ? 28 : 16;
 
-            return SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: horizontalPadding,
-                vertical: s.isCompactDensity ? 14 : 20,
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1160),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (s.showHeroCountdown) ...[
-                        _WelcomeHeroCard(
-                          greeting: _getTimeGreeting(),
-                          studentName: s.studentName,
-                          examName: s.examName,
-                          daysUntilExam: s.daysUntilExam,
-                          pendingCount: pl.pendingTodayCount,
+            return RefreshIndicator(
+              onRefresh: _loadFocusHistory,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.symmetric(
+                  horizontal: horizontalPadding,
+                  vertical: s.isCompactDensity ? 14 : 20,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1160),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (s.showHeroCountdown) ...[
+                          _WelcomeHeroCard(
+                            greeting: _getTimeGreeting(),
+                            studentName: s.studentName,
+                            examName: s.examName,
+                            daysUntilExam: s.daysUntilExam,
+                            totalTodayCount: pl.todayTasks.length,
+                            pendingCount: pl.pendingTodayCount,
+                            isWide: isWide,
+                            primary: primary,
+                            secondary: secondary,
+                            onStartStudyMode: widget.onStartStudyMode,
+                            onOpenCustomize: widget.onOpenCustomize,
+                          ),
+                          SizedBox(height: sectionGap),
+                        ],
+                        _buildStatsGrid(
                           isWide: isWide,
+                          palette: palette,
                           primary: primary,
                           secondary: secondary,
-                          onStartStudyMode: widget.onStartStudyMode,
-                          onOpenCustomize: widget.onOpenCustomize,
-                        ),
-                        SizedBox(height: sectionGap),
-                      ],
-                      _buildStatsGrid(
-                        isWide: isWide,
-                        palette: palette,
-                        primary: primary,
-                        secondary: secondary,
-                        studiedTodayMinutes: studiedTodayMinutes,
-                        targetMinutes: targetMinutes,
-                        syl: syl,
-                      ),
-                      SizedBox(height: sectionGap),
-                      if (s.showInsightsBanner) ...[
-                        _buildSmartInsightBanner(
-                          palette: palette,
-                          primary: primary,
-                          remainingTodayMinutes: remainingTodayMinutes,
-                          syl: syl,
-                          pl: pl,
-                          s: s,
-                          cardPad: cardPad,
-                        ),
-                        SizedBox(height: sectionGap),
-                      ],
-                      if (s.showWeeklyChart) ...[
-                        _buildWeeklyAnalyticsCard(
-                          palette: palette,
-                          primary: primary,
+                          studiedTodayMinutes: studiedTodayMinutes,
                           targetMinutes: targetMinutes,
-                          pl: pl,
-                          cardPad: cardPad,
+                          currentStreak: summary.currentStreak,
+                          bestStreak: summary.bestStreak,
+                          totalStudiedMinutes: summary.totalMinutes,
+                          syl: syl,
                         ),
                         SizedBox(height: sectionGap),
-                      ],
-                      if (isWide)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              flex: 6,
-                              child: _buildTodayScheduleCard(
-                                palette: palette,
-                                pl: pl,
-                                syl: syl,
-                                cardPad: cardPad,
+                        if (s.showInsightsBanner) ...[
+                          _buildSmartInsightBanner(
+                            palette: palette,
+                            primary: primary,
+                            remainingTodayMinutes: remainingTodayMinutes,
+                            syl: syl,
+                            pl: pl,
+                            s: s,
+                            cardPad: cardPad,
+                          ),
+                          SizedBox(height: sectionGap),
+                        ],
+                        if (s.showWeeklyChart) ...[
+                          _buildWeeklyAnalyticsCard(
+                            palette: palette,
+                            primary: primary,
+                            targetMinutes: targetMinutes,
+                            pl: pl,
+                            dailyTotals: dailyTotals,
+                            cardPad: cardPad,
+                          ),
+                          SizedBox(height: sectionGap),
+                        ],
+                        if (isWide)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 6,
+                                child: _buildTodayScheduleCard(
+                                  palette: palette,
+                                  pl: pl,
+                                  syl: syl,
+                                  cardPad: cardPad,
+                                ),
                               ),
-                            ),
-                            SizedBox(width: sectionGap),
-                            Expanded(
-                              flex: 4,
-                              child: Column(
-                                children: [
-                                  _buildDailyTargetCard(
-                                    palette: palette,
-                                    primary: primary,
-                                    targetMinutes: targetMinutes,
-                                    dailyGoalProgress: dailyGoalProgress,
-                                    remainingTodayMinutes:
-                                        remainingTodayMinutes,
-                                    pl: pl,
-                                    cardPad: cardPad,
-                                  ),
-                                  if (s.showSubjectBreakdown) ...[
-                                    SizedBox(height: sectionGap),
-                                    _buildSubjectSnapshotCard(
+                              SizedBox(width: sectionGap),
+                              Expanded(
+                                flex: 4,
+                                child: Column(
+                                  children: [
+                                    _buildDailyTargetCard(
                                       palette: palette,
-                                      syl: syl,
+                                      primary: primary,
+                                      targetMinutes: targetMinutes,
+                                      dailyGoalProgress: dailyGoalProgress,
+                                      remainingTodayMinutes:
+                                          remainingTodayMinutes,
+                                      pl: pl,
                                       cardPad: cardPad,
                                     ),
+                                    if (s.showSubjectBreakdown) ...[
+                                      SizedBox(height: sectionGap),
+                                      _buildSubjectSnapshotCard(
+                                        palette: palette,
+                                        syl: syl,
+                                        cardPad: cardPad,
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
-                            ),
-                          ],
-                        )
-                      else ...[
-                        _buildDailyTargetCard(
-                          palette: palette,
-                          primary: primary,
-                          targetMinutes: targetMinutes,
-                          dailyGoalProgress: dailyGoalProgress,
-                          remainingTodayMinutes: remainingTodayMinutes,
-                          pl: pl,
-                          cardPad: cardPad,
-                        ),
-                        SizedBox(height: sectionGap),
-                        _buildTodayScheduleCard(
-                          palette: palette,
-                          pl: pl,
-                          syl: syl,
-                          cardPad: cardPad,
-                        ),
-                        if (s.showSubjectBreakdown) ...[
-                          SizedBox(height: sectionGap),
-                          _buildSubjectSnapshotCard(
+                            ],
+                          )
+                        else ...[
+                          _buildDailyTargetCard(
                             palette: palette,
+                            primary: primary,
+                            targetMinutes: targetMinutes,
+                            dailyGoalProgress: dailyGoalProgress,
+                            remainingTodayMinutes: remainingTodayMinutes,
+                            pl: pl,
+                            cardPad: cardPad,
+                          ),
+                          SizedBox(height: sectionGap),
+                          _buildTodayScheduleCard(
+                            palette: palette,
+                            pl: pl,
                             syl: syl,
                             cardPad: cardPad,
                           ),
+                          if (s.showSubjectBreakdown) ...[
+                            SizedBox(height: sectionGap),
+                            _buildSubjectSnapshotCard(
+                              palette: palette,
+                              syl: syl,
+                              cardPad: cardPad,
+                            ),
+                          ],
                         ],
+                        const SizedBox(height: 24),
                       ],
-                      const SizedBox(height: 24),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -273,6 +384,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required Color secondary,
     required int studiedTodayMinutes,
     required int targetMinutes,
+    required int currentStreak,
+    required int bestStreak,
+    required int totalStudiedMinutes,
     required SyllabusController syl,
   }) {
     final List<Widget> cards = [
@@ -295,15 +409,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       _MetricCard(
         title: 'Study Streak',
-        value: '$_studyStreakDays Days',
-        subtitle: 'Best: 12 days',
+        value: '$currentStreak ${currentStreak == 1 ? 'Day' : 'Days'}',
+        subtitle: 'Best: $bestStreak ${bestStreak == 1 ? 'day' : 'days'}',
         icon: Icons.local_fire_department_rounded,
         accentColor: AppStatusColors.warning,
         palette: palette,
       ),
       _MetricCard(
         title: 'Total Studied',
-        value: _formatMinutes(_previousTotalMinutes + studiedTodayMinutes),
+        value: _formatMinutes(totalStudiedMinutes),
         subtitle: '${_formatMinutes(syl.remainingMinutes)} syllabus left',
         icon: Icons.schedule_rounded,
         accentColor: AppStatusColors.success,
@@ -368,7 +482,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           'You have $overdueCount unfinished session(s) from earlier. Open Planner to Smart Reschedule them in 1 tap!';
     } else if (weakest == null) {
       insightMessage =
-          'Open the Syllabus tab to add your subjects and unlock live syllabus pace insights!';
+          'Fresh start! Add your subjects in the Syllabus tab or start a Study Mode session to begin tracking your real progress.';
     } else {
       final int weakestPct = (weakest.progress * 100).round();
       insightMessage =
@@ -429,14 +543,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required Color primary,
     required int targetMinutes,
     required PlannerController pl,
+    required Map<String, ({int minutes, int sessions})> dailyTotals,
     required double cardPad,
   }) {
-    final List<_DailyAnalyticsPoint> data = _buildWeeklyData(pl);
+    final List<_DailyAnalyticsPoint> data = _buildWeeklyData(pl, dailyTotals);
     final int totalWeekMins =
         data.fold(0, (sum, d) => sum + d.actualMinutes);
     final int avgDayMins = (totalWeekMins / data.length).round();
     final int targetHitDays =
-        data.where((d) => d.actualMinutes >= targetMinutes).length;
+        data.where((d) => d.actualMinutes >= targetMinutes && targetMinutes > 0).length;
 
     int maxChartMinutes = targetMinutes;
     for (final _DailyAnalyticsPoint d in data) {
@@ -478,7 +593,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Tap any bar to inspect daily study performance',
+                      'Tap any bar to inspect your real daily study time',
                       style: TextStyle(
                         fontSize: 12,
                         color: palette.textSecondary,
@@ -486,6 +601,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ],
                 ),
+              ),
+              IconButton(
+                tooltip: 'Refresh stats',
+                onPressed: _loadFocusHistory,
+                icon: const Icon(Icons.refresh_rounded, size: 19),
               ),
               TextButton.icon(
                 onPressed: widget.onOpenAnalytics,
@@ -521,12 +641,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: List.generate(data.length, (i) {
                 final _DailyAnalyticsPoint item = data[i];
                 final bool isSelected = i == _selectedChartDayIndex;
-                final bool metGoal = item.actualMinutes >= targetMinutes;
-                final double barHeightFraction =
-                    (item.actualMinutes / maxChartMinutes).clamp(0.06, 1.0);
-                final Color barColor = metGoal
-                    ? AppStatusColors.success
-                    : (isSelected ? primary : primary.withAlpha(135));
+                final bool metGoal =
+                    targetMinutes > 0 && item.actualMinutes >= targetMinutes;
+                final double barHeight = item.actualMinutes == 0
+                    ? 6.0
+                    : (115.0 * (item.actualMinutes / maxChartMinutes))
+                        .clamp(10.0, 115.0);
+                final Color barColor = item.actualMinutes == 0
+                    ? palette.border
+                    : (metGoal
+                        ? AppStatusColors.success
+                        : (isSelected ? primary : primary.withAlpha(135)));
 
                 return Expanded(
                   child: GestureDetector(
@@ -557,13 +682,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 240),
                               width: isSelected ? 34 : 26,
-                              height: 115 * barHeightFraction,
+                              height: barHeight,
                               decoration: BoxDecoration(
                                 color: barColor,
                                 borderRadius: BorderRadius.circular(10),
                                 border: isSelected
                                     ? Border.all(
-                                        color: palette.textPrimary,
+                                        color: primary,
                                         width: 1.5,
                                       )
                                     : null,
@@ -604,7 +729,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    '${selected.dayLabel}: ${_formatMinutes(selected.actualMinutes)} studied across ${selected.sessionsCount} sessions ($selectedHitPct% of ${_formatMinutes(targetMinutes)} target)',
+                    '${selected.dayLabel}: ${_formatMinutes(selected.actualMinutes)} studied across ${selected.sessionsCount} session(s) ($selectedHitPct% of ${_formatMinutes(targetMinutes)} target)',
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -679,7 +804,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            remainingTodayMinutes == 0
+            remainingTodayMinutes == 0 && targetMinutes > 0
                 ? 'Amazing work! You hit your daily study target!'
                 : '${_formatMinutes(remainingTodayMinutes)} left to reach your ${_formatMinutes(targetMinutes)} daily target.',
             style: TextStyle(
@@ -905,6 +1030,7 @@ class _WelcomeHeroCard extends StatelessWidget {
   final String studentName;
   final String examName;
   final int daysUntilExam;
+  final int totalTodayCount;
   final int pendingCount;
   final bool isWide;
   final Color primary;
@@ -917,6 +1043,7 @@ class _WelcomeHeroCard extends StatelessWidget {
     required this.studentName,
     required this.examName,
     required this.daysUntilExam,
+    required this.totalTodayCount,
     required this.pendingCount,
     required this.isWide,
     required this.primary,
@@ -927,6 +1054,18 @@ class _WelcomeHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final String subtitleText;
+    if (totalTodayCount == 0) {
+      subtitleText =
+          'No sessions scheduled yet today. Add your syllabus, build a plan, or jump straight into Study Mode!';
+    } else if (pendingCount == 0) {
+      subtitleText =
+          'All $totalTodayCount scheduled session(s) for today are done. Outstanding discipline!';
+    } else {
+      subtitleText =
+          'You have $pendingCount study session(s) left today. Stay focused and build momentum.';
+    }
+
     final Widget textContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -967,9 +1106,7 @@ class _WelcomeHeroCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          pendingCount == 0
-              ? 'All scheduled tasks for today are done. Outstanding discipline!'
-              : 'You have $pendingCount study sessions left today. Stay focused and build momentum.',
+          subtitleText,
           style: TextStyle(
             color: Colors.white.withAlpha(232),
             fontSize: 14,
