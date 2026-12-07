@@ -2,16 +2,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Progress status for every syllabus topic.
 enum TopicStatus { notStarted, inProgress, completed }
 
-/// Perceived difficulty rating for analytics & weak-topic detection.
 enum DifficultyLevel { easy, medium, hard }
 
-/// Subject priority weight for smart planning.
 enum PriorityLevel { low, medium, high }
 
-/// Selectable subject colors (stored by index for stability across platforms).
 const List<Color> kSubjectColors = [
   Color(0xFF4F46E5), // Indigo
   Color(0xFF0D9488), // Teal
@@ -25,7 +21,6 @@ const List<Color> kSubjectColors = [
   Color(0xFFEA580C), // Orange
 ];
 
-/// Selectable subject icons (stored by index).
 const List<IconData> kSubjectIcons = [
   Icons.science_rounded,
   Icons.calculate_rounded,
@@ -39,7 +34,6 @@ const List<IconData> kSubjectIcons = [
   Icons.translate_rounded,
 ];
 
-/// Customizable syllabus hierarchy labels (e.g., Subject / Chapter / Topic / Subtopic).
 class SyllabusLabels {
   final String subjectLabel;
   final String chapterLabel;
@@ -79,7 +73,6 @@ class SyllabusLabels {
   }
 }
 
-/// Smallest checklist item inside a Topic.
 class SubtopicItem {
   final String id;
   String title;
@@ -106,7 +99,6 @@ class SubtopicItem {
   }
 }
 
-/// Individual study topic inside a Chapter.
 class TopicItem {
   final String id;
   String title;
@@ -133,7 +125,6 @@ class TopicItem {
   int get completedSubtopicsCount =>
       subtopics.where((s) => s.isCompleted).length;
 
-  /// Smooth completion fraction (0.0 to 1.0) for analytics.
   double get progress {
     if (status == TopicStatus.completed) return 1.0;
     if (subtopics.isNotEmpty) {
@@ -185,7 +176,6 @@ class TopicItem {
   }
 }
 
-/// Chapter grouping topics inside a Subject.
 class ChapterItem {
   final String id;
   String title;
@@ -238,7 +228,6 @@ class ChapterItem {
   }
 }
 
-/// Top-level Subject with custom color, icon, priority, and exam weightage.
 class SubjectItem {
   final String id;
   String name;
@@ -332,7 +321,6 @@ class SubjectItem {
   }
 }
 
-/// Manages all syllabus data, real-time analytics calculations, and offline persistence.
 class SyllabusController extends ChangeNotifier {
   static const String _kSyllabusStorageKey = 'sp_syllabus_data_v1';
 
@@ -344,8 +332,6 @@ class SyllabusController extends ChangeNotifier {
     _idSeed++;
     return '${prefix}_${DateTime.now().microsecondsSinceEpoch}_$_idSeed';
   }
-
-  // ---- REAL-TIME OVERALL ANALYTICS GETTERS ----
 
   int get totalChapters =>
       subjects.fold(0, (sum, s) => sum + s.chapters.length);
@@ -396,8 +382,6 @@ class SyllabusController extends ChangeNotifier {
     return lowest;
   }
 
-  // ---- LOAD & SAVE (LOCAL PERSISTENCE) ----
-
   Future<void> load() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -416,11 +400,10 @@ class SyllabusController extends ChangeNotifier {
             .map(SubjectItem.fromJson)
             .toList();
       } else {
-        subjects = _buildStarterSyllabus();
-        await _save();
+        subjects = [];
       }
     } catch (_) {
-      subjects = _buildStarterSyllabus();
+      subjects = [];
     }
     notifyListeners();
   }
@@ -437,8 +420,6 @@ class SyllabusController extends ChangeNotifier {
       // Ignore storage failures gracefully.
     }
   }
-
-  // ---- SUBJECT CRUD ----
 
   SubjectItem addSubject({
     required String name,
@@ -486,8 +467,6 @@ class SyllabusController extends ChangeNotifier {
     _save();
   }
 
-  // ---- CHAPTER CRUD ----
-
   void addChapter({required String subjectId, required String title}) {
     final SubjectItem? subject = _findSubject(subjectId);
     if (subject == null) return;
@@ -517,8 +496,6 @@ class SyllabusController extends ChangeNotifier {
     notifyListeners();
     _save();
   }
-
-  // ---- TOPIC CRUD ----
 
   void addTopic({
     required String subjectId,
@@ -620,8 +597,6 @@ class SyllabusController extends ChangeNotifier {
     _save();
   }
 
-  // ---- SUBTOPIC CRUD ----
-
   void addSubtopic({
     required String subjectId,
     required String chapterId,
@@ -654,7 +629,6 @@ class SyllabusController extends ChangeNotifier {
         break;
       }
     }
-    // Auto-sync parent topic status based on subtopic checklist
     if (topic.subtopics.isNotEmpty) {
       final int done = topic.completedSubtopicsCount;
       if (done == topic.subtopics.length) {
@@ -682,8 +656,6 @@ class SyllabusController extends ChangeNotifier {
     _save();
   }
 
-  // ---- CUSTOMIZATION & RESET ----
-
   void updateLabels(SyllabusLabels newLabels) {
     labels = newLabels;
     notifyListeners();
@@ -702,8 +674,6 @@ class SyllabusController extends ChangeNotifier {
     notifyListeners();
     _save();
   }
-
-  // ---- HELPERS ----
 
   SubjectItem? _findSubject(String subjectId) {
     for (final SubjectItem s in subjects) {
@@ -747,56 +717,17 @@ class SyllabusController extends ChangeNotifier {
               TopicItem(
                 id: _nextId('top'),
                 title: 'Newton\'s Laws & Free Body Diagrams',
-                status: TopicStatus.completed,
+                status: TopicStatus.notStarted,
                 difficulty: DifficultyLevel.medium,
                 estimatedMinutes: 60,
-                notes: 'Focus on tension & pulley constraints.',
-                subtopics: [
-                  SubtopicItem(
-                    id: _nextId('subt'),
-                    title: 'Inertia & First Law Concepts',
-                    isCompleted: true,
-                  ),
-                  SubtopicItem(
-                    id: _nextId('subt'),
-                    title: 'F = ma & Block-Pulley Problems',
-                    isCompleted: true,
-                  ),
-                ],
               ),
               TopicItem(
                 id: _nextId('top'),
                 title: 'Friction & Inclined Planes',
-                status: TopicStatus.inProgress,
+                status: TopicStatus.notStarted,
                 difficulty: DifficultyLevel.hard,
                 estimatedMinutes: 75,
                 isWeak: true,
-                notes: 'Practice angle of repose numericals.',
-                subtopics: [
-                  SubtopicItem(
-                    id: _nextId('subt'),
-                    title: 'Static vs Kinetic Friction',
-                    isCompleted: true,
-                  ),
-                  SubtopicItem(
-                    id: _nextId('subt'),
-                    title: 'Two-Block Friction Numericals',
-                    isCompleted: false,
-                  ),
-                ],
-              ),
-            ],
-          ),
-          ChapterItem(
-            id: _nextId('ch'),
-            title: 'Work, Energy & Power',
-            topics: [
-              TopicItem(
-                id: _nextId('top'),
-                title: 'Work-Energy Theorem',
-                status: TopicStatus.notStarted,
-                difficulty: DifficultyLevel.medium,
-                estimatedMinutes: 50,
               ),
             ],
           ),
@@ -817,72 +748,17 @@ class SyllabusController extends ChangeNotifier {
               TopicItem(
                 id: _nextId('top'),
                 title: 'Integration by Substitution',
-                status: TopicStatus.completed,
+                status: TopicStatus.notStarted,
                 difficulty: DifficultyLevel.easy,
                 estimatedMinutes: 55,
               ),
               TopicItem(
                 id: _nextId('top'),
                 title: 'Definite Integrals & Properties',
-                status: TopicStatus.inProgress,
+                status: TopicStatus.notStarted,
                 difficulty: DifficultyLevel.hard,
                 estimatedMinutes: 90,
                 isWeak: true,
-                notes: 'Review King\'s property shortcuts.',
-              ),
-            ],
-          ),
-        ],
-      ),
-      SubjectItem(
-        id: _nextId('sub'),
-        name: 'Chemistry',
-        colorIndex: 2,
-        iconIndex: 2,
-        priority: PriorityLevel.medium,
-        examWeightPercent: 20,
-        chapters: [
-          ChapterItem(
-            id: _nextId('ch'),
-            title: 'Chemical Bonding',
-            topics: [
-              TopicItem(
-                id: _nextId('top'),
-                title: 'VSEPR Theory & Molecular Geometry',
-                status: TopicStatus.notStarted,
-                difficulty: DifficultyLevel.medium,
-                estimatedMinutes: 60,
-                isWeak: true,
-              ),
-              TopicItem(
-                id: _nextId('top'),
-                title: 'Hybridization & Bond Order',
-                status: TopicStatus.notStarted,
-                difficulty: DifficultyLevel.hard,
-                estimatedMinutes: 70,
-              ),
-            ],
-          ),
-        ],
-      ),
-      SubjectItem(
-        id: _nextId('sub'),
-        name: 'Biology',
-        colorIndex: 3,
-        iconIndex: 3,
-        priority: PriorityLevel.medium,
-        examWeightPercent: 20,
-        chapters: [
-          ChapterItem(
-            id: _nextId('ch'),
-            title: 'Cell Cycle & Division',
-            topics: [
-              TopicItem(
-                id: _nextId('top'),
-                title: 'Mitosis vs Meiosis Phases',
-                status: TopicStatus.completed,
-                difficulty: DifficultyLevel.easy,
-                estimatedMinutes: 45,
               ),
             ],
           ),
