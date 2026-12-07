@@ -131,18 +131,15 @@ object AmbientFocusPlayer {
                         val white = rng.nextDouble(-1.0, 1.0)
                         val sample: Double = when (mode) {
                             1 -> {
-                                // Soft Rain: filtered pink/white noise with gentle droplet shimmer
                                 rainFilter = 0.86 * rainFilter + 0.14 * white
                                 val droplet = if (rng.nextInt(420) == 0) white * 0.45 else 0.0
                                 (rainFilter * 0.55 + white * 0.08 + droplet) * 0.45
                             }
                             2 -> {
-                                // Deep Brown Noise: smooth low-frequency focus blanket
                                 brown = (brown + 0.03 * white) / 1.03
                                 (brown * 2.4).coerceIn(-0.85, 0.85) * 0.55
                             }
                             else -> {
-                                // Warm Library Hum: soft 110Hz harmonic + gentle air tone
                                 phase += (2.0 * PI * 110.0) / sampleRate
                                 if (phase > 2.0 * PI) phase -= 2.0 * PI
                                 brown = (brown + 0.025 * white) / 1.025
@@ -869,7 +866,7 @@ object FocusShieldOverlay {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(14))
         }
-        shieldTimerText = timerTv
+        timerTextView = timerTv
         card.addView(timerTv)
 
         val reasonTv = TextView(ctx).apply {
@@ -1485,7 +1482,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun playChimeAndVibrate() {
-        // Gentle vibration pulse
         try {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
@@ -1505,7 +1501,6 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
         }
 
-        // Pleasant 3-note ascending chime
         Thread {
             try {
                 val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 85)
