@@ -185,6 +185,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       SyllabusScreen(
         settings: s,
         syllabus: widget.syllabus,
+        onStartStudyMode: () => _goToTab(3),
+        onStartStudyWithTarget: _startStudyWithTarget,
       ),
       StudyModeScreen(
         syllabus: widget.syllabus,
