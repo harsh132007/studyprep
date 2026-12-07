@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
 import '../services/focus_guard_service.dart';
+import '../services/student_sync_service.dart';
 import '../theme/app_theme.dart';
 
 class CustomizationScreen extends StatefulWidget {
@@ -25,6 +26,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
   late final TextEditingController _examController;
   late final TextEditingController _secondaryExamController;
   late final TextEditingController _taglineController;
+  bool _syncing = false;
 
   @override
   void initState() {
@@ -90,7 +92,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     }
   }
 
-  void _saveProfileDetails() {
+  Future<void> _saveProfileDetails() async {
     widget.settings.updateProfile(
       newName: _nameController.text,
       newExamName: _examController.text,
@@ -98,10 +100,35 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
       newSecondaryExamName: _secondaryExamController.text,
       newStudentClass: _classController.text,
       newStudentAmbition: _ambitionController.text,
+      autoSync: false,
     );
+
+    if (!StudentSyncService.isConfigured) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Profile saved! (Google Sheet URL not configured in student_sync_service.dart)',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _syncing = true);
+    final StudentSyncResult result = await widget.settings.syncProfileNow();
+    if (!mounted) return;
+    setState(() => _syncing = false);
+
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Profile & exam details saved!'),
+      SnackBar(
+        content: Text(
+          result.ok
+              ? 'Profile saved & synced to Google Sheet!'
+              : 'Saved locally. Sheet sync issue: ${result.message}',
+        ),
+        backgroundColor: result.ok ? Colors.green.shade700 : Colors.red.shade700,
+        duration: const Duration(seconds: 5),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -429,7 +456,6 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // SECTION 1: THEME & APPEARANCE
                     _SectionCard(
                       title: 'Appearance & Theme',
                       subtitle:
@@ -577,8 +603,6 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
-
-                    // SECTION 2: STUDENT PROFILE, BUDDY & DUAL EXAM COUNTDOWNS
                     _SectionCard(
                       title: 'Student Profile, Ambition & Countdowns',
                       subtitle:
@@ -756,9 +780,23 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                                 label: const Text('Replay Welcome Screen'),
                               ),
                               FilledButton.icon(
-                                onPressed: _saveProfileDetails,
-                                icon: const Icon(Icons.save_rounded, size: 18),
-                                label: const Text('Save Profile'),
+                                onPressed:
+                                    _syncing ? null : _saveProfileDetails,
+                                icon: _syncing
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(Icons.save_rounded, size: 18),
+                                label: Text(
+                                  _syncing
+                                      ? 'Syncing...'
+                                      : 'Save & Sync to Sheet',
+                                ),
                               ),
                             ],
                           ),
@@ -806,8 +844,6 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
-
-                    // SECTION 3: DASHBOARD WIDGET CUSTOMIZER
                     _SectionCard(
                       title: 'Dashboard Widgets',
                       subtitle:
@@ -876,8 +912,6 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
-
-                    // SECTION 4: BACKUP, RESTORE & SELECTIVE RESET
                     _SectionCard(
                       title: 'Data, Backup & Selective Reset',
                       subtitle:
