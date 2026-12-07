@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'models/app_settings.dart';
 import 'models/syllabus_models.dart';
 import 'models/planner_models.dart';
+import 'services/focus_guard_service.dart';
 import 'theme/app_theme.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/customization_screen.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
   await Future.wait([
     settings.load(),
     syllabus.load(),
+    FocusSessionController.instance.ensureLoaded(),
   ]);
   await planner.load(
     syllabus: syllabus,
@@ -131,6 +133,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     });
   }
 
+  void _startStudyWithTarget(StudyFocusTarget target) {
+    FocusSessionController.instance.setPendingTarget(target);
+    _goToTab(3);
+  }
+
   void _openCustomizationStudio() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -162,6 +169,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         syllabus: widget.syllabus,
         planner: widget.planner,
         onStartStudyMode: () => _goToTab(3),
+        onStartStudyWithTarget: _startStudyWithTarget,
         onOpenPlanner: () => _goToTab(1),
         onOpenSyllabus: () => _goToTab(2),
         onOpenAnalytics: () => _goToTab(4),
@@ -172,12 +180,16 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         syllabus: widget.syllabus,
         planner: widget.planner,
         onStartStudyMode: () => _goToTab(3),
+        onStartStudyWithTarget: _startStudyWithTarget,
       ),
       SyllabusScreen(
         settings: s,
         syllabus: widget.syllabus,
       ),
-      const StudyModeScreen(),
+      StudyModeScreen(
+        syllabus: widget.syllabus,
+        planner: widget.planner,
+      ),
       AnalyticsScreen(
         settings: s,
         syllabus: widget.syllabus,
