@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
+import '../models/assessment_models.dart';
 import '../models/syllabus_models.dart';
+import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 
 class SyllabusScreen extends StatefulWidget {
   final AppSettingsController settings;
   final SyllabusController syllabus;
+  final VoidCallback? onStartStudyMode;
+  final void Function(StudyFocusTarget target)? onStartStudyWithTarget;
 
   const SyllabusScreen({
     super.key,
     required this.settings,
     required this.syllabus,
+    this.onStartStudyMode,
+    this.onStartStudyWithTarget,
   });
 
   @override
@@ -20,8 +26,29 @@ class SyllabusScreen extends StatefulWidget {
 class _SyllabusScreenState extends State<SyllabusScreen> {
   String? _selectedSubjectId;
   String _searchQuery = '';
-  String _activeFilter = 'all'; // all, notStarted, inProgress, completed, weak, hard
+  String _activeFilter = 'all';
   final Set<String> _expandedTopicIds = {};
+
+  void _launchTopicInStudyMode({
+    required SubjectItem subject,
+    required ChapterItem chapter,
+    required TopicItem topic,
+  }) {
+    final target = StudyFocusTarget(
+      subject: subject.name,
+      chapter: chapter.title,
+      topic: topic.title,
+      durationMinutes: topic.estimatedMinutes.clamp(1, 240),
+      subjectId: subject.id,
+      chapterId: chapter.id,
+      topicId: topic.id,
+    );
+    if (widget.onStartStudyWithTarget != null) {
+      widget.onStartStudyWithTarget!(target);
+    } else if (widget.onStartStudyMode != null) {
+      widget.onStartStudyMode!();
+    }
+  }
 
   String _formatMinutes(int totalMinutes) {
     if (totalMinutes <= 0) return '0m';
@@ -114,7 +141,305 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   }
 
   // ==========================================================================
-  // DIALOGS: ADD / EDIT SUBJECT, CHAPTER, TOPIC, SUBTOPIC, & CUSTOM LABELS
+  // AI 1-TAP SYLLABUS BUILDER DIALOG
+  // ==========================================================================
+
+  Future<void> _showAiSyllabusBuilderDialog() async {
+    final AssessmentStore store = AssessmentStore.instance;
+    await store.ensureLoaded();
+    if (!mounted) return;
+
+    final TextEditingController subjectCtrl = TextEditingController();
+    final TextEditingController outlineCtrl = TextEditingController();
+    final TextEditingController keyCtrl =
+        TextEditingController(text: store.geminiApiKey);
+
+    String examLevel = 'High School / Boards';
+    int colorIndex =
+        widget.syllabus.subjects.length % kSubjectColors.length;
+    int iconIndex = widget.syllabus.subjects.length % kSubjectIcons.length;
+    PriorityLevel priority = PriorityLevel.high;
+    int examWeight = 25;
+    bool generating = false;
+    String? errorMsg;
+
+    const List<String> quickExamples = [
+      'Physics',
+      'Chemistry',
+      'Mathematics',
+      'Biology',
+      'Computer Science',
+      'History & Polity',
+      'Economics',
+    ];
+
+    const List<String> levels = [
+      'High School / Boards',
+      'JEE / NEET',
+      'University / B.Tech',
+      'UPSC / Competitive',
+    ];
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !generating,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded),
+                SizedBox(width: 8),
+                Expanded(child: Text('AI 1-Tap Syllabus Builder')),
+              ],
+            ),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Type any subject or exam course—Gemini AI will automatically generate all Chapters, Topics, Difficulty tags, and Time Estimates in seconds.',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: quickExamples.map((ex) {
+                        return ActionChip(
+                          label: Text(ex),
+                          onPressed: generating
+                              ? null
+                              : () {
+                                  setDialogState(() {
+                                    subjectCtrl.text = ex;
+                                  });
+                                },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: subjectCtrl,
+                      enabled: !generating,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Subject / Course Name *',
+                        hintText:
+                            'e.g., Class 12 Physics, Organic Chemistry, DSA',
+                        prefixIcon: Icon(Icons.menu_book_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Exam / Level',
+                      style:
+                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: levels.map((lvl) {
+                        return ChoiceChip(
+                          label: Text(lvl),
+                          selected: examLevel == lvl,
+                          onSelected: generating
+                              ? null
+                              : (_) => setDialogState(() => examLevel = lvl),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: outlineCtrl,
+                      enabled: !generating,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Paste Chapter List / Custom Focus (Optional)',
+                        hintText:
+                            'Optional: Paste your official syllabus text or list specific chapters you want included.',
+                        prefixIcon: Icon(Icons.notes_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (!store.hasApiKey) ...[
+                      TextField(
+                        controller: keyCtrl,
+                        enabled: !generating,
+                        decoration: const InputDecoration(
+                          labelText: 'Free Gemini API Key (aistudio.google.com)',
+                          hintText: 'AIzaSy...',
+                          prefixIcon: Icon(Icons.key_rounded),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    const Text(
+                      'Color Theme',
+                      style:
+                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: List.generate(kSubjectColors.length, (i) {
+                        final bool sel = i == colorIndex;
+                        return InkWell(
+                          onTap: generating
+                              ? null
+                              : () => setDialogState(() => colorIndex = i),
+                          borderRadius: BorderRadius.circular(99),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: kSubjectColors[i],
+                              shape: BoxShape.circle,
+                              border: sel
+                                  ? Border.all(
+                                      color:
+                                          Theme.of(ctx).colorScheme.onSurface,
+                                      width: 2.5,
+                                    )
+                                  : null,
+                            ),
+                            child: sel
+                                ? const Icon(Icons.check_rounded,
+                                    color: Colors.white, size: 15)
+                                : null,
+                          ),
+                        );
+                      }),
+                    ),
+                    if (errorMsg != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppStatusColors.danger.withAlpha(28),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          errorMsg!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppStatusColors.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: generating ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                onPressed: generating
+                    ? null
+                    : () async {
+                        final String subName = subjectCtrl.text.trim();
+                        if (subName.isEmpty) {
+                          setDialogState(() {
+                            errorMsg = 'Please enter a subject or course name.';
+                          });
+                          return;
+                        }
+                        final String activeKey = keyCtrl.text.trim().isNotEmpty
+                            ? keyCtrl.text.trim()
+                            : store.geminiApiKey;
+                        if (activeKey.isEmpty) {
+                          setDialogState(() {
+                            errorMsg =
+                                'Please paste your free Gemini API key above.';
+                          });
+                          return;
+                        }
+
+                        setDialogState(() {
+                          generating = true;
+                          errorMsg = null;
+                        });
+
+                        if (keyCtrl.text.trim().isNotEmpty &&
+                            keyCtrl.text.trim() != store.geminiApiKey) {
+                          await store.saveApiKey(keyCtrl.text.trim());
+                        }
+
+                        try {
+                          final SubjectItem generated =
+                              await SyllabusAiBuilderService.generateSubject(
+                            apiKey: activeKey,
+                            syllabus: widget.syllabus,
+                            courseOrSubjectName: subName,
+                            examLevel: examLevel,
+                            rawSyllabusOutline: outlineCtrl.text,
+                            colorIndex: colorIndex,
+                            iconIndex: iconIndex,
+                            priority: priority,
+                            examWeightPercent: examWeight,
+                          );
+                          widget.syllabus.importGeneratedSubject(generated);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            setState(() {
+                              _selectedSubjectId = generated.id;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Built "${generated.name}" with ${generated.chapters.length} chapters & ${generated.totalTopics} topics!',
+                                ),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialogState(() {
+                              generating = false;
+                              errorMsg =
+                                  e.toString().replaceAll('Exception: ', '');
+                            });
+                          }
+                        }
+                      },
+                icon: generating
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.auto_awesome_rounded, size: 18),
+                label: Text(generating ? 'Building...' : 'Build Syllabus'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    subjectCtrl.dispose();
+    outlineCtrl.dispose();
+    keyCtrl.dispose();
+  }
+
+  // ==========================================================================
+  // STANDARD CRUD DIALOGS
   // ==========================================================================
 
   Future<void> _showSubjectDialog({SubjectItem? existing}) async {
@@ -797,7 +1122,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
         final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
         final Color primary = s.accentColor;
 
-        // Keep selected subject valid using a non-nullable matched variable
         SubjectItem? resolvedSubject;
         if (syl.subjects.isNotEmpty) {
           SubjectItem matched = syl.subjects.first;
@@ -823,7 +1147,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
 
             return Column(
               children: [
-                // 1. LIVE SYLLABUS ANALYTICS SUMMARY BAR
                 Padding(
                   padding: EdgeInsets.fromLTRB(pad, 14, pad, 10),
                   child: _buildAnalyticsHeader(
@@ -833,8 +1156,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     isWide: isWide,
                   ),
                 ),
-
-                // 2. SEARCH & FILTER CHIPS
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: pad),
                   child: _buildSearchAndFilters(
@@ -845,8 +1166,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-
-                // 3. EMPTY STATE OR RESPONSIVE WORKSPACE
                 Expanded(
                   child: activeSubject == null
                       ? _buildEmptyState(palette, primary, syl.labels)
@@ -987,6 +1306,12 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                 icon: const Icon(Icons.settings_suggest_rounded),
               ),
               const SizedBox(width: 4),
+              FilledButton.tonalIcon(
+                onPressed: _showAiSyllabusBuilderDialog,
+                icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+                label: const Text('AI Build'),
+              ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: () => _showSubjectDialog(),
                 icon: const Icon(Icons.add_rounded, size: 18),
@@ -1105,7 +1430,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 460),
+          constraints: const BoxConstraints(maxWidth: 480),
           padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
             color: palette.surface,
@@ -1124,15 +1449,27 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Build your custom syllabus by adding your first ${labels.subjectLabel.toLowerCase()}, then add ${labels.chapterLabel.toLowerCase()}s and ${labels.topicLabel.toLowerCase()}s.',
+                'Generate an entire syllabus in 5 seconds with AI, or build your custom ${labels.subjectLabel.toLowerCase()}s manually.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: palette.textSecondary, height: 1.4),
               ),
               const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: () => _showSubjectDialog(),
-                icon: const Icon(Icons.add_rounded),
-                label: Text('Create First ${labels.subjectLabel}'),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _showAiSyllabusBuilderDialog,
+                    icon: const Icon(Icons.auto_awesome_rounded),
+                    label: const Text('AI 1-Tap Syllabus Builder'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _showSubjectDialog(),
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text('Add Manually'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1704,6 +2041,19 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  IconButton.filledTonal(
+                    tooltip: 'Focus on this topic in Study Mode',
+                    onPressed: () => _launchTopicInStudyMode(
+                      subject: subject,
+                      chapter: chapter,
+                      topic: topic,
+                    ),
+                    icon: Icon(
+                      Icons.play_arrow_rounded,
+                      size: 19,
+                      color: subject.color,
+                    ),
+                  ),
                   IconButton(
                     tooltip: topic.isWeak
                         ? 'Remove Weak Flag'
