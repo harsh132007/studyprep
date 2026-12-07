@@ -39,7 +39,8 @@ class BlockedAttempt {
     return BlockedAttempt(
       packageName: (map['packageName'] ?? '').toString(),
       appName: (map['appName'] ?? '').toString(),
-      timestamp: (map['timestamp'] is num) ? (map['timestamp'] as num).toInt() : 0,
+      timestamp:
+          (map['timestamp'] is num) ? (map['timestamp'] as num).toInt() : 0,
     );
   }
 
@@ -52,7 +53,10 @@ class BlockedAttempt {
 
 class FocusGuardStatus {
   final bool dndGranted;
+  final bool overlayGranted;
+  final bool usageStatsGranted;
   final bool accessibilityEnabled;
+  final bool accessibilityConnected;
   final bool isActive;
   final int endTimeMillis;
   final bool enableDnd;
@@ -63,7 +67,10 @@ class FocusGuardStatus {
 
   const FocusGuardStatus({
     required this.dndGranted,
+    required this.overlayGranted,
+    required this.usageStatsGranted,
     required this.accessibilityEnabled,
+    required this.accessibilityConnected,
     required this.isActive,
     required this.endTimeMillis,
     required this.enableDnd,
@@ -73,9 +80,17 @@ class FocusGuardStatus {
     required this.sessionBlockedLog,
   });
 
+  /// True when our primary HyperOS-proof blocker engine (Overlay + Usage Access)
+  /// OR live Accessibility is armed and ready.
+  bool get isBlockerReady =>
+      (overlayGranted && usageStatsGranted) || accessibilityConnected;
+
   factory FocusGuardStatus.empty() => const FocusGuardStatus(
         dndGranted: false,
+        overlayGranted: false,
+        usageStatsGranted: false,
         accessibilityEnabled: false,
+        accessibilityConnected: false,
         isActive: false,
         endTimeMillis: 0,
         enableDnd: true,
@@ -97,14 +112,18 @@ class FocusGuardStatus {
     }
     return FocusGuardStatus(
       dndGranted: map['dndGranted'] == true,
+      overlayGranted: map['overlayGranted'] == true,
+      usageStatsGranted: map['usageStatsGranted'] == true,
       accessibilityEnabled: map['accessibilityEnabled'] == true,
+      accessibilityConnected: map['accessibilityConnected'] == true,
       isActive: map['isActive'] == true,
       endTimeMillis: (map['endTimeMillis'] is num)
           ? (map['endTimeMillis'] as num).toInt()
           : 0,
       enableDnd: map['enableDnd'] != false,
       enableBlocker: map['enableBlocker'] != false,
-      dndLevel: (map['dndLevel'] is num) ? (map['dndLevel'] as num).toInt() : 0,
+      dndLevel:
+          (map['dndLevel'] is num) ? (map['dndLevel'] as num).toInt() : 0,
       sessionBlockedCount: (map['sessionBlockedCount'] is num)
           ? (map['sessionBlockedCount'] as num).toInt()
           : 0,
@@ -269,7 +288,8 @@ class StudyModeConfig {
     }
     return StudyModeConfig(
       autoDnd: json['autoDnd'] != false,
-      dndLevel: (json['dndLevel'] is num) ? (json['dndLevel'] as num).toInt() : 0,
+      dndLevel:
+          (json['dndLevel'] is num) ? (json['dndLevel'] as num).toInt() : 0,
       enableAppBlocker: json['enableAppBlocker'] != false,
       strictHoldToExit: json['strictHoldToExit'] != false,
       pomodoroMode: json['pomodoroMode'] == true,
@@ -311,6 +331,18 @@ class FocusGuardService {
   static Future<void> openDndSettings() async {
     try {
       await _channel.invokeMethod('openDndSettings');
+    } catch (_) {}
+  }
+
+  static Future<void> openOverlaySettings() async {
+    try {
+      await _channel.invokeMethod('openOverlaySettings');
+    } catch (_) {}
+  }
+
+  static Future<void> openUsageAccessSettings() async {
+    try {
+      await _channel.invokeMethod('openUsageAccessSettings');
     } catch (_) {}
   }
 
