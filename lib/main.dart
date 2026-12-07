@@ -4,6 +4,7 @@ import 'models/syllabus_models.dart';
 import 'models/planner_models.dart';
 import 'services/focus_guard_service.dart';
 import 'theme/app_theme.dart';
+import 'screens/onboarding_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/customization_screen.dart';
 import 'screens/syllabus_screen.dart';
@@ -57,10 +58,19 @@ class StudyPrepApp extends StatelessWidget {
           title: 'StudyPrep',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.build(settings),
-          home: MainNavigationShell(
-            settings: settings,
-            syllabus: syllabus,
-            planner: planner,
+          home: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 400),
+            child: settings.hasCompletedOnboarding
+                ? MainNavigationShell(
+                    key: const ValueKey('main_shell'),
+                    settings: settings,
+                    syllabus: syllabus,
+                    planner: planner,
+                  )
+                : OnboardingScreen(
+                    key: const ValueKey('onboarding'),
+                    settings: settings,
+                  ),
           ),
         );
       },
