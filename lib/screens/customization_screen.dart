@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
 import '../services/focus_guard_service.dart';
+import '../services/reminder_service.dart';
 import '../services/student_sync_service.dart';
 import '../theme/app_theme.dart';
 
@@ -19,7 +20,8 @@ class CustomizationScreen extends StatefulWidget {
   State<CustomizationScreen> createState() => _CustomizationScreenState();
 }
 
-class _CustomizationScreenState extends State<CustomizationScreen> {
+class _CustomizationScreenState extends State<CustomizationScreen>
+    with WidgetsBindingObserver {
   late final TextEditingController _nameController;
   late final TextEditingController _classController;
   late final TextEditingController _ambitionController;
@@ -27,10 +29,12 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
   late final TextEditingController _secondaryExamController;
   late final TextEditingController _taglineController;
   bool _syncing = false;
+  bool _notifPermissionGranted = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _nameController = TextEditingController(text: widget.settings.studentName);
     _classController =
         TextEditingController(text: widget.settings.studentClass);
@@ -40,10 +44,12 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     _secondaryExamController =
         TextEditingController(text: widget.settings.secondaryExamName);
     _taglineController = TextEditingController(text: widget.settings.tagline);
+    _refreshNotificationPermission();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _nameController.dispose();
     _classController.dispose();
     _ambitionController.dispose();
@@ -51,6 +57,94 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     _secondaryExamController.dispose();
     _taglineController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshNotificationPermission();
+    }
+  }
+
+  Future<void> _refreshNotificationPermission() async {
+    final bool ok = await ReminderService.isPermissionGranted();
+    if (!mounted) return;
+    setState(() => _notifPermissionGranted = ok);
+  }
+
+  Future<void> _requestNotificationPermission() async {
+    final bool ok = await ReminderService.requestPermission();
+    if (!mounted) return;
+    setState(() => _notifPermissionGranted = ok);
+    if (!ok) {
+      await ReminderService.openNotificationSettings();
+    } else {
+      await widget.settings.syncRemindersToNative();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Notifications enabled! Daily & 24h reminders are armed.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _pickDailyReminderTime() async {
+    final TimeOfDay? picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: widget.settings.dailyReminderHour,
+        minute: widget.settings.dailyReminderMinute,
+      ),
+    );
+    if (picked != null) {
+      await widget.settings.setDailyReminder(
+        enabled: true,
+        hour: picked.hour,
+        minute: picked.minute,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Daily Study Reminder set for ${widget.settings.dailyReminderTimeLabel}!',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _sendTestNotification() async {
+    if (!_notifPermissionGranted) {
+      final bool granted = await ReminderService.requestPermission();
+      if (!mounted) return;
+      setState(() => _notifPermissionGranted = granted);
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please allow notifications first so reminders can show.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        await ReminderService.openNotificationSettings();
+        return;
+      }
+    }
+    await widget.settings.syncRemindersToNative();
+    final bool sent = await ReminderService.sendTestNotification();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          sent
+              ? 'Test notification sent! Check your notification shade.'
+              : 'Notifications are blocked in Android settings — tap Grant to enable.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   String _formatMinutes(int mins) {
@@ -456,6 +550,158 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // SECTION 1: SMART NOTIFICATIONS & 24-HOUR INACTIVITY REMINDER
+                    _SectionCard(
+                      title: 'Smart Notifications & 24h Reminders',
+                      subtitle:
+                          'Stay consistent with daily nudges and an automatic reminder if you skip opening StudyPrep for 24 hours.',
+                      icon: Icons.notifications_active_rounded,
+                      accentColor: s.accentColor,
+                      palette: palette,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: (_notifPermissionGranted
+                                      ? AppStatusColors.success
+                                      : AppStatusColors.warning)
+                                  .withAlpha(24),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: (_notifPermissionGranted
+                                        ? AppStatusColors.success
+                                        : AppStatusColors.warning)
+                                    .withAlpha(85),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _notifPermissionGranted
+                                      ? Icons.check_circle_rounded
+                                      : Icons.notifications_off_rounded,
+                                  color: _notifPermissionGranted
+                                      ? AppStatusColors.success
+                                      : AppStatusColors.warning,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _notifPermissionGranted
+                                        ? 'Notification Permission Active'
+                                        : 'Allow notifications so StudyPrep can remind you!',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                if (!_notifPermissionGranted)
+                                  FilledButton.tonal(
+                                    onPressed: _requestNotificationPermission,
+                                    child: const Text('Grant'),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Daily Study Reminder',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              s.dailyReminderEnabled
+                                  ? 'Reminds you every day at ${s.dailyReminderTimeLabel}'
+                                  : 'Turned off',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                            value: s.dailyReminderEnabled,
+                            onChanged: (v) => s.setDailyReminder(enabled: v),
+                          ),
+                          if (s.dailyReminderEnabled)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: _pickDailyReminderTime,
+                                icon: const Icon(Icons.access_time_rounded,
+                                    size: 18),
+                                label: Text(
+                                  'Reminder Time: ${s.dailyReminderTimeLabel}',
+                                ),
+                              ),
+                            ),
+                          const Divider(height: 22),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              '24-Hour Inactivity Reminder',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              s.inactivityReminderEnabled
+                                  ? 'Sends a comeback reminder if you don\'t enter StudyPrep for ${s.inactivityHours} hours'
+                                  : 'Turned off',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                            value: s.inactivityReminderEnabled,
+                            onChanged: (v) =>
+                                s.setInactivityReminder(enabled: v),
+                          ),
+                          if (s.inactivityReminderEnabled) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              children: [12, 24, 48].map((hrs) {
+                                return ChoiceChip(
+                                  label: Text(
+                                    hrs == 24
+                                        ? '24 Hours (Recommended)'
+                                        : '$hrs Hours',
+                                  ),
+                                  selected: s.inactivityHours == hrs,
+                                  onSelected: (_) =>
+                                      s.setInactivityReminder(hours: hrs),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.tonalIcon(
+                                onPressed: _sendTestNotification,
+                                icon: const Icon(
+                                    Icons.send_time_extension_rounded,
+                                    size: 18),
+                                label: const Text('Send Test Notification'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed:
+                                    ReminderService.openNotificationSettings,
+                                icon: const Icon(Icons.settings_outlined,
+                                    size: 18),
+                                label: const Text('Android Sound Settings'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // SECTION 2: APPEARANCE & THEME
                     _SectionCard(
                       title: 'Appearance & Theme',
                       subtitle:
@@ -603,6 +849,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
+
+                    // SECTION 3: STUDENT PROFILE, BUDDY & DUAL COUNTDOWNS
                     _SectionCard(
                       title: 'Student Profile, Ambition & Countdowns',
                       subtitle:
@@ -844,6 +1092,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
+
+                    // SECTION 4: DASHBOARD WIDGETS
                     _SectionCard(
                       title: 'Dashboard Widgets',
                       subtitle:
@@ -912,6 +1162,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
+
+                    // SECTION 5: DATA, BACKUP & SELECTIVE RESET
                     _SectionCard(
                       title: 'Data, Backup & Selective Reset',
                       subtitle:
