@@ -31,10 +31,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   bool _loading = true;
   bool _loadingApps = false;
 
-  // Linked task/topic from Planner, Home, or Syllabus
   StudyFocusTarget? _linkedTarget;
 
-  // Active session tracking
   Timer? _tickTimer;
   int _sessionStartMillis = 0;
   int _plannedMinutes = 45;
@@ -56,6 +54,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     'Coding',
   ];
 
+  static const List<({int mode, String label, IconData icon})> _ambientOptions =
+      [
+    (mode: 0, label: 'Silent', icon: Icons.volume_off_rounded),
+    (mode: 1, label: 'Soft Rain', icon: Icons.water_drop_rounded),
+    (mode: 2, label: 'Brown Noise', icon: Icons.waves_rounded),
+    (mode: 3, label: 'Library Hum', icon: Icons.local_library_rounded),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +77,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     _tickTimer?.cancel();
     _holdTimer?.cancel();
     _doubtController.dispose();
+    FocusGuardService.setKeepScreenOn(false);
+    FocusGuardService.stopAmbientSound();
     super.dispose();
   }
 
@@ -90,8 +98,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     if (incoming == null) return;
     _sessionStore.clearPendingTarget();
     final int mins = incoming.durationMinutes.clamp(1, 240);
-    final String subj =
-        incoming.subject.trim().isEmpty ? 'Deep Focus' : incoming.subject.trim();
+    final String subj = incoming.subject.trim().isEmpty
+        ? 'Deep Focus'
+        : incoming.subject.trim();
     setState(() {
       _linkedTarget = incoming;
       _activeTag = subj;
@@ -134,6 +143,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       }
 
       if (status.isActive) {
+        FocusGuardService.setKeepScreenOn(config.keepScreenOn);
+        if (config.ambientSoundMode > 0) {
+          FocusGuardService.startAmbientSound(config.ambientSoundMode);
+        }
         _startTickLoop();
       } else {
         await _finalizeAutoCompletedSession(activeMeta, status);
@@ -141,6 +154,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     } else if (status.isActive) {
       _sessionStartMillis = DateTime.now().millisecondsSinceEpoch;
       _plannedMinutes = config.focusMinutes;
+      FocusGuardService.setKeepScreenOn(config.keepScreenOn);
       _startTickLoop();
     } else if (_sessionStore.pendingTarget != null) {
       _consumeIncomingTarget();
@@ -166,6 +180,11 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     FocusGuardStatus status,
   ) async {
     _tickTimer?.cancel();
+    FocusGuardService.setKeepScreenOn(false);
+    FocusGuardService.stopAmbientSound();
+    if (_config.playCompletionChime) {
+      FocusGuardService.playCompletionChime();
+    }
     await FocusGuardService.saveActiveSessionMeta(null);
 
     final startMs = (meta['startMillis'] as num?)?.toInt() ??
@@ -221,6 +240,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       _config = updated;
     });
     await FocusGuardService.saveConfig(updated);
+    if (_status.isActive && !_isBreakPhase) {
+      FocusGuardService.setKeepScreenOn(updated.keepScreenOn);
+      if (updated.ambientSoundMode > 0) {
+        FocusGuardService.startAmbientSound(updated.ambientSoundMode);
+      } else {
+        FocusGuardService.stopAmbientSound();
+      }
+    }
   }
 
   void _startTickLoop() {
@@ -232,6 +259,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         final remaining =
             _breakEndMillis - DateTime.now().millisecondsSinceEpoch;
         if (remaining <= 0) {
+          if (_config.playCompletionChime) {
+            FocusGuardService.playCompletionChime();
+          }
           setState(() {
             _isBreakPhase = false;
             _currentCycle += 1;
@@ -295,6 +325,11 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       allowedPackages: _config.allowedPackages,
     );
 
+    FocusGuardService.setKeepScreenOn(_config.keepScreenOn);
+    if (_config.ambientSoundMode > 0) {
+      FocusGuardService.startAmbientSound(_config.ambientSoundMode);
+    }
+
     final cycle = isNextCycle ? _currentCycle : 1;
     await FocusGuardService.saveActiveSessionMeta({
       'startMillis': now,
@@ -331,6 +366,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
   Future<void> _handleTimerNaturallyEnded() async {
     _tickTimer?.cancel();
+    FocusGuardService.setKeepScreenOn(false);
+    FocusGuardService.stopAmbientSound();
+    if (_config.playCompletionChime) {
+      FocusGuardService.playCompletionChime();
+    }
+
     final stopData = await FocusGuardService.stopFocusGuard();
     await FocusGuardService.saveActiveSessionMeta(null);
 
@@ -444,9 +485,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             Icon(
               strongScore
                   ? Icons.verified_rounded
-                  : (weakScore
-                      ? Icons.flag_rounded
-                      : Icons.sync_rounded),
+                  : (weakScore ? Icons.flag_rounded : Icons.sync_rounded),
               color: strongScore
                   ? Colors.green
                   : (weakScore ? Colors.deepOrange : Colors.indigo),
@@ -494,9 +533,11 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
+                        const Text('• ',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
                         Expanded(
-                          child: Text(d.text, style: const TextStyle(fontSize: 13)),
+                          child:
+                              Text(d.text, style: const TextStyle(fontSize: 13)),
                         ),
                       ],
                     ),
@@ -650,6 +691,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
   Future<void> _stopSessionEarly() async {
     _tickTimer?.cancel();
+    FocusGuardService.setKeepScreenOn(false);
+    FocusGuardService.stopAmbientSound();
+
     final stopData = await FocusGuardService.stopFocusGuard();
     await FocusGuardService.saveActiveSessionMeta(null);
 
@@ -1206,7 +1250,54 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   ],
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 20),
+
+              // Live Offline Ambient Sound Switcher (inside active focus!)
+              if (!_isBreakPhase) ...[
+                Card(
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(
+                      color: theme.dividerColor.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.headphones_rounded, size: 18),
+                            SizedBox(width: 8),
+                            Text(
+                              'Offline Focus Ambience',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: _ambientOptions.map((opt) {
+                            return ChoiceChip(
+                              avatar: Icon(opt.icon, size: 16),
+                              label: Text(opt.label),
+                              selected: _config.ambientSoundMode == opt.mode,
+                              onSelected: (_) => _updateConfig(
+                                _config.copyWith(ambientSoundMode: opt.mode),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
 
               // Allowed Apps Quick Dock
               if (_config.allowedPackages.isNotEmpty && !_isBreakPhase) ...[
@@ -1253,7 +1344,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 const SizedBox(height: 14),
               ],
 
-              // Quick Doubt & Thought Scratchpad (Distraction-Free Capture)
+              // Quick Doubt Scratchpad
               Card(
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -1784,7 +1875,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ],
             ),
 
-            // Quick Pick From Today's Planner
             if (pendingToday.isNotEmpty) ...[
               const SizedBox(height: 14),
               const Text(
@@ -1894,6 +1984,57 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 );
               }).toList(),
             ),
+
+            const Divider(height: 24),
+            const Text(
+              'Offline Ambient Focus Sound',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: _ambientOptions.map((opt) {
+                return ChoiceChip(
+                  avatar: Icon(opt.icon, size: 16),
+                  label: Text(opt.label),
+                  selected: _config.ambientSoundMode == opt.mode,
+                  onSelected: (_) => _updateConfig(
+                    _config.copyWith(ambientSoundMode: opt.mode),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Keep Screen Awake During Study',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'Prevents tablet display from sleeping while timer runs',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: _config.keepScreenOn,
+              onChanged: (v) =>
+                  _updateConfig(_config.copyWith(keepScreenOn: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Completion Chime & Vibration',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'Plays a gentle 3-note chime when study or break ends',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: _config.playCompletionChime,
+              onChanged: (v) =>
+                  _updateConfig(_config.copyWith(playCompletionChime: v)),
+            ),
+
             if (_config.pomodoroMode) ...[
               const Divider(height: 24),
               Row(
@@ -1981,13 +2122,27 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           ),
         ),
         const SizedBox(height: 10),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: () => PostStudyTestScreen.openHistory(context),
-            icon: const Icon(Icons.quiz_outlined),
-            label: const Text('Topic Tests & 1–10 Ratings History'),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => PostStudyTestScreen.openHistory(context),
+                icon: const Icon(Icons.quiz_outlined, size: 18),
+                label: const Text('1–10 Ratings'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    PostStudyTestScreen.openMistakeNotebook(context),
+                icon: const Icon(Icons.bookmark_remove_outlined, size: 18),
+                label: Text(
+                  'Mistakes (${AssessmentStore.instance.activeMistakeCount})',
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
