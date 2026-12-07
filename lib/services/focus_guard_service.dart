@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -80,8 +81,6 @@ class FocusGuardStatus {
     required this.sessionBlockedLog,
   });
 
-  /// True when our primary HyperOS-proof blocker engine (Overlay + Usage Access)
-  /// OR live Accessibility is armed and ready.
   bool get isBlockerReady =>
       (overlayGranted && usageStatsGranted) || accessibilityConnected;
 
@@ -128,6 +127,122 @@ class FocusGuardStatus {
           ? (map['sessionBlockedCount'] as num).toInt()
           : 0,
       sessionBlockedLog: parsedLog,
+    );
+  }
+}
+
+/// Links a specific Planner task or Syllabus topic directly into Study Mode & Post-Study Test.
+class StudyFocusTarget {
+  final String subject;
+  final String chapter;
+  final String topic;
+  final int durationMinutes;
+  final String? plannerTaskId;
+  final String? subjectId;
+  final String? chapterId;
+  final String? topicId;
+
+  const StudyFocusTarget({
+    required this.subject,
+    required this.chapter,
+    required this.topic,
+    required this.durationMinutes,
+    this.plannerTaskId,
+    this.subjectId,
+    this.chapterId,
+    this.topicId,
+  });
+
+  String get displayTitle {
+    if (topic.trim().isNotEmpty) return topic.trim();
+    if (chapter.trim().isNotEmpty) return chapter.trim();
+    return subject.trim().isEmpty ? 'Focused Session' : subject.trim();
+  }
+
+  /// Best chapter/topic string to pre-fill into the Post-Study Quiz screen.
+  String get testChapterLabel {
+    final String c = chapter.trim();
+    final String t = topic.trim();
+    if (c.isNotEmpty && t.isNotEmpty && c.toLowerCase() != t.toLowerCase()) {
+      return '$c — $t';
+    }
+    if (t.isNotEmpty) return t;
+    return c;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'subject': subject,
+        'chapter': chapter,
+        'topic': topic,
+        'durationMinutes': durationMinutes,
+        'plannerTaskId': plannerTaskId,
+        'subjectId': subjectId,
+        'chapterId': chapterId,
+        'topicId': topicId,
+      };
+
+  factory StudyFocusTarget.fromJson(Map<String, dynamic> json) {
+    return StudyFocusTarget(
+      subject: (json['subject'] ?? '').toString(),
+      chapter: (json['chapter'] ?? '').toString(),
+      topic: (json['topic'] ?? '').toString(),
+      durationMinutes: (json['durationMinutes'] is num)
+          ? (json['durationMinutes'] as num).toInt().clamp(1, 240)
+          : 45,
+      plannerTaskId: json['plannerTaskId'] as String?,
+      subjectId: json['subjectId'] as String?,
+      chapterId: json['chapterId'] as String?,
+      topicId: json['topicId'] as String?,
+    );
+  }
+}
+
+/// Quick doubt or thought captured while Study Mode is locked.
+class StudyDoubtNote {
+  final String id;
+  final String text;
+  final String contextTag;
+  final int createdAtMillis;
+  final bool isResolved;
+
+  const StudyDoubtNote({
+    required this.id,
+    required this.text,
+    required this.contextTag,
+    required this.createdAtMillis,
+    this.isResolved = false,
+  });
+
+  StudyDoubtNote copyWith({
+    String? text,
+    bool? isResolved,
+  }) {
+    return StudyDoubtNote(
+      id: id,
+      text: text ?? this.text,
+      contextTag: contextTag,
+      createdAtMillis: createdAtMillis,
+      isResolved: isResolved ?? this.isResolved,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'contextTag': contextTag,
+        'createdAtMillis': createdAtMillis,
+        'isResolved': isResolved,
+      };
+
+  factory StudyDoubtNote.fromJson(Map<String, dynamic> json) {
+    return StudyDoubtNote(
+      id: (json['id'] ?? '').toString(),
+      text: (json['text'] ?? '').toString(),
+      contextTag: (json['contextTag'] ?? '').toString(),
+      createdAtMillis: (json['createdAtMillis'] is num)
+          ? (json['createdAtMillis'] as num).toInt()
+          : 0,
+      isResolved: json['isResolved'] == true,
     );
   }
 }
@@ -310,12 +425,129 @@ class StudyModeConfig {
   }
 }
 
+/// Shared live store for Study Mode session history, Doubt Scratchpad notes,
+/// and cross-tab linked study targets. Notifies Dashboard, Study Mode, and Analytics instantly!
+class FocusSessionController extends ChangeNotifier {
+  FocusSessionController._();
+  static final FocusSessionController instance = FocusSessionController._();
+
+  static const String _doubtsKey = 'studyprep_doubt_notes_v1';
+
+  bool _loaded = false;
+  List<StudySessionRecord> _history = [];
+  List<StudyDoubtNote> _doubts = [];
+  StudyFocusTarget? _pendingTarget;
+
+  List<StudySessionRecord> get history => List.unmodifiable(_history);
+  List<StudyDoubtNote> get doubts => List.unmodifiable(_doubts);
+  int get unresolvedDoubtsCount => _doubts.where((d) => !d.isResolved).length;
+  StudyFocusTarget? get pendingTarget => _pendingTarget;
+
+  Future<void> ensureLoaded({bool forceReload = false}) async {
+    if (_loaded && !forceReload) return;
+    _history = await FocusGuardService.loadHistory();
+    await _loadDoubts();
+    _loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _loadDoubts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_doubtsKey);
+      if (raw == null || raw.isEmpty) {
+        _doubts = [];
+        return;
+      }
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      _doubts = decoded
+          .whereType<Map<String, dynamic>>()
+          .map(StudyDoubtNote.fromJson)
+          .toList();
+    } catch (_) {
+      _doubts = [];
+    }
+  }
+
+  Future<void> _saveDoubts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _doubtsKey,
+        jsonEncode(_doubts.take(150).map((d) => d.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void setPendingTarget(StudyFocusTarget? target) {
+    _pendingTarget = target;
+    notifyListeners();
+  }
+
+  void clearPendingTarget() {
+    if (_pendingTarget == null) return;
+    _pendingTarget = null;
+    notifyListeners();
+  }
+
+  Future<void> addSessionRecord(StudySessionRecord record) async {
+    await ensureLoaded();
+    _history = [record, ..._history].take(200).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      FocusGuardService.historyStorageKey,
+      jsonEncode(_history.map((e) => e.toJson()).toList()),
+    );
+    notifyListeners();
+  }
+
+  Future<StudyDoubtNote> addDoubt(
+    String text, {
+    String contextTag = '',
+  }) async {
+    await ensureLoaded();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final note = StudyDoubtNote(
+      id: 'dbt_$now',
+      text: text.trim(),
+      contextTag: contextTag.trim(),
+      createdAtMillis: now,
+      isResolved: false,
+    );
+    _doubts = [note, ..._doubts];
+    await _saveDoubts();
+    notifyListeners();
+    return note;
+  }
+
+  Future<void> toggleDoubtResolved(String id) async {
+    await ensureLoaded();
+    _doubts = _doubts
+        .map((d) => d.id == id ? d.copyWith(isResolved: !d.isResolved) : d)
+        .toList();
+    await _saveDoubts();
+    notifyListeners();
+  }
+
+  Future<void> deleteDoubt(String id) async {
+    await ensureLoaded();
+    _doubts = _doubts.where((d) => d.id != id).toList();
+    await _saveDoubts();
+    notifyListeners();
+  }
+
+  List<StudyDoubtNote> doubtsCreatedSince(int startMillis) {
+    if (startMillis <= 0) return [];
+    return _doubts.where((d) => d.createdAtMillis >= startMillis).toList();
+  }
+}
+
 class FocusGuardService {
   static const MethodChannel _channel =
       MethodChannel('com.example.studyprep/focus_guard');
 
   static const String _configKey = 'studyprep_study_mode_config_v1';
-  static const String _historyKey = 'studyprep_focus_sessions_v1';
+  static const String historyStorageKey = 'studyprep_focus_sessions_v1';
   static const String _activeMetaKey = 'studyprep_active_session_meta_v1';
 
   static Future<FocusGuardStatus> getStatus() async {
@@ -428,8 +660,6 @@ class FocusGuardService {
     }
   }
 
-  // --- Persistent Config & Analytics Storage ---
-
   static Future<StudyModeConfig> loadConfig() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_configKey);
@@ -448,7 +678,7 @@ class FocusGuardService {
 
   static Future<List<StudySessionRecord>> loadHistory() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_historyKey);
+    final raw = prefs.getString(historyStorageKey);
     if (raw == null || raw.isEmpty) return [];
     try {
       final decoded = jsonDecode(raw) as List<dynamic>;
@@ -462,13 +692,7 @@ class FocusGuardService {
   }
 
   static Future<void> saveSessionRecord(StudySessionRecord record) async {
-    final existing = await loadHistory();
-    existing.insert(0, record);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _historyKey,
-      jsonEncode(existing.take(200).map((e) => e.toJson()).toList()),
-    );
+    await FocusSessionController.instance.addSessionRecord(record);
   }
 
   static Future<void> saveActiveSessionMeta(Map<String, dynamic>? meta) async {
