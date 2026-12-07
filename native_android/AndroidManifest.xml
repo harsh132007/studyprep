@@ -1,13 +1,18 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Auto Do Not Disturb permission -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- List installed apps for Allowed Apps picker -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Study Mode live notification & completion alert -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Allows instant automatic snap-back & overlay fallback on Android 10-15 / HyperOS -->
+    <!-- Un-bypassable Lock Shield Overlay & instant snap-back on Android 10-15 / HyperOS -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Keeps Focus Guard alive on Xiaomi HyperOS until Study Mode ends -->
+    <!-- HyperOS-proof foreground app monitor (never randomly killed like Accessibility) -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- Keeps Focus Guard alive until Study Mode ends -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
@@ -34,7 +39,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Real-time Strict App Blocker + Un-Bypassable Lock Shield -->
+        <!-- Engine 2: Accessibility Booster (Split-screen & instant window catch) -->
         <service
             android:name=".FocusAccessibilityService"
             android:label="StudyPrep Focus Guard"
@@ -48,17 +53,17 @@
                 android:resource="@xml/focus_accessibility_config" />
         </service>
 
-        <!-- Foreground Service keeping Focus Guard & Timer alive on HyperOS -->
+        <!-- Engine 1: HyperOS-Proof Foreground Guard + Usage Access + Overlay Lock Shield -->
         <service
             android:name=".StudyGuardForegroundService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Maintains active Study Mode timer, Auto-DND, and App Blocker until study time ends." />
+                android:value="Maintains active Study Mode timer, Auto-DND, and Strict App Blocker until study time ends." />
         </service>
 
-        <!-- Automatic Study End Receiver (turns DND, Shield & App Blocker OFF automatically) -->
+        <!-- Automatic Study End Receiver (turns DND, Shield & Blocker OFF automatically) -->
         <receiver
             android:name=".StudyEndReceiver"
             android:exported="false" />
