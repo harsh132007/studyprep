@@ -131,7 +131,6 @@ class FocusGuardStatus {
   }
 }
 
-/// Links a specific Planner task or Syllabus topic directly into Study Mode & Post-Study Test.
 class StudyFocusTarget {
   final String subject;
   final String chapter;
@@ -159,7 +158,6 @@ class StudyFocusTarget {
     return subject.trim().isEmpty ? 'Focused Session' : subject.trim();
   }
 
-  /// Best chapter/topic string to pre-fill into the Post-Study Quiz screen.
   String get testChapterLabel {
     final String c = chapter.trim();
     final String t = topic.trim();
@@ -197,7 +195,6 @@ class StudyFocusTarget {
   }
 }
 
-/// Quick doubt or thought captured while Study Mode is locked.
 class StudyDoubtNote {
   final String id;
   final String text;
@@ -319,6 +316,9 @@ class StudyModeConfig {
   final int dndLevel; // 0 = Alarms Only, 1 = Priority Only, 2 = Total Silence
   final bool enableAppBlocker;
   final bool strictHoldToExit;
+  final bool keepScreenOn;
+  final bool playCompletionChime;
+  final int ambientSoundMode; // 0 = Off, 1 = Soft Rain, 2 = Brown Noise, 3 = Library Hum
   final bool pomodoroMode;
   final int focusMinutes;
   final int breakMinutes;
@@ -333,6 +333,9 @@ class StudyModeConfig {
     this.dndLevel = 0,
     this.enableAppBlocker = true,
     this.strictHoldToExit = true,
+    this.keepScreenOn = true,
+    this.playCompletionChime = true,
+    this.ambientSoundMode = 0,
     this.pomodoroMode = false,
     this.focusMinutes = 45,
     this.breakMinutes = 10,
@@ -348,6 +351,9 @@ class StudyModeConfig {
     int? dndLevel,
     bool? enableAppBlocker,
     bool? strictHoldToExit,
+    bool? keepScreenOn,
+    bool? playCompletionChime,
+    int? ambientSoundMode,
     bool? pomodoroMode,
     int? focusMinutes,
     int? breakMinutes,
@@ -362,6 +368,9 @@ class StudyModeConfig {
       dndLevel: dndLevel ?? this.dndLevel,
       enableAppBlocker: enableAppBlocker ?? this.enableAppBlocker,
       strictHoldToExit: strictHoldToExit ?? this.strictHoldToExit,
+      keepScreenOn: keepScreenOn ?? this.keepScreenOn,
+      playCompletionChime: playCompletionChime ?? this.playCompletionChime,
+      ambientSoundMode: ambientSoundMode ?? this.ambientSoundMode,
       pomodoroMode: pomodoroMode ?? this.pomodoroMode,
       focusMinutes: focusMinutes ?? this.focusMinutes,
       breakMinutes: breakMinutes ?? this.breakMinutes,
@@ -378,6 +387,9 @@ class StudyModeConfig {
         'dndLevel': dndLevel,
         'enableAppBlocker': enableAppBlocker,
         'strictHoldToExit': strictHoldToExit,
+        'keepScreenOn': keepScreenOn,
+        'playCompletionChime': playCompletionChime,
+        'ambientSoundMode': ambientSoundMode,
         'pomodoroMode': pomodoroMode,
         'focusMinutes': focusMinutes,
         'breakMinutes': breakMinutes,
@@ -407,6 +419,11 @@ class StudyModeConfig {
           (json['dndLevel'] is num) ? (json['dndLevel'] as num).toInt() : 0,
       enableAppBlocker: json['enableAppBlocker'] != false,
       strictHoldToExit: json['strictHoldToExit'] != false,
+      keepScreenOn: json['keepScreenOn'] != false,
+      playCompletionChime: json['playCompletionChime'] != false,
+      ambientSoundMode: (json['ambientSoundMode'] is num)
+          ? (json['ambientSoundMode'] as num).toInt().clamp(0, 3)
+          : 0,
       pomodoroMode: json['pomodoroMode'] == true,
       focusMinutes: (json['focusMinutes'] is num)
           ? (json['focusMinutes'] as num).toInt()
@@ -425,8 +442,6 @@ class StudyModeConfig {
   }
 }
 
-/// Shared live store for Study Mode session history, Doubt Scratchpad notes,
-/// and cross-tab linked study targets. Notifies Dashboard, Study Mode, and Analytics instantly!
 class FocusSessionController extends ChangeNotifier {
   FocusSessionController._();
   static final FocusSessionController instance = FocusSessionController._();
@@ -587,6 +602,30 @@ class FocusGuardService {
   static Future<void> openAppInfoSettings() async {
     try {
       await _channel.invokeMethod('openAppInfoSettings');
+    } catch (_) {}
+  }
+
+  static Future<void> setKeepScreenOn(bool enabled) async {
+    try {
+      await _channel.invokeMethod('setKeepScreenOn', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  static Future<void> playCompletionChime() async {
+    try {
+      await _channel.invokeMethod('playCompletionChime');
+    } catch (_) {}
+  }
+
+  static Future<void> startAmbientSound(int mode) async {
+    try {
+      await _channel.invokeMethod('startAmbientSound', {'mode': mode});
+    } catch (_) {}
+  }
+
+  static Future<void> stopAmbientSound() async {
+    try {
+      await _channel.invokeMethod('stopAmbientSound');
     } catch (_) {}
   }
 
