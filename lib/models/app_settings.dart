@@ -260,9 +260,8 @@ class AppSettingsController extends ChangeNotifier {
     _isLoaded = true;
     notifyListeners();
 
-    // Silently retry sync if an earlier attempt happened while offline
     if (hasCompletedOnboarding && _needsProfileSync) {
-      _syncToSheetInBackground();
+      syncProfileNow();
     }
   }
 
@@ -295,12 +294,13 @@ class AppSettingsController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Sends profile to your Google Sheet silently without delaying the UI.
-  void _syncToSheetInBackground() {
-    if (!StudentSyncService.isConfigured) return;
-    if (studentId.isEmpty) studentId = _generateStudentId();
-
-    StudentSyncService.syncStudentProfile(
+  /// Syncs the student's profile to Google Sheets and returns the exact result.
+  Future<StudentSyncResult> syncProfileNow() async {
+    if (studentId.isEmpty) {
+      studentId = _generateStudentId();
+    }
+    final StudentSyncResult res =
+        await StudentSyncService.syncStudentProfileDetailed(
       studentId: studentId,
       name: studentName,
       studentClass: studentClass,
@@ -312,15 +312,14 @@ class AppSettingsController extends ChangeNotifier {
       studyBuddy: '${currentBuddy.emoji} ${currentBuddy.name}',
       motto: tagline,
       themeMode: themeModeLabel,
-    ).then((bool success) async {
-      if (success && _needsProfileSync) {
-        _needsProfileSync = false;
-        try {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setBool(_kNeedsProfileSync, false);
-        } catch (_) {}
-      }
-    });
+    );
+
+    _needsProfileSync = !res.ok;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kNeedsProfileSync, _needsProfileSync);
+    } catch (_) {}
+    return res;
   }
 
   Future<void> completeOnboarding({
@@ -357,7 +356,7 @@ class AppSettingsController extends ChangeNotifier {
     _needsProfileSync = true;
     notifyListeners();
     await _save();
-    _syncToSheetInBackground();
+    syncProfileNow();
   }
 
   void skipOnboarding() {
@@ -415,6 +414,7 @@ class AppSettingsController extends ChangeNotifier {
     String? newSecondaryExamName,
     String? newStudentClass,
     String? newStudentAmbition,
+    bool autoSync = true,
   }) {
     studentName = newName.trim().isEmpty ? 'Student' : newName.trim();
     examName = newExamName.trim().isEmpty
@@ -436,7 +436,9 @@ class AppSettingsController extends ChangeNotifier {
     _needsProfileSync = true;
     notifyListeners();
     _save();
-    _syncToSheetInBackground();
+    if (autoSync) {
+      syncProfileNow();
+    }
   }
 
   void setExamDate(DateTime date) {
@@ -444,7 +446,7 @@ class AppSettingsController extends ChangeNotifier {
     _needsProfileSync = true;
     notifyListeners();
     _save();
-    _syncToSheetInBackground();
+    syncProfileNow();
   }
 
   void setSecondaryExam({
