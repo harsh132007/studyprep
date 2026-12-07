@@ -1,7 +1,7 @@
-import 'post_study_test_screen.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:studyprep/services/focus_guard_service.dart';
+import 'post_study_test_screen.dart';
 
 class StudyModeScreen extends StatefulWidget {
   const StudyModeScreen({super.key});
@@ -81,15 +81,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
     if (activeMeta != null) {
       _sessionStartMillis = (activeMeta['startMillis'] as num?)?.toInt() ?? 0;
-      _plannedMinutes =
-          (activeMeta['plannedMinutes'] as num?)?.toInt() ?? config.focusMinutes;
+      _plannedMinutes = (activeMeta['plannedMinutes'] as num?)?.toInt() ??
+          config.focusMinutes;
       _currentCycle = (activeMeta['currentCycle'] as num?)?.toInt() ?? 1;
       _activeTag = (activeMeta['tag'] ?? config.lastTag).toString();
 
       if (status.isActive) {
         _startTickLoop();
       } else {
-        // Session auto-finished in the background via Android AlarmManager!
         await _finalizeAutoCompletedSession(activeMeta, status);
       }
     } else if (status.isActive) {
@@ -149,7 +148,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       _isBreakPhase = false;
     });
 
-    _showCompletionDialog(record);
+    await PostStudyTestScreen.launch(
+      context,
+      studiedMinutes: record.actualMinutes,
+      initialSubject: record.tag,
+      triggeredFromStudyEnd: true,
+    );
   }
 
   Map<String, int> _aggregateBlockedApps(List<BlockedAttempt> log) {
@@ -173,7 +177,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       if (!mounted) return;
 
       if (_isBreakPhase) {
-        final remaining = _breakEndMillis - DateTime.now().millisecondsSinceEpoch;
+        final remaining =
+            _breakEndMillis - DateTime.now().millisecondsSinceEpoch;
         if (remaining <= 0) {
           setState(() {
             _isBreakPhase = false;
@@ -191,8 +196,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         if (_status.endTimeMillis > 0 && now >= _status.endTimeMillis) {
           await _handleTimerNaturallyEnded();
         } else {
-          // Refresh native blocked count every 5 seconds while open
-          if ((now ~/ 1000) % 5 == 0) {
+          if ((now ~/ 1000) % 3 == 0) {
             final fresh = await FocusGuardService.getStatus();
             if (mounted) {
               setState(() => _status = fresh);
@@ -206,20 +210,22 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   }
 
   Future<void> _startStudySession({bool isNextCycle = false}) async {
-    // Refresh permissions first
     final freshStatus = await FocusGuardService.getStatus();
     if (!mounted) return;
     setState(() => _status = freshStatus);
 
     if (!isNextCycle) {
       final missingDnd = _config.autoDnd && !freshStatus.dndGranted;
-      final missingBlocker =
-          _config.enableAppBlocker && !freshStatus.accessibilityEnabled;
+      final missingOverlay =
+          _config.enableAppBlocker && !freshStatus.overlayGranted;
+      final missingUsage =
+          _config.enableAppBlocker && !freshStatus.usageStatsGranted;
 
-      if (missingDnd || missingBlocker) {
+      if (missingDnd || missingOverlay || missingUsage) {
         final proceed = await _showPermissionsRequiredDialog(
           missingDnd: missingDnd,
-          missingBlocker: missingBlocker,
+          missingOverlay: missingOverlay,
+          missingUsage: missingUsage,
         );
         if (!proceed) return;
       }
@@ -261,7 +267,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Study Mode Active! Auto-DND & App Blocker armed until ${_formatClockTime(endTimeMillis)}.',
+          'Study Mode Active! Auto-DND & Dual-Engine Blocker armed until ${_formatClockTime(endTimeMillis)}.',
         ),
         behavior: SnackBarBehavior.floating,
       ),
@@ -271,13 +277,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   Future<void> _handleTimerNaturallyEnded() async {
     _tickTimer?.cancel();
     final stopData = await FocusGuardService.stopFocusGuard();
-    if (mounted) {
-  PostStudyTestScreen.launch(
-    context,
-    triggeredFromStudyEnd: true,
-  );
-    }
-    
     await FocusGuardService.saveActiveSessionMeta(null);
 
     final blockedCount = (stopData['sessionBlockedCount'] as int?) ?? 0;
@@ -306,7 +305,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       _status = freshStatus;
     });
 
-    // If Pomodoro has more cycles, start break phase (with DND & Blocker unlocked if enabled)
     if (_config.pomodoroMode && _currentCycle < _config.pomodoroCycles) {
       setState(() {
         _isBreakPhase = true;
@@ -332,7 +330,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         ),
       );
     } else {
-      _showCompletionDialog(record);
+      await PostStudyTestScreen.launch(
+        context,
+        studiedMinutes: record.actualMinutes,
+        initialSubject: record.tag,
+        triggeredFromStudyEnd: true,
+      );
     }
   }
 
@@ -342,8 +345,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     await FocusGuardService.saveActiveSessionMeta(null);
 
     final now = DateTime.now().millisecondsSinceEpoch;
-    final elapsedMins =
-        ((now - _sessionStartMillis) / 60000).floor().clamp(0, _plannedMinutes);
+    final elapsedMins = ((now - _sessionStartMillis) / 60000)
+        .floor()
+        .clamp(0, _plannedMinutes);
     final blockedCount = (stopData['sessionBlockedCount'] as int?) ?? 0;
     final blockedLog =
         (stopData['sessionBlockedLog'] as List<BlockedAttempt>?) ?? [];
@@ -376,7 +380,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Study Mode stopped. DND & App Blocker turned OFF automatically.'),
+        content: Text(
+            'Study Mode stopped. DND & App Blocker turned OFF automatically.'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -384,7 +389,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
   Future<bool> _showPermissionsRequiredDialog({
     required bool missingDnd,
-    required bool missingBlocker,
+    required bool missingOverlay,
+    required bool missingUsage,
   }) async {
     final result = await showDialog<bool>(
       context: context,
@@ -394,7 +400,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             children: [
               Icon(Icons.shield_outlined),
               SizedBox(width: 10),
-              Expanded(child: Text('Enable Focus Guard Permissions')),
+              Expanded(child: Text('Enable HyperOS-Proof Focus Guard')),
             ],
           ),
           content: SingleChildScrollView(
@@ -403,68 +409,45 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'To apply Do Not Disturb and block non-selected apps automatically, grant these one-time Android permissions:',
+                  'Grant these one-time permissions so Study Mode blocks non-selected apps and minimizing every single session:',
                 ),
                 const SizedBox(height: 14),
-                if (missingDnd) ...[
+                if (missingDnd)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.do_not_disturb_on_rounded),
                     title: const Text('1. Do Not Disturb Access'),
-                    subtitle: const Text('Allows StudyPrep to toggle DND on & off automatically.'),
+                    subtitle: const Text('Toggles DND on & off automatically.'),
                     trailing: FilledButton.tonal(
                       onPressed: () => FocusGuardService.openDndSettings(),
                       child: const Text('Grant'),
                     ),
                   ),
-                ],
-                if (missingBlocker) ...[
+                if (missingOverlay)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.app_blocking_rounded),
-                    title: const Text('2. StudyPrep Focus Guard (Accessibility)'),
+                    leading: const Icon(Icons.layers_rounded),
+                    title: const Text('2. Display Over Other Apps'),
                     subtitle: const Text(
-                      'Instantly blocks opening any app not in your Allowed Apps list.',
+                        'Draws the Lock Shield & snaps StudyPrep back.'),
+                    trailing: FilledButton.tonal(
+                      onPressed: () => FocusGuardService.openOverlaySettings(),
+                      child: const Text('Grant'),
                     ),
+                  ),
+                if (missingUsage)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.data_usage_rounded),
+                    title: const Text('3. Usage Access (App Monitor)'),
+                    subtitle: const Text(
+                        'Never gets killed by Xiaomi HyperOS between sessions!'),
                     trailing: FilledButton.tonal(
                       onPressed: () =>
-                          FocusGuardService.openAccessibilitySettings(),
-                      child: const Text('Enable'),
+                          FocusGuardService.openUsageAccessSettings(),
+                      child: const Text('Grant'),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(ctx)
-                          .colorScheme
-                          .secondaryContainer
-                          .withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Android 13–15 Tip ("Restricted Setting"):',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'If Android greys out the Accessibility switch, tap "App Info" below → tap the 3 dots (⋮) top-right → tap "Allow restricted settings" → then turn Accessibility ON.',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        const SizedBox(height: 6),
-                        TextButton.icon(
-                          onPressed: () =>
-                              FocusGuardService.openAppInfoSettings(),
-                          icon: const Icon(Icons.settings_applications, size: 18),
-                          label: const Text('Open StudyPrep App Info'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -568,10 +551,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                     child: TextField(
                       decoration: InputDecoration(
-                        hintText: 'Search installed apps (Calculator, Notes, PDF...)',
+                        hintText:
+                            'Search installed apps (Calculator, Notes, PDF...)',
                         prefixIcon: const Icon(Icons.search),
                         filled: true,
                         border: OutlineInputBorder(
@@ -580,7 +565,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                         ),
                         contentPadding: const EdgeInsets.symmetric(vertical: 0),
                       ),
-                      onChanged: (val) => setSheetState(() => searchQuery = val),
+                      onChanged: (val) =>
+                          setSheetState(() => searchQuery = val),
                     ),
                   ),
                   Expanded(
@@ -592,12 +578,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                             itemCount: filtered.length,
                             itemBuilder: (_, idx) {
                               final app = filtered[idx];
-                              final isChecked = selected.contains(app.packageName);
+                              final isChecked =
+                                  selected.contains(app.packageName);
                               return CheckboxListTile(
                                 value: isChecked,
                                 title: Text(
                                   app.name,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600),
                                 ),
                                 subtitle: Text(
                                   app.packageName,
@@ -661,47 +649,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     );
   }
 
-  void _showCompletionDialog(StudySessionRecord record) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.emoji_events_rounded, color: Colors.amber),
-            SizedBox(width: 10),
-            Text('Session Complete!'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Awesome discipline! You finished ${record.actualMinutes} minutes of "${record.tag}".',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            Text('• Distractions Blocked: ${record.blockedCount}'),
-            const Text('• Auto-DND: Turned OFF automatically'),
-            const Text('• Strict App Blocker: Turned OFF automatically'),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Back to StudyPrep'),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _startHoldToExit() {
     _holdTimer?.cancel();
     setState(() => _holdProgress = 0.0);
     _holdTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
       setState(() {
-        _holdProgress += 0.025; // ~2 seconds hold
+        _holdProgress += 0.025;
       });
       if (_holdProgress >= 1.0) {
         timer.cancel();
@@ -779,7 +732,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           constraints: const BoxConstraints(maxWidth: 820),
           child: Column(
             children: [
-              // Top Guard Banner
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
@@ -870,8 +822,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ),
               ),
               const SizedBox(height: 28),
-
-              // Big Circular Timer Ring
               SizedBox(
                 width: 260,
                 height: 260,
@@ -928,8 +878,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ),
               ),
               const SizedBox(height: 28),
-
-              // Allowed Apps Quick Dock
               if (_config.allowedPackages.isNotEmpty && !_isBreakPhase)
                 Card(
                   elevation: 0,
@@ -971,10 +919,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     ),
                   ),
                 ),
-
               const SizedBox(height: 20),
-
-              // Stop / Hold-to-Exit Control
               if (_config.strictHoldToExit && !_isBreakPhase)
                 GestureDetector(
                   onTapDown: (_) => _startHoldToExit(),
@@ -1091,6 +1036,52 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     );
   }
 
+  Widget _permissionRow({
+    required String title,
+    required String subtitle,
+    required bool granted,
+    required String actionLabel,
+    required VoidCallback onGrant,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Icon(
+            granted ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
+            size: 20,
+            color: granted ? Colors.green : Colors.orange,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: granted ? Colors.green : Colors.orange,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!granted)
+            FilledButton.tonal(
+              onPressed: onGrant,
+              child: Text(actionLabel),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildFocusGuardStatusCard(BuildContext context) {
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
@@ -1118,14 +1109,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'System Focus Guard',
+                        'Dual-Engine Focus Guard',
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                       Text(
-                        'Auto-activates on Start & auto-disables when timer ends',
+                        'HyperOS-proof Auto-DND + Strict App Blocker',
                         style: TextStyle(fontSize: 12),
                       ),
                     ],
@@ -1138,35 +1129,23 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ),
               ],
             ),
-            const Divider(height: 24),
+            const Divider(height: 22),
 
-            // Auto-DND Toggle + Permission Badge
+            // Auto-DND
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
                 'Automatic Do Not Disturb (DND)',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
-              subtitle: Row(
-                children: [
-                  Icon(
-                    _status.dndGranted
-                        ? Icons.check_circle
-                        : Icons.warning_amber_rounded,
-                    size: 15,
-                    color: _status.dndGranted ? Colors.green : Colors.orange,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _status.dndGranted
-                        ? 'Permission Ready'
-                        : 'Tap Grant to allow Auto-DND',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: _status.dndGranted ? Colors.green : Colors.orange,
-                    ),
-                  ),
-                ],
+              subtitle: Text(
+                _status.dndGranted
+                    ? 'Permission Ready'
+                    : 'Tap Grant to allow Auto-DND',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _status.dndGranted ? Colors.green : Colors.orange,
+                ),
               ),
               value: _config.autoDnd,
               onChanged: (v) => _updateConfig(_config.copyWith(autoDnd: v)),
@@ -1207,63 +1186,58 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ],
               ),
             ],
-            const SizedBox(height: 12),
+            const Divider(height: 22),
 
-            // Strict App Blocker Toggle + Permission Badge
+            // Strict App Blocker Toggle
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
                 'Strict App Blocker (Selected Apps Only)',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
-              subtitle: Row(
-                children: [
-                  Icon(
-                    _status.accessibilityEnabled
-                        ? Icons.check_circle
-                        : Icons.warning_amber_rounded,
-                    size: 15,
-                    color: _status.accessibilityEnabled
-                        ? Colors.green
-                        : Colors.orange,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _status.accessibilityEnabled
-                          ? 'Focus Guard Service Active'
-                          : 'Enable "StudyPrep Focus Guard" in Accessibility',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: _status.accessibilityEnabled
-                            ? Colors.green
-                            : Colors.orange,
-                      ),
-                    ),
-                  ),
-                ],
+              subtitle: Text(
+                _status.isBlockerReady
+                    ? 'Dual-Engine Guard Ready'
+                    : 'Grant Overlay + Usage Access below for 100% reliability',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _status.isBlockerReady ? Colors.green : Colors.orange,
+                ),
               ),
               value: _config.enableAppBlocker,
               onChanged: (v) =>
                   _updateConfig(_config.copyWith(enableAppBlocker: v)),
             ),
-            if (_config.enableAppBlocker && !_status.accessibilityEnabled)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.tonalIcon(
-                    onPressed: FocusGuardService.openAccessibilitySettings,
-                    icon: const Icon(Icons.accessibility_new, size: 18),
-                    label: const Text('Enable Focus Guard'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: FocusGuardService.openAppInfoSettings,
-                    icon: const Icon(Icons.info_outline, size: 18),
-                    label: const Text('Unlock Restricted Setting'),
-                  ),
-                ],
+
+            if (_config.enableAppBlocker) ...[
+              _permissionRow(
+                title: 'Lock Shield (Display over other apps)',
+                subtitle: _status.overlayGranted
+                    ? 'Granted — Un-bypassable Lock Shield ready'
+                    : 'Required so StudyPrep blocks Home & other apps',
+                granted: _status.overlayGranted,
+                actionLabel: 'Grant',
+                onGrant: FocusGuardService.openOverlaySettings,
               ),
+              _permissionRow(
+                title: 'App Monitor (Usage Access)',
+                subtitle: _status.usageStatsGranted
+                    ? 'Granted — Works every session on HyperOS!'
+                    : 'Required so blocking never stops after Session 1',
+                granted: _status.usageStatsGranted,
+                actionLabel: 'Grant',
+                onGrant: FocusGuardService.openUsageAccessSettings,
+              ),
+              _permissionRow(
+                title: 'Accessibility Booster (Optional)',
+                subtitle: _status.accessibilityConnected
+                    ? 'Live & Connected (split-screen guard active)'
+                    : 'Not connected — Primary Overlay + Usage Guard handles blocking',
+                granted: _status.accessibilityConnected,
+                actionLabel: 'Open',
+                onGrant: FocusGuardService.openAccessibilitySettings,
+              ),
+            ],
             const SizedBox(height: 6),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -1287,7 +1261,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
   Widget _buildTimerConfigCard(BuildContext context) {
     final theme = Theme.of(context);
-    final presets = [15, 25, 45, 60, 90, 120];
+    final presets = [1, 5, 15, 25, 45, 60, 90, 120];
 
     return Card(
       elevation: 0,
@@ -1319,8 +1293,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ],
             ),
             const SizedBox(height: 16),
-
-            // Focus Tag Chips
             const Text(
               'Study Tag',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
@@ -1341,8 +1313,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               }).toList(),
             ),
             const SizedBox(height: 18),
-
-            // Duration Slider & Quick Chips
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -1361,10 +1331,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ],
             ),
             Slider(
-              value: _config.focusMinutes.toDouble().clamp(5, 240),
-              min: 5,
+              value: _config.focusMinutes.toDouble().clamp(1, 240),
+              min: 1,
               max: 240,
-              divisions: 47,
+              divisions: 239,
               label: '${_config.focusMinutes} min',
               onChanged: (v) =>
                   _updateConfig(_config.copyWith(focusMinutes: v.round())),
@@ -1381,7 +1351,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 );
               }).toList(),
             ),
-
             if (_config.pomodoroMode) ...[
               const Divider(height: 24),
               Row(
@@ -1449,22 +1418,35 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   Widget _buildStartButton(BuildContext context) {
     final endPreview = DateTime.now().millisecondsSinceEpoch +
         (_config.focusMinutes * 60 * 1000);
-    return SizedBox(
-      width: double.infinity,
-      height: 58,
-      child: FilledButton.icon(
-        style: FilledButton.styleFrom(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          height: 58,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+            onPressed: () => _startStudySession(),
+            icon: const Icon(Icons.play_arrow_rounded, size: 28),
+            label: Text(
+              'Enter Study Mode (${_config.focusMinutes}m • Ends ${_formatClockTime(endPreview)})',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
           ),
         ),
-        onPressed: () => _startStudySession(),
-        icon: const Icon(Icons.play_arrow_rounded, size: 28),
-        label: Text(
-          'Enter Study Mode (${_config.focusMinutes}m • Ends ${_formatClockTime(endPreview)})',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () => PostStudyTestScreen.openHistory(context),
+            icon: const Icon(Icons.quiz_outlined),
+            label: const Text('Topic Tests & 1–10 Ratings History'),
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -1538,8 +1520,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   return InputChip(
                     label: Text(name),
                     onDeleted: () {
-                      final nextPkgs = List<String>.from(_config.allowedPackages)
-                        ..remove(pkg);
+                      final nextPkgs =
+                          List<String>.from(_config.allowedPackages)
+                            ..remove(pkg);
                       final nextNames =
                           Map<String, String>.from(_config.allowedAppNames)
                             ..remove(pkg);
@@ -1731,7 +1714,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          color:
+              theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
