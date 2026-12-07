@@ -1,5 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
+import '../models/assessment_models.dart';
+import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 
 class CustomizationScreen extends StatefulWidget {
@@ -17,6 +22,7 @@ class CustomizationScreen extends StatefulWidget {
 class _CustomizationScreenState extends State<CustomizationScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _examController;
+  late final TextEditingController _secondaryExamController;
   late final TextEditingController _taglineController;
 
   @override
@@ -24,6 +30,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     super.initState();
     _nameController = TextEditingController(text: widget.settings.studentName);
     _examController = TextEditingController(text: widget.settings.examName);
+    _secondaryExamController =
+        TextEditingController(text: widget.settings.secondaryExamName);
     _taglineController = TextEditingController(text: widget.settings.tagline);
   }
 
@@ -31,6 +39,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
   void dispose() {
     _nameController.dispose();
     _examController.dispose();
+    _secondaryExamController.dispose();
     _taglineController.dispose();
     super.dispose();
   }
@@ -50,11 +59,12 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
-  Future<void> _pickExamDate() async {
+  Future<void> _pickExamDate({bool isSecondary = false}) async {
     final DateTime now = DateTime.now();
-    final DateTime initial = widget.settings.examDate.isBefore(now)
-        ? now.add(const Duration(days: 1))
-        : widget.settings.examDate;
+    final DateTime current =
+        isSecondary ? widget.settings.secondaryExamDate : widget.settings.examDate;
+    final DateTime initial =
+        current.isBefore(now) ? now.add(const Duration(days: 1)) : current;
 
     final DateTime? picked = await showDatePicker(
       context: context,
@@ -64,7 +74,11 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     );
 
     if (picked != null) {
-      widget.settings.setExamDate(picked);
+      if (isSecondary) {
+        widget.settings.setSecondaryExam(date: picked);
+      } else {
+        widget.settings.setExamDate(picked);
+      }
     }
   }
 
@@ -73,6 +87,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
       newName: _nameController.text,
       newExamName: _examController.text,
       newTagline: _taglineController.text,
+      newSecondaryExamName: _secondaryExamController.text,
     );
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -82,13 +97,270 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
     );
   }
 
+  // ==========================================================================
+  // JSON BACKUP, RESTORE & SELECTIVE RESET
+  // ==========================================================================
+
+  Future<void> _exportBackupJson() async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final Map<String, dynamic> dataMap = {};
+    for (final String key in prefs.getKeys()) {
+      if (key.startsWith('sp_') || key.startsWith('studyprep_')) {
+        // Keep API key excluded from plain export for safety
+        if (key == 'studyprep_gemini_api_key') continue;
+        dataMap[key] = prefs.get(key);
+      }
+    }
+
+    final String jsonStr = const JsonEncoder.withIndent('  ').convert({
+      'app': 'StudyPrep',
+      'version': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'data': dataMap,
+    });
+
+    await Clipboard.setData(ClipboardData(text: jsonStr));
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.backup_rounded),
+            SizedBox(width: 8),
+            Expanded(child: Text('Backup Copied to Clipboard!')),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your entire StudyPrep backup (Syllabus, Planner, Focus History, Mistake Notebook, and Settings) has been copied to your clipboard. Paste it into Notes, Google Keep, or Drive to keep it safe forever!',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                height: 160,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    jsonStr,
+                    style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _restoreBackupJson() async {
+    final TextEditingController jsonCtrl = TextEditingController();
+    String? errMsg;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.restore_page_rounded),
+                SizedBox(width: 8),
+                Expanded(child: Text('Restore From Backup JSON')),
+              ],
+            ),
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Paste your saved StudyPrep backup JSON below to restore your data:',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: jsonCtrl,
+                    maxLines: 6,
+                    decoration: const InputDecoration(
+                      hintText: '{ "app": "StudyPrep", "data": { ... } }',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final ClipboardData? clip =
+                          await Clipboard.getData(Clipboard.kTextPlain);
+                      if (clip?.text != null) {
+                        setDialogState(() {
+                          jsonCtrl.text = clip!.text!;
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.content_paste_rounded, size: 17),
+                    label: const Text('Paste From Clipboard'),
+                  ),
+                  if (errMsg != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      errMsg!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppStatusColors.danger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  try {
+                    final dynamic decoded = jsonDecode(jsonCtrl.text.trim());
+                    if (decoded is! Map ||
+                        decoded['app'] != 'StudyPrep' ||
+                        decoded['data'] is! Map) {
+                      setDialogState(() {
+                        errMsg =
+                            'Invalid backup format. Make sure you pasted a valid StudyPrep JSON backup.';
+                      });
+                      return;
+                    }
+
+                    final SharedPreferences prefs =
+                        await SharedPreferences.getInstance();
+                    final Map<String, dynamic> dataMap =
+                        Map<String, dynamic>.from(decoded['data'] as Map);
+
+                    for (final MapEntry<String, dynamic> entry
+                        in dataMap.entries) {
+                      final String k = entry.key;
+                      final dynamic v = entry.value;
+                      if (v is String) {
+                        await prefs.setString(k, v);
+                      } else if (v is int) {
+                        await prefs.setInt(k, v);
+                      } else if (v is bool) {
+                        await prefs.setBool(k, v);
+                      } else if (v is double) {
+                        await prefs.setDouble(k, v);
+                      } else if (v is List) {
+                        await prefs.setStringList(
+                            k, v.map((e) => e.toString()).toList());
+                      }
+                    }
+
+                    await widget.settings.load();
+                    await FocusSessionController.instance
+                        .ensureLoaded(forceReload: true);
+
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) {
+                      _nameController.text = widget.settings.studentName;
+                      _examController.text = widget.settings.examName;
+                      _secondaryExamController.text =
+                          widget.settings.secondaryExamName;
+                      _taglineController.text = widget.settings.tagline;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Backup restored! Restart the app once if Syllabus/Planner items need a fresh reload.',
+                          ),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  } catch (_) {
+                    setDialogState(() {
+                      errMsg =
+                          'Could not parse JSON. Check that the entire backup text was copied.';
+                    });
+                  }
+                },
+                child: const Text('Restore Now'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    jsonCtrl.dispose();
+  }
+
+  Future<void> _resetFocusAndTestHistoryOnly() async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear Focus & Test History?'),
+        content: const Text(
+          'This resets your Focus Guard session logs, 1–10 test reports, Mistake Notebook, and Revision logs back to zero—while keeping your Syllabus, Planner, and Gemini API key untouched.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppStatusColors.danger,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear History'),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true) return;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.remove('studyprep_focus_sessions_v1');
+    await prefs.remove('studyprep_assessments_v1');
+    await prefs.remove('studyprep_mistake_notebook_v1');
+    await prefs.remove('studyprep_revision_log_v1');
+    await prefs.remove('studyprep_doubt_notes_v1');
+    await FocusSessionController.instance.ensureLoaded(forceReload: true);
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Focus & test history cleared cleanly!'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   Future<void> _confirmReset() async {
     final bool? shouldReset = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reset Customizations?'),
+        title: const Text('Reset Appearance & Goals?'),
         content: const Text(
-          'This will restore the default theme, accent color, targets, and dashboard layout.',
+          'This restores the default theme, accent color, targets, and dashboard layout (your Syllabus & tests stay safe).',
         ),
         actions: [
           TextButton(
@@ -107,6 +379,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
       widget.settings.resetToDefaults();
       _nameController.text = widget.settings.studentName;
       _examController.text = widget.settings.examName;
+      _secondaryExamController.text = widget.settings.secondaryExamName;
       _taglineController.text = widget.settings.tagline;
     }
   }
@@ -133,7 +406,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
               TextButton.icon(
                 onPressed: _confirmReset,
                 icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                label: const Text('Reset'),
+                label: const Text('Reset Style'),
               ),
               const SizedBox(width: 8),
             ],
@@ -295,11 +568,11 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                     ),
                     const SizedBox(height: 18),
 
-                    // SECTION 2: PROFILE & EXAM TARGET
+                    // SECTION 2: PROFILE & DUAL EXAM COUNTDOWNS
                     _SectionCard(
-                      title: 'Student Profile & Exam Goal',
+                      title: 'Student Profile & Exam Countdowns',
                       subtitle:
-                          'Personalize your greeting, exam countdown, and daily target.',
+                          'Track your primary target exam plus an optional secondary milestone.',
                       icon: Icons.flag_rounded,
                       accentColor: s.accentColor,
                       palette: palette,
@@ -318,7 +591,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                             controller: _examController,
                             decoration: const InputDecoration(
                               labelText:
-                                  'Target Exam (e.g., JEE, NEET, UPSC, Boards)',
+                                  'Primary Target Exam (e.g., JEE, NEET, UPSC, Boards)',
                               prefixIcon: Icon(Icons.school_outlined),
                             ),
                           ),
@@ -331,15 +604,6 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: FilledButton.icon(
-                              onPressed: _saveProfileDetails,
-                              icon: const Icon(Icons.save_rounded, size: 18),
-                              label: const Text('Save Profile Text'),
-                            ),
-                          ),
-                          const Divider(height: 28),
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: Container(
@@ -355,7 +619,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                               ),
                             ),
                             title: const Text(
-                              'Target Exam Date',
+                              'Primary Exam Date',
                               style: TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(
@@ -363,11 +627,77 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                               style: TextStyle(color: palette.textSecondary),
                             ),
                             trailing: OutlinedButton(
-                              onPressed: _pickExamDate,
+                              onPressed: () => _pickExamDate(isSecondary: false),
                               child: const Text('Change'),
                             ),
                           ),
-                          const SizedBox(height: 14),
+                          const Divider(height: 22),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Secondary Exam / Milestone Countdown',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              'Show a second countdown badge on Home (e.g., Pre-Boards or Mock Test)',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                            value: s.hasSecondaryExam,
+                            onChanged: (v) =>
+                                s.setSecondaryExam(enabled: v),
+                          ),
+                          if (s.hasSecondaryExam) ...[
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _secondaryExamController,
+                              decoration: const InputDecoration(
+                                labelText: 'Secondary Milestone Name',
+                                prefixIcon: Icon(Icons.flag_outlined),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: s.secondaryColor.withAlpha(28),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Icon(
+                                  Icons.event_available_rounded,
+                                  color: s.secondaryColor,
+                                ),
+                              ),
+                              title: const Text(
+                                'Secondary Milestone Date',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                '${_formatDate(s.secondaryExamDate)} • ${s.daysUntilSecondaryExam} days remaining',
+                                style: TextStyle(color: palette.textSecondary),
+                              ),
+                              trailing: OutlinedButton(
+                                onPressed: () =>
+                                    _pickExamDate(isSecondary: true),
+                                child: const Text('Change'),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: FilledButton.icon(
+                              onPressed: _saveProfileDetails,
+                              icon: const Icon(Icons.save_rounded, size: 18),
+                              label: const Text('Save Profile Text'),
+                            ),
+                          ),
+                          const Divider(height: 28),
                           Row(
                             children: [
                               const Expanded(
@@ -402,7 +732,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                             value: s.dailyTargetMinutes.toDouble(),
                             min: 60,
                             max: 720,
-                            divisions: 22, // 30-minute steps
+                            divisions: 22,
                             label: _formatMinutes(s.dailyTargetMinutes),
                             onChanged: (val) =>
                                 s.setDailyTargetMinutes(val.round()),
@@ -439,7 +769,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                             contentPadding: EdgeInsets.zero,
                             title: const Text('7-Day Focus Analytics Chart'),
                             subtitle: Text(
-                              'Interactive Planned vs. Actual bar chart with daily tap details',
+                              'Interactive daily focus bar chart with tap inspector',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: palette.textSecondary,
@@ -476,6 +806,43 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                             value: s.showSubjectBreakdown,
                             onChanged: (v) =>
                                 s.setWidgetVisibility(subjects: v),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // SECTION 4: BACKUP, RESTORE & SELECTIVE RESET
+                    _SectionCard(
+                      title: 'Data, Backup & Selective Reset',
+                      subtitle:
+                          'Keep your study progress safe across reinstalls or tablets.',
+                      icon: Icons.cloud_done_rounded,
+                      accentColor: s.accentColor,
+                      palette: palette,
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: _exportBackupJson,
+                            icon: const Icon(Icons.backup_rounded, size: 18),
+                            label: const Text('Export Backup JSON'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _restoreBackupJson,
+                            icon: const Icon(Icons.restore_page_rounded,
+                                size: 18),
+                            label: const Text('Restore From Backup'),
+                          ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppStatusColors.danger,
+                            ),
+                            onPressed: _resetFocusAndTestHistoryOnly,
+                            icon: const Icon(Icons.delete_sweep_rounded,
+                                size: 18),
+                            label: const Text('Clear Focus & Test History'),
                           ),
                         ],
                       ),
