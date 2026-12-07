@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Internet access for AI Topic-Specific Question Engine -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Auto Do Not Disturb permission -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- List installed apps for Allowed Apps picker -->
@@ -8,7 +11,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Un-bypassable Lock Shield Overlay & instant snap-back on Android 10-15 / HyperOS -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- HyperOS-proof foreground app monitor (never randomly killed like Accessibility) -->
+    <!-- HyperOS-proof foreground app monitor -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -39,7 +42,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Engine 2: Accessibility Booster (Split-screen & instant window catch) -->
+        <!-- Engine 2: Accessibility Booster -->
         <service
             android:name=".FocusAccessibilityService"
             android:label="StudyPrep Focus Guard"
@@ -63,7 +66,7 @@
                 android:value="Maintains active Study Mode timer, Auto-DND, and Strict App Blocker until study time ends." />
         </service>
 
-        <!-- Automatic Study End Receiver (turns DND, Shield & Blocker OFF automatically) -->
+        <!-- Automatic Study End Receiver -->
         <receiver
             android:name=".StudyEndReceiver"
             android:exported="false" />
