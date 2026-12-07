@@ -249,6 +249,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           _WelcomeHeroCard(
                             greeting: _getTimeGreeting(),
                             studentName: s.studentName,
+                            studentClass: s.studentClass,
+                            studentAmbition: s.studentAmbition,
+                            buddyEmoji: s.currentBuddy.emoji,
                             examName: s.examName,
                             daysUntilExam: s.daysUntilExam,
                             hasSecondaryExam: s.hasSecondaryExam,
@@ -1027,6 +1030,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 class _WelcomeHeroCard extends StatelessWidget {
   final String greeting;
   final String studentName;
+  final String studentClass;
+  final String studentAmbition;
+  final String buddyEmoji;
   final String examName;
   final int daysUntilExam;
   final bool hasSecondaryExam;
@@ -1043,6 +1049,9 @@ class _WelcomeHeroCard extends StatelessWidget {
   const _WelcomeHeroCard({
     required this.greeting,
     required this.studentName,
+    required this.studentClass,
+    required this.studentAmbition,
+    required this.buddyEmoji,
     required this.examName,
     required this.daysUntilExam,
     required this.hasSecondaryExam,
@@ -1103,6 +1112,23 @@ class _WelcomeHeroCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (studentClass.isNotEmpty)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(28),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  studentClass,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             if (hasSecondaryExam)
               Container(
                 padding:
@@ -1134,16 +1160,49 @@ class _WelcomeHeroCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        Text(
-          '$greeting, $studentName!',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.4,
-          ),
+        Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white.withAlpha(38),
+                shape: BoxShape.circle,
+              ),
+              child: Text(buddyEmoji, style: const TextStyle(fontSize: 24)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$greeting, $studentName!',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 23,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                  if (studentAmbition.isNotEmpty)
+                    Text(
+                      'Dream: $studentAmbition',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.amberAccent.withAlpha(245),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           subtitleText,
           style: TextStyle(
