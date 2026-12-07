@@ -598,15 +598,82 @@ class AssessmentStore extends ChangeNotifier {
 }
 
 /// 3-Tier Topic-Accurate Quiz Engine:
-/// 1) Gemini AI (100% tailored to ANY chapter/topic/notes/exam level)
+/// 1) Gemini 3.5 / 3.8 / 4 AI + Auto-Discovery (100% tailored to ANY chapter/topic)
 /// 2) Offline Notes-to-MCQ Extractor (turns student's pasted notes into exact chapter MCQs)
 /// 3) Chapter-Filtered Offline Bank (strict chapter keyword scoring + shuffled options)
 class QuizGeneratorService {
-  static const List<String> _geminiModels = [
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
-    'gemini-2.5-flash-lite',
+  /// Active free-tier Gemini models (Dec 2026+)
+  static const List<String> _preferredGeminiModels = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-4-hydrogen',
+    'gemini-3.6-flash',
   ];
+
+  /// Dynamically discovers active text models from Google's API if preferred names change in the future.
+  static Future<List<String>> _discoverFallbackModels(String apiKey) async {
+    final HttpClient client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 10);
+    try {
+      final Uri uri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey',
+      );
+      final HttpClientRequest req = await client.getUrl(uri);
+      final HttpClientResponse res =
+          await req.close().timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return [];
+      final String body = await res.transform(utf8.decoder).join();
+      final Map<String, dynamic> decoded =
+          jsonDecode(body) as Map<String, dynamic>;
+      final List<dynamic> models = decoded['models'] as List<dynamic>? ?? [];
+      final List<String> discovered = [];
+
+      for (final dynamic item in models) {
+        if (item is! Map) continue;
+        final String fullName = (item['name'] ?? '').toString();
+        if (!fullName.startsWith('models/gemini-')) continue;
+        final String shortName = fullName.replaceFirst('models/', '');
+        final String lower = shortName.toLowerCase();
+
+        // Skip non-text / specialized models
+        if (lower.contains('image') ||
+            lower.contains('tts') ||
+            lower.contains('live') ||
+            lower.contains('transcribe') ||
+            lower.contains('embedding') ||
+            lower.contains('audio') ||
+            lower.contains('nano-banana') ||
+            lower.contains('2.0') ||
+            lower.contains('2.5')) {
+          continue;
+        }
+
+        final List<dynamic> methods =
+            item['supportedGenerationMethods'] as List<dynamic>? ?? [];
+        if (methods.any((m) => m.toString() == 'generateContent')) {
+          discovered.add(shortName);
+        }
+      }
+
+      // Prefer flash-lite / flash / hydrogen models first
+      discovered.sort((a, b) {
+        int score(String s) {
+          final String l = s.toLowerCase();
+          if (l.contains('flash-lite')) return 0;
+          if (l.contains('flash')) return 1;
+          if (l.contains('hydrogen')) return 2;
+          return 3;
+        }
+
+        return score(a).compareTo(score(b));
+      });
+      return discovered;
+    } catch (_) {
+      return [];
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   static Future<ApiKeyTestResult> testGeminiKey(String rawKey) async {
     final String key = rawKey.trim();
@@ -617,8 +684,14 @@ class QuizGeneratorService {
       );
     }
 
+    final List<String> modelsToTry = List<String>.from(_preferredGeminiModels);
+    final List<String> discovered = await _discoverFallbackModels(key);
+    for (final String m in discovered) {
+      if (!modelsToTry.contains(m)) modelsToTry.add(m);
+    }
+
     String lastError = 'Could not reach Gemini API.';
-    for (final String model in _geminiModels) {
+    for (final String model in modelsToTry) {
       final HttpClient client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 12);
       try {
@@ -649,7 +722,6 @@ class QuizGeneratorService {
         }
         lastError = _extractApiError(body, res.statusCode);
         if (res.statusCode == 400 || res.statusCode == 403) {
-          // Invalid API key — no need to try other models
           break;
         }
       } on SocketException {
@@ -679,7 +751,7 @@ class QuizGeneratorService {
     final String cleanKey = apiKey.trim();
     final Random rng = Random();
 
-    // TIER 1: Gemini AI Engine (Exact chapter questions for literally ANY chapter!)
+    // TIER 1: Gemini 3.5 / 3.8 / 4 AI Engine
     if (cleanKey.isNotEmpty) {
       String? aiError;
       try {
@@ -706,7 +778,6 @@ class QuizGeneratorService {
         aiError = e.toString().replaceAll('Exception: ', '');
       }
 
-      // If AI failed, still try Offline Notes first, then Offline Bank
       final GeneratedQuizResult fallback = _buildOfflineBestMatch(
         subject: subject,
         chapter: chapter,
@@ -725,7 +796,6 @@ class QuizGeneratorService {
       );
     }
 
-    // TIER 2 & 3: Offline Notes-to-Quiz OR Chapter-Filtered Offline Bank
     return _buildOfflineBestMatch(
       subject: subject,
       chapter: chapter,
@@ -746,7 +816,6 @@ class QuizGeneratorService {
     required String difficultyMode,
     required Random rng,
   }) {
-    // TIER 2: If student pasted their own chapter notes, generate exact questions from those notes!
     if (studyNotesInput.trim().length >= 60) {
       final List<QuizQuestion> notesQs = _OfflineNotesQuizBuilder.fromNotes(
         chapter: chapter,
@@ -774,12 +843,11 @@ class QuizGeneratorService {
           engineLabel: 'Your Notes Quiz (${notesQs.length} from notes)',
           noticeMessage: notesQs.length >= count
               ? 'Generated all $count questions directly from your pasted "$chapter" notes!'
-              : 'Built ${notesQs.length} questions from your pasted notes + ${count - notesQs.length} related questions. Add a free Gemini API key for 100% AI-generated chapter tests.',
+              : 'Built ${notesQs.length} questions from your pasted notes + ${count - notesQs.length} related questions.',
         );
       }
     }
 
-    // TIER 3: Strict Chapter-Matched Offline Bank
     final _OfflineMatchResult match = _OfflineQuestionBank.buildQuestions(
       subject: subject,
       chapter: chapter,
@@ -792,13 +860,13 @@ class QuizGeneratorService {
     String notice;
     if (match.chapterMatchedCount >= count) {
       notice =
-          'Offline Chapter Bank matched "$chapter" (${match.chapterMatchedCount}/$count chapter-specific). Add a free Gemini API key for fresh, unlimited custom questions.';
+          'Offline Chapter Bank matched "$chapter" (${match.chapterMatchedCount}/$count chapter-specific). Add a free Gemini API key for unlimited custom questions.';
     } else if (match.chapterMatchedCount > 0) {
       notice =
-          'Offline Bank found ${match.chapterMatchedCount} exact "$chapter" question(s) and filled the rest from $subject. For 100% exact questions on "$chapter", add a free Gemini API key or paste your chapter notes.';
+          'Offline Bank found ${match.chapterMatchedCount} exact "$chapter" question(s) and filled the rest from $subject. Add a free Gemini API key or paste your notes for 100% exact "$chapter" questions.';
     } else {
       notice =
-          'No built-in offline bank for "$chapter" yet—showing related $subject/study-diagnostic questions. Tap "Set Free AI Key" on the previous screen (or paste your chapter notes) to get 100% exact "$chapter" questions!';
+          'No built-in offline bank for "$chapter" yet—showing related $subject questions. Tap "Set Free Key" (or paste your chapter notes) to get 100% exact "$chapter" questions!';
     }
 
     return GeneratedQuizResult(
@@ -848,7 +916,7 @@ STRICT RELEVANCE RULES (MANDATORY):
 5. Set "skillType" to one of: "Conceptual", "Application", "Recall", "Problem Solving".
 6. Set "difficulty" to 1 (Easy), 2 (Medium), or 3 (Hard) matching "$difficultyMode" and "$examLevel".
 7. Give a concise 1–2 sentence "explanation" proving why the correct option is right.
-8. Return ONLY valid JSON matching this exact schema (no markdown commentary):
+8. Return ONLY valid JSON matching this exact schema (no markdown fences or extra commentary):
 {
   "questions": [
     {
@@ -865,8 +933,16 @@ STRICT RELEVANCE RULES (MANDATORY):
 }
 ''';
 
+    // Try our active preferred models first, then auto-discover if needed
+    final List<String> modelsToTry = List<String>.from(_preferredGeminiModels);
+    bool triedDiscovery = false;
     String lastError = 'Unknown AI error';
-    for (final String model in _geminiModels) {
+
+    int idx = 0;
+    while (idx < modelsToTry.length) {
+      final String model = modelsToTry[idx];
+      idx++;
+
       final HttpClient client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 25);
 
@@ -881,6 +957,7 @@ STRICT RELEVANCE RULES (MANDATORY):
           jsonEncode({
             'contents': [
               {
+                'role': 'user',
                 'parts': [
                   {'text': prompt}
                 ]
@@ -894,13 +971,24 @@ STRICT RELEVANCE RULES (MANDATORY):
         );
 
         final HttpClientResponse response =
-            await request.close().timeout(const Duration(seconds: 40));
+            await request.close().timeout(const Duration(seconds: 45));
         final String body = await response.transform(utf8.decoder).join();
 
         if (response.statusCode != 200) {
           lastError = _extractApiError(body, response.statusCode);
-          if (response.statusCode == 400 || response.statusCode == 403) {
+          if (response.statusCode == 403 ||
+              (response.statusCode == 400 &&
+                  lastError.toLowerCase().contains('api key'))) {
             throw Exception(lastError);
+          }
+          // If preferred models fail with 404, auto-discover live models once
+          if (!triedDiscovery && idx >= _preferredGeminiModels.length) {
+            triedDiscovery = true;
+            final List<String> liveModels =
+                await _discoverFallbackModels(apiKey);
+            for (final String lm in liveModels) {
+              if (!modelsToTry.contains(lm)) modelsToTry.add(lm);
+            }
           }
           continue;
         }
@@ -917,21 +1005,20 @@ STRICT RELEVANCE RULES (MANDATORY):
         final Map<String, dynamic> content =
             candidates.first['content'] as Map<String, dynamic>;
         final List<dynamic> parts = content['parts'] as List<dynamic>? ?? [];
-        String rawText =
-            parts.isNotEmpty ? (parts.first['text'] ?? '').toString() : '';
 
-        rawText = rawText.trim();
-        if (rawText.startsWith('```json')) {
-          rawText = rawText.substring(7);
-        } else if (rawText.startsWith('```')) {
-          rawText = rawText.substring(3);
+        // Extract non-thought text parts cleanly (Gemini 3.5 / 3.8 / 4 thinking-safe)
+        final StringBuffer buffer = StringBuffer();
+        for (final dynamic part in parts) {
+          if (part is Map && part['thought'] != true && part['text'] != null) {
+            buffer.write(part['text'].toString());
+          }
         }
-        if (rawText.endsWith('```')) {
-          rawText = rawText.substring(0, rawText.length - 3);
+        String rawText = buffer.toString().trim();
+        if (rawText.isEmpty && parts.isNotEmpty && parts.last is Map) {
+          rawText = (parts.last['text'] ?? '').toString().trim();
         }
-        rawText = rawText.trim();
 
-        final dynamic parsed = jsonDecode(rawText);
+        final dynamic parsed = _extractJsonPayload(rawText);
         final List<dynamic> qList = parsed is Map<String, dynamic>
             ? (parsed['questions'] as List<dynamic>? ?? [])
             : (parsed is List<dynamic> ? parsed : []);
@@ -949,12 +1036,46 @@ STRICT RELEVANCE RULES (MANDATORY):
         throw Exception('No internet connection');
       } catch (e) {
         lastError = e.toString().replaceAll('Exception: ', '');
+        if (lastError.toLowerCase().contains('api key') ||
+            lastError.contains('HTTP 403')) {
+          rethrow;
+        }
       } finally {
         client.close(force: true);
       }
     }
 
     throw Exception(lastError);
+  }
+
+  /// Safely extracts JSON even if the model wraps it in markdown fences or preamble text.
+  static dynamic _extractJsonPayload(String rawText) {
+    String clean = rawText.trim();
+    if (clean.startsWith('```json')) {
+      clean = clean.substring(7);
+    } else if (clean.startsWith('```')) {
+      clean = clean.substring(3);
+    }
+    if (clean.endsWith('```')) {
+      clean = clean.substring(0, clean.length - 3);
+    }
+    clean = clean.trim();
+
+    try {
+      return jsonDecode(clean);
+    } catch (_) {
+      final int firstBrace = clean.indexOf('{');
+      final int lastBrace = clean.lastIndexOf('}');
+      if (firstBrace != -1 && lastBrace > firstBrace) {
+        return jsonDecode(clean.substring(firstBrace, lastBrace + 1));
+      }
+      final int firstBracket = clean.indexOf('[');
+      final int lastBracket = clean.lastIndexOf(']');
+      if (firstBracket != -1 && lastBracket > firstBracket) {
+        return jsonDecode(clean.substring(firstBracket, lastBracket + 1));
+      }
+      rethrow;
+    }
   }
 
   static String _extractApiError(String body, int statusCode) {
@@ -969,9 +1090,7 @@ STRICT RELEVANCE RULES (MANDATORY):
   }
 }
 
-/// Offline Notes-to-MCQ Extractor:
-/// Turns a student's pasted definitions, formulas, and study bullets
-/// directly into chapter-specific MCQs without needing internet or an API key.
+/// Offline Notes-to-MCQ Extractor
 class _OfflineNotesQuizBuilder {
   static const Set<String> _stopWords = {
     'the', 'and', 'for', 'that', 'this', 'with', 'from', 'into', 'when',
@@ -998,15 +1117,15 @@ class _OfflineNotesQuizBuilder {
 
     if (rawChunks.length < 3) return [];
 
-    // Extract term -> definition pairs (e.g., "Ohm's Law: V = IR" or "Mitosis is ...")
     final List<MapEntry<String, String>> pairs = [];
     for (final String line in rawChunks) {
       final RegExpMatch? colonMatch =
           RegExp(r'^([^:=\-]{3,45})\s*[:=\-]\s*(.{8,220})$').firstMatch(line);
       if (colonMatch != null) {
-        final String term = colonMatch.group(1)!.trim();
-        final String def = colonMatch.group(2)!.trim();
-        pairs.add(MapEntry(term, def));
+        pairs.add(MapEntry(
+          colonMatch.group(1)!.trim(),
+          colonMatch.group(2)!.trim(),
+        ));
         continue;
       }
       final RegExpMatch? isMatch = RegExp(
@@ -1018,11 +1137,10 @@ class _OfflineNotesQuizBuilder {
       }
     }
 
-    // Collect rich vocabulary words across the student's notes for distractors
     final List<String> vocab = [];
     for (final String chunk in rawChunks) {
-      for (final RegExpMatch m in RegExp(r'\b[A-Za-z][A-Za-z0-9\-]{4,24}\b')
-          .allMatches(chunk)) {
+      for (final RegExpMatch m
+          in RegExp(r'\b[A-Za-z][A-Za-z0-9\-]{4,24}\b').allMatches(chunk)) {
         final String word = m.group(0)!;
         if (!_stopWords.contains(word.toLowerCase()) &&
             !vocab.any((v) => v.toLowerCase() == word.toLowerCase())) {
@@ -1040,7 +1158,6 @@ class _OfflineNotesQuizBuilder {
     final List<QuizQuestion> generated = [];
     int qNum = 1;
 
-    // 1. Build Term/Definition matching questions from structured lines
     if (pairs.length >= 4) {
       for (int i = 0; i < pairs.length && generated.length < targetCount; i++) {
         final MapEntry<String, String> item = pairs[i];
@@ -1051,9 +1168,7 @@ class _OfflineNotesQuizBuilder {
           ..shuffle(rng);
 
         if (distractorDefs.length >= 3) {
-          final String sub = subs.isNotEmpty
-              ? subs[i % subs.length]
-              : item.key;
+          final String sub = subs.isNotEmpty ? subs[i % subs.length] : item.key;
           generated.add(
             QuizQuestion(
               id: 'note_def_${qNum++}',
@@ -1069,7 +1184,8 @@ class _OfflineNotesQuizBuilder {
               subtopic: sub,
               skillType: 'Recall',
               difficulty: 2,
-              explanation: 'From your notes on "$chapter": ${item.key} — ${item.value}.',
+              explanation:
+                  'From your notes on "$chapter": ${item.key} — ${item.value}.',
             ).shuffled(rng),
           );
         }
@@ -1096,7 +1212,8 @@ class _OfflineNotesQuizBuilder {
                 subtopic: item.key,
                 skillType: 'Conceptual',
                 difficulty: 2,
-                explanation: '"${item.key}" corresponds directly to: ${item.value}.',
+                explanation:
+                    '"${item.key}" corresponds directly to: ${item.value}.',
               ).shuffled(rng),
             );
           }
@@ -1104,7 +1221,6 @@ class _OfflineNotesQuizBuilder {
       }
     }
 
-    // 2. Build Fill-in-the-Blank (Cloze) questions from remaining sentences
     if (vocab.length >= 4) {
       final List<String> shuffledChunks = List<String>.from(rawChunks)
         ..shuffle(rng);
@@ -1119,7 +1235,6 @@ class _OfflineNotesQuizBuilder {
             .toList();
         if (candidates.isEmpty) continue;
 
-        // Pick a strong key term (prefer longer word)
         candidates.sort((a, b) => b.length.compareTo(a.length));
         final String targetWord = candidates.first;
         final List<String> distractors = vocab
@@ -1169,9 +1284,6 @@ class _OfflineMatchResult {
   });
 }
 
-/// Chapter-Aware Offline Question Bank:
-/// Scores every question against the student's exact chapter + subtopics FIRST,
-/// shuffles A/B/C/D options, and reports exact chapter match count.
 class _OfflineQuestionBank {
   static _OfflineMatchResult buildQuestions({
     required String subject,
@@ -1187,7 +1299,6 @@ class _OfflineQuestionBank {
 
     final List<QuizQuestion> subjectPool = _pickSubjectPool(subject, chapterQuery);
 
-    // Score each question by exact relevance to the student's typed chapter/subtopics
     final List<MapEntry<QuizQuestion, int>> scored = [];
     for (final QuizQuestion q in subjectPool) {
       int score = 0;
@@ -1205,7 +1316,6 @@ class _OfflineQuestionBank {
       scored.add(MapEntry(q, score));
     }
 
-    // Separate strictly chapter-matched questions from broader subject questions
     final List<MapEntry<QuizQuestion, int>> matched =
         scored.where((e) => e.value > 0).toList();
     final List<MapEntry<QuizQuestion, int>> unmatched =
