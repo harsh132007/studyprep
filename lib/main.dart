@@ -8,6 +8,7 @@ import 'screens/customization_screen.dart';
 import 'screens/syllabus_screen.dart';
 import 'screens/planner_screen.dart';
 import 'screens/study_mode_screen.dart';
+import 'screens/analytics_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,15 +68,11 @@ class StudyPrepApp extends StatelessWidget {
 
 class _NavSection {
   final String label;
-  final String title;
-  final String description;
   final IconData icon;
   final IconData selectedIcon;
 
   const _NavSection({
     required this.label,
-    required this.title,
-    required this.description,
     required this.icon,
     required this.selectedIcon,
   });
@@ -103,38 +100,26 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   static const List<_NavSection> _sections = [
     _NavSection(
       label: 'Home',
-      title: 'Dashboard',
-      description: 'Your personalized study overview.',
       icon: Icons.home_outlined,
       selectedIcon: Icons.home_rounded,
     ),
     _NavSection(
       label: 'Planner',
-      title: 'Smart Study Planner',
-      description: 'Auto-distributed schedules, revision blocks, and rescheduling.',
       icon: Icons.calendar_month_outlined,
       selectedIcon: Icons.calendar_month_rounded,
     ),
     _NavSection(
       label: 'Syllabus',
-      title: 'Syllabus Manager',
-      description: 'Organize subjects, chapters, topics, and subtopics.',
       icon: Icons.menu_book_outlined,
       selectedIcon: Icons.menu_book_rounded,
     ),
     _NavSection(
       label: 'Study',
-      title: 'Study Mode',
-      description:
-          'Distraction-free Focus Guard with Auto-DND, Strict App Blocker, and Post-Study Assessment.',
       icon: Icons.timer_outlined,
       selectedIcon: Icons.timer_rounded,
     ),
     _NavSection(
       label: 'Analytics',
-      title: 'Pro Analytics & Revisions',
-      description:
-          'Deep charts, 365-day consistency heatmap, exam readiness forecast, weak-topic radar, and revision tracker.',
       icon: Icons.bar_chart_outlined,
       selectedIcon: Icons.bar_chart_rounded,
     ),
@@ -193,10 +178,13 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         syllabus: widget.syllabus,
       ),
       const StudyModeScreen(),
-      _SectionPreviewCard(
-        section: _sections[4],
-        accentColor: primary,
-        palette: palette,
+      AnalyticsScreen(
+        settings: s,
+        syllabus: widget.syllabus,
+        planner: widget.planner,
+        onOpenStudyMode: () => _goToTab(3),
+        onOpenPlanner: () => _goToTab(1),
+        onOpenSyllabus: () => _goToTab(2),
       ),
     ];
 
@@ -324,76 +312,6 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 ),
         );
       },
-    );
-  }
-}
-
-class _SectionPreviewCard extends StatelessWidget {
-  final _NavSection section;
-  final Color accentColor;
-  final AppPalette palette;
-
-  const _SectionPreviewCard({
-    required this.section,
-    required this.accentColor,
-    required this.palette,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Container(
-            padding: const EdgeInsets.all(28),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: palette.border),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    color: accentColor.withAlpha(28),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Icon(
-                    section.selectedIcon,
-                    size: 34,
-                    color: accentColor,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  section.title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  section.description,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.5,
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
