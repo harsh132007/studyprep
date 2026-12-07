@@ -1,5 +1,7 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/student_sync_service.dart';
 
 class AccentPreset {
   final String name;
@@ -56,7 +58,6 @@ const List<AccentPreset> kAccentPresets = [
   ),
 ];
 
-/// Cute study buddy avatar choices for student personalization.
 class StudyBuddyPreset {
   final String name;
   final String emoji;
@@ -112,6 +113,8 @@ const List<StudyBuddyPreset> kStudyBuddies = [
 
 class AppSettingsController extends ChangeNotifier {
   static const String _kHasOnboarded = 'sp_has_onboarded_v1';
+  static const String _kStudentId = 'sp_student_unique_id';
+  static const String _kNeedsProfileSync = 'sp_needs_profile_sync';
   static const String _kStudentName = 'sp_student_name';
   static const String _kStudentClass = 'sp_student_class';
   static const String _kStudentAmbition = 'sp_student_ambition';
@@ -133,6 +136,8 @@ class AppSettingsController extends ChangeNotifier {
   static const String _kShowSubjects = 'sp_show_subjects';
 
   bool hasCompletedOnboarding = false;
+  String studentId = '';
+  bool _needsProfileSync = false;
 
   String studentName = 'Student';
   String studentClass = '';
@@ -150,10 +155,7 @@ class AppSettingsController extends ChangeNotifier {
   String tagline = 'Plan. Focus. Progress.';
   int dailyTargetMinutes = 240;
 
-  /// 0 = Light, 1 = Dark, 2 = AMOLED Pure Black
   int themeModeIndex = 0;
-
-  /// Index into kAccentPresets (0..7)
   int accentColorIndex = 0;
 
   bool isCompactDensity = false;
@@ -207,10 +209,24 @@ class AppSettingsController extends ChangeNotifier {
     return diff < 0 ? 0 : diff;
   }
 
+  String _generateStudentId() {
+    final Random rng = Random();
+    final int r1 = rng.nextInt(900000) + 100000;
+    final int ts = DateTime.now().millisecondsSinceEpoch % 1000000;
+    return 'SP-$ts-$r1';
+  }
+
   Future<void> load() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       hasCompletedOnboarding = prefs.getBool(_kHasOnboarded) ?? false;
+      studentId = prefs.getString(_kStudentId) ?? '';
+      if (studentId.isEmpty) {
+        studentId = _generateStudentId();
+        await prefs.setString(_kStudentId, studentId);
+      }
+      _needsProfileSync = prefs.getBool(_kNeedsProfileSync) ?? false;
+
       studentName = prefs.getString(_kStudentName) ?? 'Student';
       studentClass = prefs.getString(_kStudentClass) ?? '';
       studentAmbition = prefs.getString(_kStudentAmbition) ?? '';
@@ -243,12 +259,19 @@ class AppSettingsController extends ChangeNotifier {
     } catch (_) {}
     _isLoaded = true;
     notifyListeners();
+
+    // Silently retry sync if an earlier attempt happened while offline
+    if (hasCompletedOnboarding && _needsProfileSync) {
+      _syncToSheetInBackground();
+    }
   }
 
   Future<void> _save() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_kHasOnboarded, hasCompletedOnboarding);
+      await prefs.setString(_kStudentId, studentId);
+      await prefs.setBool(_kNeedsProfileSync, _needsProfileSync);
       await prefs.setString(_kStudentName, studentName);
       await prefs.setString(_kStudentClass, studentClass);
       await prefs.setString(_kStudentAmbition, studentAmbition);
@@ -272,7 +295,34 @@ class AppSettingsController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Saves all details collected during the first-time cute onboarding wizard.
+  /// Sends profile to your Google Sheet silently without delaying the UI.
+  void _syncToSheetInBackground() {
+    if (!StudentSyncService.isConfigured) return;
+    if (studentId.isEmpty) studentId = _generateStudentId();
+
+    StudentSyncService.syncStudentProfile(
+      studentId: studentId,
+      name: studentName,
+      studentClass: studentClass,
+      targetExam: examName,
+      ambition: studentAmbition,
+      examDate: examDate,
+      dailyTargetMinutes: dailyTargetMinutes,
+      studyStyle: studyStyle,
+      studyBuddy: '${currentBuddy.emoji} ${currentBuddy.name}',
+      motto: tagline,
+      themeMode: themeModeLabel,
+    ).then((bool success) async {
+      if (success && _needsProfileSync) {
+        _needsProfileSync = false;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool(_kNeedsProfileSync, false);
+        } catch (_) {}
+      }
+    });
+  }
+
   Future<void> completeOnboarding({
     required String name,
     required String classLevel,
@@ -304,8 +354,10 @@ class AppSettingsController extends ChangeNotifier {
     themeModeIndex = themeIndex.clamp(0, 2);
     accentColorIndex = accentIdx.clamp(0, kAccentPresets.length - 1);
     hasCompletedOnboarding = true;
+    _needsProfileSync = true;
     notifyListeners();
     await _save();
+    _syncToSheetInBackground();
   }
 
   void skipOnboarding() {
@@ -381,14 +433,18 @@ class AppSettingsController extends ChangeNotifier {
     if (newStudentAmbition != null) {
       studentAmbition = newStudentAmbition.trim();
     }
+    _needsProfileSync = true;
     notifyListeners();
     _save();
+    _syncToSheetInBackground();
   }
 
   void setExamDate(DateTime date) {
     examDate = date;
+    _needsProfileSync = true;
     notifyListeners();
     _save();
+    _syncToSheetInBackground();
   }
 
   void setSecondaryExam({
