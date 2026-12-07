@@ -121,12 +121,11 @@ class AnalyticsScreen extends StatefulWidget {
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
 }
 
-class _AnalyticsScreenState extends State<AnalyticsScreen>
-    with WidgetsBindingObserver {
+class _AnalyticsScreenState extends State<AnalyticsScreen> {
   static const String _revisionPrefsKey = 'studyprep_revision_log_v1';
 
   final AssessmentStore _assessments = AssessmentStore.instance;
-  List<StudySessionRecord> _focusHistory = [];
+  final FocusSessionController _focusStore = FocusSessionController.instance;
   Map<String, _RevisionLogEntry> _revisionLog = {};
   bool _loading = true;
 
@@ -146,32 +145,16 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _refreshExternalData();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _refreshExternalData();
-    }
   }
 
   Future<void> _refreshExternalData() async {
     await _assessments.ensureLoaded();
-    final List<StudySessionRecord> sessions =
-        await FocusGuardService.loadHistory();
+    await _focusStore.ensureLoaded(forceReload: true);
     final Map<String, _RevisionLogEntry> revMap = await _loadRevisionLog();
 
     if (!mounted) return;
     setState(() {
-      _focusHistory = sessions;
       _revisionLog = revMap;
       _loading = false;
     });
@@ -264,11 +247,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
 
   Map<String, _DayActivity> _buildDailyActivityMap(int totalDaysBack) {
     final DateTime today = widget.planner.todayDate;
+    final List<StudySessionRecord> focusHistory = _focusStore.history;
     final Map<String, int> focusMinsByDay = {};
     final Map<String, int> focusCountByDay = {};
     final Map<String, int> blockedByDay = {};
 
-    for (final StudySessionRecord s in _focusHistory) {
+    for (final StudySessionRecord s in focusHistory) {
       final int ts = s.endedAtMillis > 0 ? s.endedAtMillis : s.startedAtMillis;
       if (ts <= 0) continue;
       final DateTime dt = DateTime.fromMillisecondsSinceEpoch(ts);
@@ -348,8 +332,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     PlanFeasibilityReport feasibility,
     Map<String, _DayActivity> activity84,
   ) {
+    final List<StudySessionRecord> focusHistory = _focusStore.history;
     final bool hasAnyData = widget.syllabus.totalTopics > 0 ||
-        _focusHistory.isNotEmpty ||
+        focusHistory.isNotEmpty ||
         _assessments.reports.isNotEmpty ||
         widget.planner.tasks.isNotEmpty;
     if (!hasAnyData) {
@@ -390,9 +375,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         : syllabusScore;
 
     double sessionCompletion = 0.0;
-    if (_focusHistory.isNotEmpty) {
-      final int completed = _focusHistory.where((s) => s.completed).length;
-      sessionCompletion = completed / _focusHistory.length;
+    if (focusHistory.isNotEmpty) {
+      final int completed = focusHistory.where((s) => s.completed).length;
+      sessionCompletion = completed / focusHistory.length;
     }
     final DateTime today = widget.planner.todayDate;
     int activeLast7 = 0;
@@ -549,6 +534,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         widget.syllabus,
         widget.planner,
         _assessments,
+        _focusStore,
       ]),
       builder: (context, _) {
         final AppSettingsController s = widget.settings;
@@ -790,19 +776,19 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       onSelectionChanged: (sel) => setState(() => _sectionIndex = sel.first),
     );
 
-    final Widget refreshBtn = IconButton(
-      tooltip: 'Refresh Live Analytics',
-      onPressed: _refreshExternalData,
-      icon: const Icon(Icons.refresh_rounded),
+    final Widget mistakeBtn = OutlinedButton.icon(
+      onPressed: () => PostStudyTestScreen.openMistakeNotebook(context),
+      icon: const Icon(Icons.bookmark_remove_rounded, size: 17),
+      label: Text('Mistakes (${_assessments.activeMistakeCount})'),
     );
 
     if (isWide) {
       return Row(
         children: [
           Expanded(child: titleBlock),
+          mistakeBtn,
+          const SizedBox(width: 10),
           switcher,
-          const SizedBox(width: 6),
-          refreshBtn,
         ],
       );
     }
@@ -813,7 +799,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         Row(
           children: [
             Expanded(child: titleBlock),
-            refreshBtn,
+            mistakeBtn,
           ],
         ),
         const SizedBox(height: 12),
@@ -1011,10 +997,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     required ({int currentStreak, int bestStreak, int activeDays}) streaks,
     required bool isWide,
   }) {
+    final List<StudySessionRecord> focusHistory = _focusStore.history;
     final int totalFocusMins =
-        _focusHistory.fold<int>(0, (sum, s) => sum + s.actualMinutes);
+        focusHistory.fold<int>(0, (sum, s) => sum + s.actualMinutes);
     final int totalBlocked =
-        _focusHistory.fold<int>(0, (sum, s) => sum + s.blockedCount);
+        focusHistory.fold<int>(0, (sum, s) => sum + s.blockedCount);
     final String avgRatingText = _assessments.reports.isEmpty
         ? '—'
         : '${_assessments.averageRating.toStringAsFixed(1)}/10';
@@ -1039,7 +1026,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       _KpiBox(
         title: 'Deep Focus Time',
         value: _formatMinutes(totalFocusMins),
-        subtitle: '${_focusHistory.length} Study Mode sessions',
+        subtitle: '${focusHistory.length} Study Mode sessions',
         icon: Icons.timer_rounded,
         color: primary,
         palette: palette,
@@ -1474,12 +1461,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     required AppPalette palette,
     required Color primary,
   }) {
+    final List<StudySessionRecord> focusHistory = _focusStore.history;
     int morning = 0;
     int afternoon = 0;
     int evening = 0;
     int night = 0;
 
-    for (final StudySessionRecord s in _focusHistory) {
+    for (final StudySessionRecord s in focusHistory) {
       final int ts = s.startedAtMillis > 0 ? s.startedAtMillis : s.endedAtMillis;
       if (ts <= 0) continue;
       final int hr = DateTime.fromMillisecondsSinceEpoch(ts).hour;
@@ -1661,13 +1649,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 ),
               ),
               FilledButton.tonalIcon(
-                onPressed: () async {
-                  await PostStudyTestScreen.launch(
-                    context,
-                    triggeredFromStudyEnd: false,
-                  );
-                  _refreshExternalData();
-                },
+                onPressed: () => PostStudyTestScreen.launch(
+                  context,
+                  triggeredFromStudyEnd: false,
+                ),
                 icon: const Icon(Icons.quiz_rounded, size: 17),
                 label: const Text('Take Test'),
               ),
@@ -1763,15 +1748,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                   style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
                 ),
                 trailing: TextButton(
-                  onPressed: () async {
-                    await PostStudyTestScreen.launch(
-                      context,
-                      initialSubject: r.subject,
-                      initialTopic: r.chapter,
-                      triggeredFromStudyEnd: false,
-                    );
-                    _refreshExternalData();
-                  },
+                  onPressed: () => PostStudyTestScreen.launch(
+                    context,
+                    initialSubject: r.subject,
+                    initialTopic: r.chapter,
+                    triggeredFromStudyEnd: false,
+                  ),
                   child: const Text('Retest'),
                 ),
               );
@@ -1881,6 +1863,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 ),
               );
             }),
+          if (_assessments.activeMistakeCount > 0) ...[
+            const Divider(height: 22),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: () =>
+                    PostStudyTestScreen.launchMistakeDrill(context),
+                icon: const Icon(Icons.quiz_rounded, size: 18),
+                label: Text(
+                  'Quiz My Past Mistakes (${_assessments.activeMistakeCount})',
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -2016,15 +2012,16 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     required AppPalette palette,
     required Color primary,
   }) {
-    final int totalSessions = _focusHistory.length;
-    final int completed = _focusHistory.where((s) => s.completed).length;
+    final List<StudySessionRecord> focusHistory = _focusStore.history;
+    final int totalSessions = focusHistory.length;
+    final int completed = focusHistory.where((s) => s.completed).length;
     final int completionPct =
         totalSessions == 0 ? 0 : ((completed / totalSessions) * 100).round();
     final int totalBlocked =
-        _focusHistory.fold<int>(0, (sum, s) => sum + s.blockedCount);
+        focusHistory.fold<int>(0, (sum, s) => sum + s.blockedCount);
 
     final Map<String, int> appCounts = {};
-    for (final StudySessionRecord s in _focusHistory) {
+    for (final StudySessionRecord s in focusHistory) {
       s.blockedApps.forEach((app, cnt) {
         appCounts[app] = (appCounts[app] ?? 0) + cnt;
       });
@@ -2210,6 +2207,42 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
               ),
             ],
           ),
+          if (_assessments.activeMistakeCount > 0) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _alpha(AppStatusColors.warning, 0.12),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _alpha(AppStatusColors.warning, 0.38),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.bookmark_remove_rounded,
+                    color: AppStatusColors.warning,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${_assessments.activeMistakeCount} missed question(s) waiting in your Mistake Notebook.',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: () =>
+                        PostStudyTestScreen.launchMistakeDrill(context),
+                    child: const Text('Quiz Mistakes'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           if (queue.isEmpty)
             Container(
@@ -2318,15 +2351,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                           label: const Text('Add to Today'),
                         ),
                         OutlinedButton.icon(
-                          onPressed: () async {
-                            await PostStudyTestScreen.launch(
-                              context,
-                              initialSubject: item.subject,
-                              initialTopic: item.chapter,
-                              triggeredFromStudyEnd: false,
-                            );
-                            _refreshExternalData();
-                          },
+                          onPressed: () => PostStudyTestScreen.launch(
+                            context,
+                            initialSubject: item.subject,
+                            initialTopic: item.chapter,
+                            triggeredFromStudyEnd: false,
+                          ),
                           icon: const Icon(Icons.quiz_outlined, size: 17),
                           label: const Text('Test Now'),
                         ),
