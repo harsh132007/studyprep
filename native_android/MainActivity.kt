@@ -1,5 +1,6 @@
 package com.example.studyprep
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.AlarmManager
 import android.app.AppOpsManager
@@ -51,9 +52,354 @@ import android.widget.TextView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
+
+/**
+ * Native Smart Notification & 24-Hour Inactivity Reminder Engine.
+ * Works completely offline, survives device reboots, and resets the 24h timer
+ * every time the student enters StudyPrep.
+ */
+object StudyReminderManager {
+    private const val PREFS_NAME = "studyprep_reminders_v1"
+    private const val KEY_DAILY_ENABLED = "daily_enabled"
+    private const val KEY_DAILY_HOUR = "daily_hour"
+    private const val KEY_DAILY_MINUTE = "daily_minute"
+    private const val KEY_INACTIVITY_ENABLED = "inactivity_enabled"
+    private const val KEY_INACTIVITY_HOURS = "inactivity_hours"
+    private const val KEY_LAST_APP_OPEN = "last_app_open_ms"
+    private const val KEY_STUDENT_NAME = "student_name"
+    private const val KEY_EXAM_NAME = "exam_name"
+    private const val KEY_AMBITION = "ambition"
+    private const val KEY_BUDDY_EMOJI = "buddy_emoji"
+    private const val KEY_DAYS_LEFT = "days_left"
+
+    const val ACTION_DAILY_REMINDER = "com.example.studyprep.ACTION_DAILY_REMINDER"
+    const val ACTION_INACTIVITY_REMINDER = "com.example.studyprep.ACTION_INACTIVITY_REMINDER"
+    private const val REMINDER_CHANNEL_ID = "studyprep_smart_reminders"
+    private const val REQ_DAILY = 4311
+    private const val REQ_INACTIVITY = 4312
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun isNotificationPermissionGranted(context: Context): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !nm.areNotificationsEnabled()) {
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
+
+    fun saveAndSchedule(
+        context: Context,
+        dailyEnabled: Boolean,
+        dailyHour: Int,
+        dailyMinute: Int,
+        inactivityEnabled: Boolean,
+        inactivityHours: Int,
+        studentName: String,
+        examName: String,
+        ambition: String,
+        buddyEmoji: String,
+        daysLeft: Int
+    ) {
+        val appCtx = context.applicationContext
+        val now = System.currentTimeMillis()
+        prefs(appCtx).edit()
+            .putBoolean(KEY_DAILY_ENABLED, dailyEnabled)
+            .putInt(KEY_DAILY_HOUR, dailyHour.coerceIn(0, 23))
+            .putInt(KEY_DAILY_MINUTE, dailyMinute.coerceIn(0, 59))
+            .putBoolean(KEY_INACTIVITY_ENABLED, inactivityEnabled)
+            .putInt(KEY_INACTIVITY_HOURS, inactivityHours.coerceIn(1, 168))
+            .putLong(KEY_LAST_APP_OPEN, now)
+            .putString(KEY_STUDENT_NAME, studentName.ifBlank { "Student" })
+            .putString(KEY_EXAM_NAME, examName.ifBlank { "Your Exam" })
+            .putString(KEY_AMBITION, ambition)
+            .putString(KEY_BUDDY_EMOJI, buddyEmoji.ifBlank { "🦉" })
+            .putInt(KEY_DAYS_LEFT, daysLeft.coerceAtLeast(0))
+            .commit()
+
+        rescheduleAll(appCtx)
+    }
+
+    /**
+     * Called automatically in MainActivity.onResume() every time the student enters StudyPrep.
+     * Resets the 24-hour inactivity countdown cleanly from right now.
+     */
+    fun touchAppOpen(context: Context) {
+        val appCtx = context.applicationContext
+        val p = prefs(appCtx)
+        val now = System.currentTimeMillis()
+        p.edit().putLong(KEY_LAST_APP_OPEN, now).apply()
+
+        if (p.getBoolean(KEY_INACTIVITY_ENABLED, true)) {
+            val hours = p.getInt(KEY_INACTIVITY_HOURS, 24).coerceIn(1, 168)
+            scheduleInactivityAlarm(appCtx, now + hours * 3_600_000L)
+        } else {
+            cancelAlarm(appCtx, REQ_INACTIVITY, ACTION_INACTIVITY_REMINDER)
+        }
+    }
+
+    fun rescheduleAll(context: Context) {
+        val appCtx = context.applicationContext
+        val p = prefs(appCtx)
+
+        // 1. Daily Study Reminder
+        if (p.getBoolean(KEY_DAILY_ENABLED, true)) {
+            val hour = p.getInt(KEY_DAILY_HOUR, 19).coerceIn(0, 23)
+            val minute = p.getInt(KEY_DAILY_MINUTE, 0).coerceIn(0, 59)
+            val nextDaily = computeNextDailyTriggerMillis(hour, minute)
+            scheduleDailyAlarm(appCtx, nextDaily)
+        } else {
+            cancelAlarm(appCtx, REQ_DAILY, ACTION_DAILY_REMINDER)
+        }
+
+        // 2. 24-Hour Inactivity Reminder
+        if (p.getBoolean(KEY_INACTIVITY_ENABLED, true)) {
+            val hours = p.getInt(KEY_INACTIVITY_HOURS, 24).coerceIn(1, 168)
+            val lastOpen = p.getLong(KEY_LAST_APP_OPEN, 0L)
+            val now = System.currentTimeMillis()
+            val base = if (lastOpen > 0L) lastOpen else now
+            val target = base + hours * 3_600_000L
+            val triggerAt = if (target <= now) now + 15_000L else target
+            scheduleInactivityAlarm(appCtx, triggerAt)
+        } else {
+            cancelAlarm(appCtx, REQ_INACTIVITY, ACTION_INACTIVITY_REMINDER)
+        }
+    }
+
+    fun getLastAppOpenMillis(context: Context): Long =
+        prefs(context).getLong(KEY_LAST_APP_OPEN, 0L)
+
+    fun getInactivityHours(context: Context): Int =
+        prefs(context).getInt(KEY_INACTIVITY_HOURS, 24).coerceIn(1, 168)
+
+    fun isInactivityEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_INACTIVITY_ENABLED, true)
+
+    fun isDailyEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DAILY_ENABLED, true)
+
+    private fun computeNextDailyTriggerMillis(hour: Int, minute: Int): Long {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (cal.timeInMillis <= System.currentTimeMillis() + 5_000L) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    private fun buildPendingIntent(context: Context, reqCode: Int, action: String): PendingIntent {
+        val intent = Intent(context, StudyReminderReceiver::class.java).apply {
+            this.action = action
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        return PendingIntent.getBroadcast(context, reqCode, intent, flags)
+    }
+
+    private fun scheduleAlarmAt(context: Context, reqCode: Int, action: String, triggerAtMillis: Long) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = buildPendingIntent(context, reqCode, action)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
+        } catch (_: Exception) {
+            try {
+                am.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun scheduleDailyAlarm(context: Context, triggerAtMillis: Long) {
+        scheduleAlarmAt(context, REQ_DAILY, ACTION_DAILY_REMINDER, triggerAtMillis)
+    }
+
+    fun scheduleInactivityAlarm(context: Context, triggerAtMillis: Long) {
+        scheduleAlarmAt(context, REQ_INACTIVITY, ACTION_INACTIVITY_REMINDER, triggerAtMillis)
+    }
+
+    private fun cancelAlarm(context: Context, reqCode: Int, action: String) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        try {
+            am.cancel(buildPendingIntent(context, reqCode, action))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun showDailyReminderNotification(context: Context) {
+        val p = prefs(context)
+        val name = p.getString(KEY_STUDENT_NAME, "Student") ?: "Student"
+        val exam = p.getString(KEY_EXAM_NAME, "your exam") ?: "your exam"
+        val ambition = p.getString(KEY_AMBITION, "").orEmpty()
+        val buddy = p.getString(KEY_BUDDY_EMOJI, "🦉") ?: "🦉"
+        val daysLeft = p.getInt(KEY_DAYS_LEFT, 0)
+
+        val title = "$buddy Time to Focus, $name!"
+        val body = buildString {
+            if (daysLeft > 0) {
+                append("$daysLeft days left for $exam. ")
+            } else {
+                append("Stay sharp for $exam! ")
+            }
+            if (ambition.isNotBlank()) {
+                append("One focused session today brings you closer to \"$ambition\".")
+            } else {
+                append("Open StudyPrep for a distraction-free study block and keep your streak alive!")
+            }
+        }
+        postNotification(context, notifId = 4321, title = title, body = body)
+    }
+
+    fun showInactivityReminderNotification(context: Context) {
+        val p = prefs(context)
+        val name = p.getString(KEY_STUDENT_NAME, "Student") ?: "Student"
+        val exam = p.getString(KEY_EXAM_NAME, "your exam") ?: "your exam"
+        val ambition = p.getString(KEY_AMBITION, "").orEmpty()
+        val buddy = p.getString(KEY_BUDDY_EMOJI, "🦉") ?: "🦉"
+        val hours = p.getInt(KEY_INACTIVITY_HOURS, 24)
+
+        val title = "$buddy Hey $name, we missed you!"
+        val body = if (ambition.isNotBlank()) {
+            "It's been ${hours}h since your last visit! Don't lose momentum toward \"$ambition\" ($exam) — jump in for a quick 15-minute session now."
+        } else {
+            "It's been ${hours}h since you opened StudyPrep! Even a 15-minute focus session for $exam keeps your study streak alive."
+        }
+        postNotification(context, notifId = 4322, title = title, body = body)
+    }
+
+    fun showTestNotification(context: Context): Boolean {
+        if (!isNotificationPermissionGranted(context)) return false
+        val p = prefs(context)
+        val name = p.getString(KEY_STUDENT_NAME, "Student") ?: "Student"
+        val buddy = p.getString(KEY_BUDDY_EMOJI, "🦉") ?: "🦉"
+        val hours = p.getInt(KEY_INACTIVITY_HOURS, 24)
+        postNotification(
+            context,
+            notifId = 4323,
+            title = "$buddy StudyPrep Reminders Active!",
+            body = "Awesome, $name! You'll get your daily study nudge and a reminder if you don't open StudyPrep for ${hours}h."
+        )
+        return true
+    }
+
+    private fun postNotification(context: Context, notifId: Int, title: String, body: String) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    REMINDER_CHANNEL_ID,
+                    "Study Reminders & 24h Nudges",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Daily study schedule reminders and 24-hour inactivity nudges"
+                    enableVibration(true)
+                }
+                nm.createNotificationChannel(channel)
+            }
+
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+            val contentIntent = if (launchIntent != null) {
+                PendingIntent.getActivity(context, notifId, launchIntent, piFlags)
+            } else null
+
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, REMINDER_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setDefaults(Notification.DEFAULT_ALL)
+            }
+
+            builder.setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+
+            if (contentIntent != null) {
+                builder.setContentIntent(contentIntent)
+            }
+
+            nm.notify(notifId, builder.build())
+        } catch (_: Exception) {
+        }
+    }
+}
+
+class StudyReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        when (action) {
+            StudyReminderManager.ACTION_DAILY_REMINDER -> {
+                if (StudyReminderManager.isDailyEnabled(context)) {
+                    StudyReminderManager.showDailyReminderNotification(context)
+                    // Schedule tomorrow's daily reminder automatically
+                    StudyReminderManager.rescheduleAll(context)
+                }
+            }
+
+            StudyReminderManager.ACTION_INACTIVITY_REMINDER -> {
+                if (StudyReminderManager.isInactivityEnabled(context)) {
+                    val lastOpen = StudyReminderManager.getLastAppOpenMillis(context)
+                    val hours = StudyReminderManager.getInactivityHours(context)
+                    val requiredGapMs = hours * 3_600_000L - 60_000L
+                    val elapsed = System.currentTimeMillis() - lastOpen
+
+                    // Only notify if the student truly hasn't entered the app during the inactivity window
+                    if (lastOpen == 0L || elapsed >= requiredGapMs) {
+                        StudyReminderManager.showInactivityReminderNotification(context)
+                        // Schedule another gentle check 24 hours later in case they still haven't opened it
+                        StudyReminderManager.scheduleInactivityAlarm(
+                            context,
+                            System.currentTimeMillis() + 24 * 3_600_000L
+                        )
+                    } else {
+                        StudyReminderManager.scheduleInactivityAlarm(
+                            context,
+                            lastOpen + hours * 3_600_000L
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+class BootReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val act = intent?.action ?: return
+        if (act == Intent.ACTION_BOOT_COMPLETED || act == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            StudyReminderManager.rescheduleAll(context)
+        }
+    }
+}
 
 /**
  * Offline procedural audio synthesizer for Study Mode focus ambience:
@@ -544,7 +890,7 @@ object FocusGuardManager {
             pkg == "com.google.android.permissioncontroller" ||
             pkg == "com.android.permissioncontroller" ||
             pkg == "com.android.packageinstaller" ||
-            pkg == "com.google.android.packageinstaller"
+            pkg == "com.android.packageinstaller"
     }
 
     fun isEnabledKeyboard(context: Context, pkg: String): Boolean {
@@ -1264,6 +1610,8 @@ class FocusAccessibilityService : AccessibilityService() {
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.example.studyprep/focus_guard"
+    private val notifPermissionRequestCode = 4301
+    private var pendingNotifPermissionResult: MethodChannel.Result? = null
 
     override fun onResume() {
         super.onResume()
@@ -1271,6 +1619,8 @@ class MainActivity : FlutterActivity() {
         FocusGuardManager.currentTrackedForegroundPkg = packageName
         FocusGuardManager.clearAllowedAppSwitch()
         FocusShieldOverlay.hide(this)
+        // Automatically reset the 24-hour inactivity timer every time the student opens the app!
+        StudyReminderManager.touchAppOpen(this)
     }
 
     override fun onPause() {
@@ -1281,6 +1631,22 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         AmbientFocusPlayer.stop()
         super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notifPermissionRequestCode) {
+            val granted = StudyReminderManager.isNotificationPermissionGranted(this)
+            pendingNotifPermissionResult?.success(granted)
+            pendingNotifPermissionResult = null
+            if (granted) {
+                StudyReminderManager.rescheduleAll(this)
+            }
+        }
     }
 
     override fun onUserLeaveHint() {
@@ -1325,6 +1691,80 @@ class MainActivity : FlutterActivity() {
                                 "sessionBlockedLog" to FocusGuardManager.getSessionBlockedLog(this)
                             )
                         )
+                    }
+
+                    "getNotificationStatus" -> {
+                        result.success(
+                            mapOf(
+                                "granted" to StudyReminderManager.isNotificationPermissionGranted(this)
+                            )
+                        )
+                    }
+
+                    "requestNotificationPermission" -> {
+                        if (StudyReminderManager.isNotificationPermissionGranted(this)) {
+                            result.success(true)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pendingNotifPermissionResult = result
+                            requestPermissions(
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                notifPermissionRequestCode
+                            )
+                        } else {
+                            result.success(false)
+                        }
+                    }
+
+                    "openNotificationSettings" -> {
+                        try {
+                            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                }
+                            } else {
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:$packageName")
+                                }
+                            }
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "syncReminders" -> {
+                        val dailyEnabled = call.argument<Boolean>("dailyEnabled") ?: true
+                        val dailyHour = call.argument<Int>("dailyHour") ?: 19
+                        val dailyMinute = call.argument<Int>("dailyMinute") ?: 0
+                        val inactivityEnabled = call.argument<Boolean>("inactivityEnabled") ?: true
+                        val inactivityHours = call.argument<Int>("inactivityHours") ?: 24
+                        val studentName = call.argument<String>("studentName") ?: "Student"
+                        val examName = call.argument<String>("examName") ?: "Your Exam"
+                        val ambition = call.argument<String>("ambition") ?: ""
+                        val buddyEmoji = call.argument<String>("buddyEmoji") ?: "🦉"
+                        val daysLeft = call.argument<Int>("daysLeft") ?: 0
+
+                        StudyReminderManager.saveAndSchedule(
+                            context = this,
+                            dailyEnabled = dailyEnabled,
+                            dailyHour = dailyHour,
+                            dailyMinute = dailyMinute,
+                            inactivityEnabled = inactivityEnabled,
+                            inactivityHours = inactivityHours,
+                            studentName = studentName,
+                            examName = examName,
+                            ambition = ambition,
+                            buddyEmoji = buddyEmoji,
+                            daysLeft = daysLeft
+                        )
+                        result.success(true)
+                    }
+
+                    "sendTestNotification" -> {
+                        val ok = StudyReminderManager.showTestNotification(this)
+                        result.success(ok)
                     }
 
                     "openDndSettings" -> {
