@@ -19,7 +19,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   bool _loading = true;
   bool _loadingApps = false;
 
-  // Active session tracking
   Timer? _tickTimer;
   int _sessionStartMillis = 0;
   int _plannedMinutes = 45;
@@ -28,7 +27,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   int _breakEndMillis = 0;
   String _activeTag = 'Deep Focus';
 
-  // Hold-to-stop progress for Strict Lock
   Timer? _holdTimer;
   double _holdProgress = 0.0;
 
@@ -1130,8 +1128,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ],
             ),
             const Divider(height: 22),
-
-            // Auto-DND
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
@@ -1187,8 +1183,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ),
             ],
             const Divider(height: 22),
-
-            // Strict App Blocker Toggle
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
@@ -1208,7 +1202,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               onChanged: (v) =>
                   _updateConfig(_config.copyWith(enableAppBlocker: v)),
             ),
-
             if (_config.enableAppBlocker) ...[
               _permissionRow(
                 title: 'Lock Shield (Display over other apps)',
@@ -1568,7 +1561,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     }
 
     final completionRate = _history.isEmpty
-        ? 100
+        ? 0
         : ((completedCount / _history.length) * 100).round();
 
     final sortedDistractions = topDistractions.entries.toList()
