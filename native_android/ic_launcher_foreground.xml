@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left Open Book Page -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,38 C36,35 45,36 52,41 L52,73 C45,68 36,67 28,70 Z" />
+    <!-- Right Open Book Page -->
+    <path
+        android:fillColor="#E0E7FF"
+        android:pathData="M80,38 C72,35 63,36 56,41 L56,73 C63,68 72,67 80,70 Z" />
+    <!-- Focus Spark / Gold Star Accent -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M54,22 L56.5,28.5 L63,31 L56.5,33.5 L54,40 L51.5,33.5 L45,31 L51.5,28.5 Z" />
+</vector>
