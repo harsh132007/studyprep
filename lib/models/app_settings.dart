@@ -56,8 +56,67 @@ const List<AccentPreset> kAccentPresets = [
   ),
 ];
 
+/// Cute study buddy avatar choices for student personalization.
+class StudyBuddyPreset {
+  final String name;
+  final String emoji;
+  final Color pastelBg;
+  final Color accent;
+
+  const StudyBuddyPreset({
+    required this.name,
+    required this.emoji,
+    required this.pastelBg,
+    required this.accent,
+  });
+}
+
+const List<StudyBuddyPreset> kStudyBuddies = [
+  StudyBuddyPreset(
+    name: 'Wise Owl',
+    emoji: '🦉',
+    pastelBg: Color(0xFFEDE9FE),
+    accent: Color(0xFF7C3AED),
+  ),
+  StudyBuddyPreset(
+    name: 'Panda Scholar',
+    emoji: '🐼',
+    pastelBg: Color(0xFFE0F2FE),
+    accent: Color(0xFF0284C7),
+  ),
+  StudyBuddyPreset(
+    name: 'Sparkle Cat',
+    emoji: '🐱',
+    pastelBg: Color(0xFFFCE7F3),
+    accent: Color(0xFFDB2777),
+  ),
+  StudyBuddyPreset(
+    name: 'Rocket Fox',
+    emoji: '🦊',
+    pastelBg: Color(0xFFFFEDD5),
+    accent: Color(0xFFEA580C),
+  ),
+  StudyBuddyPreset(
+    name: 'Star Bunny',
+    emoji: '🐰',
+    pastelBg: Color(0xFFDCFCE7),
+    accent: Color(0xFF16A34A),
+  ),
+  StudyBuddyPreset(
+    name: 'Space Bear',
+    emoji: '🐻',
+    pastelBg: Color(0xFFFEF3C7),
+    accent: Color(0xFFD97706),
+  ),
+];
+
 class AppSettingsController extends ChangeNotifier {
+  static const String _kHasOnboarded = 'sp_has_onboarded_v1';
   static const String _kStudentName = 'sp_student_name';
+  static const String _kStudentClass = 'sp_student_class';
+  static const String _kStudentAmbition = 'sp_student_ambition';
+  static const String _kStudyStyle = 'sp_study_style';
+  static const String _kAvatarIndex = 'sp_avatar_index';
   static const String _kExamName = 'sp_exam_name';
   static const String _kExamDateMs = 'sp_exam_date_ms';
   static const String _kHasSecondaryExam = 'sp_has_sec_exam';
@@ -73,7 +132,14 @@ class AppSettingsController extends ChangeNotifier {
   static const String _kShowInsight = 'sp_show_insight';
   static const String _kShowSubjects = 'sp_show_subjects';
 
+  bool hasCompletedOnboarding = false;
+
   String studentName = 'Student';
+  String studentClass = '';
+  String studentAmbition = '';
+  String studyStyle = 'Evening Flow';
+  int avatarIndex = 0;
+
   String examName = 'Final Examination';
   DateTime examDate = DateTime.now().add(const Duration(days: 45));
 
@@ -101,6 +167,9 @@ class AppSettingsController extends ChangeNotifier {
 
   AccentPreset get currentAccent =>
       kAccentPresets[accentColorIndex.clamp(0, kAccentPresets.length - 1)];
+
+  StudyBuddyPreset get currentBuddy =>
+      kStudyBuddies[avatarIndex.clamp(0, kStudyBuddies.length - 1)];
 
   Color get accentColor => currentAccent.color;
   Color get secondaryColor => currentAccent.secondary;
@@ -141,7 +210,13 @@ class AppSettingsController extends ChangeNotifier {
   Future<void> load() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
+      hasCompletedOnboarding = prefs.getBool(_kHasOnboarded) ?? false;
       studentName = prefs.getString(_kStudentName) ?? 'Student';
+      studentClass = prefs.getString(_kStudentClass) ?? '';
+      studentAmbition = prefs.getString(_kStudentAmbition) ?? '';
+      studyStyle = prefs.getString(_kStudyStyle) ?? 'Evening Flow';
+      avatarIndex =
+          (prefs.getInt(_kAvatarIndex) ?? 0).clamp(0, kStudyBuddies.length - 1);
       examName = prefs.getString(_kExamName) ?? 'Final Examination';
       hasSecondaryExam = prefs.getBool(_kHasSecondaryExam) ?? false;
       secondaryExamName =
@@ -173,7 +248,12 @@ class AppSettingsController extends ChangeNotifier {
   Future<void> _save() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kHasOnboarded, hasCompletedOnboarding);
       await prefs.setString(_kStudentName, studentName);
+      await prefs.setString(_kStudentClass, studentClass);
+      await prefs.setString(_kStudentAmbition, studentAmbition);
+      await prefs.setString(_kStudyStyle, studyStyle);
+      await prefs.setInt(_kAvatarIndex, avatarIndex);
       await prefs.setString(_kExamName, examName);
       await prefs.setInt(_kExamDateMs, examDate.millisecondsSinceEpoch);
       await prefs.setBool(_kHasSecondaryExam, hasSecondaryExam);
@@ -190,6 +270,66 @@ class AppSettingsController extends ChangeNotifier {
       await prefs.setBool(_kShowInsight, showInsightsBanner);
       await prefs.setBool(_kShowSubjects, showSubjectBreakdown);
     } catch (_) {}
+  }
+
+  /// Saves all details collected during the first-time cute onboarding wizard.
+  Future<void> completeOnboarding({
+    required String name,
+    required String classLevel,
+    required String targetExam,
+    required String ambition,
+    required DateTime targetExamDate,
+    required int dailyMins,
+    required String preferredStudyStyle,
+    required int buddyIndex,
+    required String personalTagline,
+    required int themeIndex,
+    required int accentIdx,
+  }) async {
+    studentName = name.trim().isEmpty ? 'Student' : name.trim();
+    studentClass = classLevel.trim();
+    examName = targetExam.trim().isEmpty
+        ? 'Final Examination'
+        : targetExam.trim();
+    studentAmbition = ambition.trim();
+    examDate = targetExamDate;
+    dailyTargetMinutes = dailyMins.clamp(60, 840);
+    studyStyle = preferredStudyStyle.trim().isEmpty
+        ? 'Evening Flow'
+        : preferredStudyStyle.trim();
+    avatarIndex = buddyIndex.clamp(0, kStudyBuddies.length - 1);
+    tagline = personalTagline.trim().isEmpty
+        ? 'Plan. Focus. Progress.'
+        : personalTagline.trim();
+    themeModeIndex = themeIndex.clamp(0, 2);
+    accentColorIndex = accentIdx.clamp(0, kAccentPresets.length - 1);
+    hasCompletedOnboarding = true;
+    notifyListeners();
+    await _save();
+  }
+
+  void skipOnboarding() {
+    hasCompletedOnboarding = true;
+    notifyListeners();
+    _save();
+  }
+
+  void replayOnboarding() {
+    hasCompletedOnboarding = false;
+    notifyListeners();
+    _save();
+  }
+
+  void setAvatarIndex(int index) {
+    avatarIndex = index.clamp(0, kStudyBuddies.length - 1);
+    notifyListeners();
+    _save();
+  }
+
+  void setStudyStyle(String style) {
+    studyStyle = style;
+    notifyListeners();
+    _save();
   }
 
   void cycleThemeMode() {
@@ -221,6 +361,8 @@ class AppSettingsController extends ChangeNotifier {
     required String newExamName,
     required String newTagline,
     String? newSecondaryExamName,
+    String? newStudentClass,
+    String? newStudentAmbition,
   }) {
     studentName = newName.trim().isEmpty ? 'Student' : newName.trim();
     examName = newExamName.trim().isEmpty
@@ -232,6 +374,12 @@ class AppSettingsController extends ChangeNotifier {
       secondaryExamName = newSecondaryExamName.trim().isEmpty
           ? 'Pre-Board / Mock Milestone'
           : newSecondaryExamName.trim();
+    }
+    if (newStudentClass != null) {
+      studentClass = newStudentClass.trim();
+    }
+    if (newStudentAmbition != null) {
+      studentAmbition = newStudentAmbition.trim();
     }
     notifyListeners();
     _save();
@@ -280,6 +428,10 @@ class AppSettingsController extends ChangeNotifier {
 
   void resetToDefaults() {
     studentName = 'Student';
+    studentClass = '';
+    studentAmbition = '';
+    studyStyle = 'Evening Flow';
+    avatarIndex = 0;
     examName = 'Final Examination';
     examDate = DateTime.now().add(const Duration(days: 45));
     hasSecondaryExam = false;
