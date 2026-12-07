@@ -84,7 +84,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     });
   }
 
-  /// Combines real Planner completed tasks + real Study Mode focus sessions by date.
   Map<String, ({int minutes, int sessions})> _buildRealDailyTotals(
     PlannerController pl,
   ) {
@@ -172,7 +171,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       if ((dailyTotals[key]?.minutes ?? 0) > 0) {
         current++;
       } else {
-        if (i == 0) continue; // Keep streak alive if today isn't logged yet
+        if (i == 0) continue;
         break;
       }
     }
@@ -550,8 +549,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     final int totalWeekMins =
         data.fold(0, (sum, d) => sum + d.actualMinutes);
     final int avgDayMins = (totalWeekMins / data.length).round();
-    final int targetHitDays =
-        data.where((d) => d.actualMinutes >= targetMinutes && targetMinutes > 0).length;
+    final int targetHitDays = data
+        .where((d) => d.actualMinutes >= targetMinutes && targetMinutes > 0)
+        .length;
 
     int maxChartMinutes = targetMinutes;
     for (final _DailyAnalyticsPoint d in data) {
