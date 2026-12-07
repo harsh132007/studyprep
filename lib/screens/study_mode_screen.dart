@@ -1,10 +1,20 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:studyprep/models/assessment_models.dart';
+import 'package:studyprep/models/planner_models.dart';
+import 'package:studyprep/models/syllabus_models.dart';
 import 'package:studyprep/services/focus_guard_service.dart';
 import 'post_study_test_screen.dart';
 
 class StudyModeScreen extends StatefulWidget {
-  const StudyModeScreen({super.key});
+  final SyllabusController? syllabus;
+  final PlannerController? planner;
+
+  const StudyModeScreen({
+    super.key,
+    this.syllabus,
+    this.planner,
+  });
 
   @override
   State<StudyModeScreen> createState() => _StudyModeScreenState();
@@ -12,13 +22,19 @@ class StudyModeScreen extends StatefulWidget {
 
 class _StudyModeScreenState extends State<StudyModeScreen>
     with WidgetsBindingObserver {
+  final FocusSessionController _sessionStore = FocusSessionController.instance;
+  final TextEditingController _doubtController = TextEditingController();
+
   FocusGuardStatus _status = FocusGuardStatus.empty();
   StudyModeConfig _config = const StudyModeConfig();
-  List<StudySessionRecord> _history = [];
   List<InstalledAppItem> _installedApps = [];
   bool _loading = true;
   bool _loadingApps = false;
 
+  // Linked task/topic from Planner, Home, or Syllabus
+  StudyFocusTarget? _linkedTarget;
+
+  // Active session tracking
   Timer? _tickTimer;
   int _sessionStartMillis = 0;
   int _plannedMinutes = 45;
@@ -44,15 +60,44 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _sessionStore.addListener(_onSessionStoreChanged);
     _initialize();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _sessionStore.removeListener(_onSessionStoreChanged);
     _tickTimer?.cancel();
     _holdTimer?.cancel();
+    _doubtController.dispose();
     super.dispose();
+  }
+
+  void _onSessionStoreChanged() {
+    if (!mounted) return;
+    if (_sessionStore.pendingTarget != null &&
+        !_status.isActive &&
+        !_isBreakPhase) {
+      _consumeIncomingTarget();
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _consumeIncomingTarget() {
+    final StudyFocusTarget? incoming = _sessionStore.pendingTarget;
+    if (incoming == null) return;
+    _sessionStore.clearPendingTarget();
+    final int mins = incoming.durationMinutes.clamp(1, 240);
+    final String subj =
+        incoming.subject.trim().isEmpty ? 'Deep Focus' : incoming.subject.trim();
+    setState(() {
+      _linkedTarget = incoming;
+      _activeTag = subj;
+      _config = _config.copyWith(focusMinutes: mins, lastTag: subj);
+    });
+    FocusGuardService.saveConfig(_config);
   }
 
   @override
@@ -63,15 +108,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   }
 
   Future<void> _initialize() async {
+    await _sessionStore.ensureLoaded();
     final config = await FocusGuardService.loadConfig();
-    final history = await FocusGuardService.loadHistory();
     final status = await FocusGuardService.getStatus();
     final activeMeta = await FocusGuardService.loadActiveSessionMeta();
 
     if (!mounted) return;
     setState(() {
       _config = config;
-      _history = history;
       _status = status;
       _activeTag = config.lastTag;
       _loading = false;
@@ -83,6 +127,11 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           config.focusMinutes;
       _currentCycle = (activeMeta['currentCycle'] as num?)?.toInt() ?? 1;
       _activeTag = (activeMeta['tag'] ?? config.lastTag).toString();
+      if (activeMeta['linkedTarget'] is Map) {
+        _linkedTarget = StudyFocusTarget.fromJson(
+          Map<String, dynamic>.from(activeMeta['linkedTarget'] as Map),
+        );
+      }
 
       if (status.isActive) {
         _startTickLoop();
@@ -93,6 +142,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       _sessionStartMillis = DateTime.now().millisecondsSinceEpoch;
       _plannedMinutes = config.focusMinutes;
       _startTickLoop();
+    } else if (_sessionStore.pendingTarget != null) {
+      _consumeIncomingTarget();
     }
   }
 
@@ -122,6 +173,11 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     final plannedMins =
         (meta['plannedMinutes'] as num?)?.toInt() ?? _config.focusMinutes;
     final tag = (meta['tag'] ?? 'Deep Focus').toString();
+    final StudyFocusTarget? finishedTarget = meta['linkedTarget'] is Map
+        ? StudyFocusTarget.fromJson(
+            Map<String, dynamic>.from(meta['linkedTarget'] as Map),
+          )
+        : _linkedTarget;
 
     final blockedMap = _aggregateBlockedApps(status.sessionBlockedLog);
 
@@ -138,19 +194,17 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     );
 
     await FocusGuardService.saveSessionRecord(record);
-    final updatedHistory = await FocusGuardService.loadHistory();
 
     if (!mounted) return;
     setState(() {
-      _history = updatedHistory;
       _isBreakPhase = false;
+      _linkedTarget = null;
     });
 
-    await PostStudyTestScreen.launch(
-      context,
-      studiedMinutes: record.actualMinutes,
-      initialSubject: record.tag,
-      triggeredFromStudyEnd: true,
+    await _launchPostStudyFlow(
+      record: record,
+      target: finishedTarget,
+      sessionStartMillis: startMs,
     );
   }
 
@@ -247,6 +301,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       'plannedMinutes': _config.focusMinutes,
       'currentCycle': cycle,
       'tag': _activeTag,
+      if (_linkedTarget != null) 'linkedTarget': _linkedTarget!.toJson(),
     });
 
     final updatedStatus = await FocusGuardService.getStatus();
@@ -265,7 +320,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Study Mode Active! Auto-DND & Dual-Engine Blocker armed until ${_formatClockTime(endTimeMillis)}.',
+          _linkedTarget != null
+              ? 'Study Mode Active for "${_linkedTarget!.displayTitle}" until ${_formatClockTime(endTimeMillis)}.'
+              : 'Study Mode Active! Auto-DND & Dual-Engine Blocker armed until ${_formatClockTime(endTimeMillis)}.',
         ),
         behavior: SnackBarBehavior.floating,
       ),
@@ -280,6 +337,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     final blockedCount = (stopData['sessionBlockedCount'] as int?) ?? 0;
     final blockedLog =
         (stopData['sessionBlockedLog'] as List<BlockedAttempt>?) ?? [];
+    final StudyFocusTarget? finishedTarget = _linkedTarget;
+    final int startMs = _sessionStartMillis;
 
     final record = StudySessionRecord(
       id: 'sess_${DateTime.now().millisecondsSinceEpoch}',
@@ -289,17 +348,15 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       completed: true,
       blockedCount: blockedCount,
       blockedApps: _aggregateBlockedApps(blockedLog),
-      startedAtMillis: _sessionStartMillis,
+      startedAtMillis: startMs,
       endedAtMillis: DateTime.now().millisecondsSinceEpoch,
     );
 
     await FocusGuardService.saveSessionRecord(record);
-    final updatedHistory = await FocusGuardService.loadHistory();
     final freshStatus = await FocusGuardService.getStatus();
 
     if (!mounted) return;
     setState(() {
-      _history = updatedHistory;
       _status = freshStatus;
     });
 
@@ -328,12 +385,266 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         ),
       );
     } else {
-      await PostStudyTestScreen.launch(
-        context,
-        studiedMinutes: record.actualMinutes,
-        initialSubject: record.tag,
-        triggeredFromStudyEnd: true,
+      setState(() => _linkedTarget = null);
+      await _launchPostStudyFlow(
+        record: record,
+        target: finishedTarget,
+        sessionStartMillis: startMs,
       );
+    }
+  }
+
+  Future<void> _launchPostStudyFlow({
+    required StudySessionRecord record,
+    required StudyFocusTarget? target,
+    required int sessionStartMillis,
+  }) async {
+    final String prefillSubject =
+        (target != null && target.subject.trim().isNotEmpty)
+            ? target.subject.trim()
+            : (record.tag == 'Deep Focus' ? '' : record.tag);
+    final String prefillTopic = target?.testChapterLabel ?? '';
+
+    final AssessmentReport? report = await PostStudyTestScreen.launch(
+      context,
+      studiedMinutes: record.actualMinutes,
+      initialSubject: prefillSubject,
+      initialTopic: prefillTopic,
+      triggeredFromStudyEnd: true,
+    );
+
+    if (!mounted) return;
+
+    final List<StudyDoubtNote> sessionDoubts =
+        _sessionStore.doubtsCreatedSince(sessionStartMillis);
+
+    if ((report != null && target != null) || sessionDoubts.isNotEmpty) {
+      await _showSmartPostSessionSyncDialog(
+        report: report,
+        target: target,
+        sessionDoubts: sessionDoubts,
+      );
+    }
+  }
+
+  Future<void> _showSmartPostSessionSyncDialog({
+    required AssessmentReport? report,
+    required StudyFocusTarget? target,
+    required List<StudyDoubtNote> sessionDoubts,
+  }) async {
+    final double? rating = report?.ratingOutOf10;
+    final bool strongScore = rating != null && rating >= 7.5;
+    final bool weakScore = rating != null && rating < 6.5;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              strongScore
+                  ? Icons.verified_rounded
+                  : (weakScore
+                      ? Icons.flag_rounded
+                      : Icons.sync_rounded),
+              color: strongScore
+                  ? Colors.green
+                  : (weakScore ? Colors.deepOrange : Colors.indigo),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('Smart Study Sync')),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (report != null && target != null) ...[
+                Text(
+                  'You scored ${report.ratingOutOf10.toStringAsFixed(1)}/10 on "${target.displayTitle}".',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14.5,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  strongScore
+                      ? 'Great mastery! Want to automatically mark this task & topic Completed?'
+                      : (weakScore
+                          ? 'This topic needs reinforcement. Want to flag it Weak and schedule a 30m revision block for tomorrow?'
+                          : 'Solid progress! Choose whether to mark it Completed or add a 30m revision tomorrow.'),
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ],
+              if (sessionDoubts.isNotEmpty) ...[
+                if (report != null && target != null) const Divider(height: 22),
+                Text(
+                  'Doubts Captured During Session (${sessionDoubts.length}):',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ...sessionDoubts.map(
+                  (d) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
+                        Expanded(
+                          child: Text(d.text, style: const TextStyle(fontSize: 13)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          if (report != null && target != null && !strongScore)
+            OutlinedButton.icon(
+              onPressed: () {
+                _flagWeakAndScheduleRevision(target, report);
+                Navigator.pop(ctx);
+              },
+              icon: const Icon(Icons.flag_outlined, size: 18),
+              label: const Text('Flag Weak + Revise Tomorrow'),
+            ),
+          if (report != null && target != null && !weakScore)
+            FilledButton.icon(
+              onPressed: () {
+                _markTargetCompleted(target);
+                Navigator.pop(ctx);
+              },
+              icon: const Icon(Icons.check_circle_outline, size: 18),
+              label: const Text('Mark Completed'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _markTargetCompleted(StudyFocusTarget target) {
+    final PlannerController? pl = widget.planner;
+    final SyllabusController? syl = widget.syllabus;
+
+    bool markedPlanner = false;
+    if (pl != null && target.plannerTaskId != null) {
+      for (final PlannedTask t in pl.tasks) {
+        if (t.id == target.plannerTaskId && !t.isCompleted) {
+          pl.toggleTaskCompletion(t.id, syllabus: syl);
+          markedPlanner = true;
+          break;
+        }
+      }
+    }
+
+    if (!markedPlanner &&
+        syl != null &&
+        target.subjectId != null &&
+        target.chapterId != null &&
+        target.topicId != null) {
+      _updateLinkedSyllabusTopic(
+        syl: syl,
+        target: target,
+        newStatus: TopicStatus.completed,
+      );
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Marked "${target.displayTitle}" as Completed!'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _flagWeakAndScheduleRevision(
+    StudyFocusTarget target,
+    AssessmentReport report,
+  ) {
+    final SyllabusController? syl = widget.syllabus;
+    final PlannerController? pl = widget.planner;
+
+    if (syl != null &&
+        target.subjectId != null &&
+        target.chapterId != null &&
+        target.topicId != null) {
+      _updateLinkedSyllabusTopic(
+        syl: syl,
+        target: target,
+        markWeak: true,
+      );
+    }
+
+    if (pl != null) {
+      final DateTime tomorrow = pl.todayDate.add(const Duration(days: 1));
+      final int existing = pl.plannedMinutesForDate(tomorrow);
+      final String slot =
+          formatClockFromMinutes(pl.rules.startHour * 60 + existing);
+      pl.addTask(
+        date: tomorrow,
+        timeSlot: slot,
+        subjectName: target.subject.isEmpty ? 'Revision' : target.subject,
+        chapterTitle: target.chapter,
+        title: 'Revise: ${target.displayTitle}',
+        durationMinutes: 30,
+        colorIndex: 2,
+        taskType: PlanTaskType.revision,
+        notes:
+            'Auto-scheduled after scoring ${report.ratingOutOf10.toStringAsFixed(1)}/10 on Post-Study Test.',
+        subjectId: target.subjectId,
+        chapterId: target.chapterId,
+        topicId: target.topicId,
+      );
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Flagged "${target.displayTitle}" & scheduled a 30m revision tomorrow!',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _updateLinkedSyllabusTopic({
+    required SyllabusController syl,
+    required StudyFocusTarget target,
+    TopicStatus? newStatus,
+    bool? markWeak,
+  }) {
+    for (final SubjectItem sub in syl.subjects) {
+      if (sub.id != target.subjectId) continue;
+      for (final ChapterItem ch in sub.chapters) {
+        if (ch.id != target.chapterId) continue;
+        for (final TopicItem top in ch.topics) {
+          if (top.id != target.topicId) continue;
+          syl.updateTopic(
+            subjectId: sub.id,
+            chapterId: ch.id,
+            topicId: top.id,
+            title: top.title,
+            status: newStatus ?? top.status,
+            difficulty: top.difficulty,
+            estimatedMinutes: top.estimatedMinutes,
+            isWeak: markWeak ?? top.isWeak,
+            notes: top.notes,
+          );
+          return;
+        }
+      }
     }
   }
 
@@ -365,12 +676,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       await FocusGuardService.saveSessionRecord(record);
     }
 
-    final updatedHistory = await FocusGuardService.loadHistory();
     final freshStatus = await FocusGuardService.getStatus();
 
     if (!mounted) return;
     setState(() {
-      _history = updatedHistory;
       _status = freshStatus;
       _isBreakPhase = false;
       _holdProgress = 0.0;
@@ -380,6 +689,24 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       const SnackBar(
         content: Text(
             'Study Mode stopped. DND & App Blocker turned OFF automatically.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _saveQuickDoubt() async {
+    final String text = _doubtController.text.trim();
+    if (text.isEmpty) return;
+    final String ctxTag = _linkedTarget != null
+        ? '${_linkedTarget!.subject} • ${_linkedTarget!.displayTitle}'
+        : _activeTag;
+    await _sessionStore.addDoubt(text, contextTag: ctxTag);
+    _doubtController.clear();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Doubt saved to your scratchpad! Stay focused.'),
+        duration: Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -722,6 +1049,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     final remainingMs =
         (targetEnd - DateTime.now().millisecondsSinceEpoch).clamp(0, totalMs);
     final progress = totalMs > 0 ? 1.0 - (remainingMs / totalMs) : 0.0;
+    final List<StudyDoubtNote> sessionDoubts =
+        _sessionStore.doubtsCreatedSince(_sessionStartMillis);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -764,7 +1093,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                             Text(
                               _isBreakPhase
                                   ? 'Pomodoro Break (Cycle $_currentCycle/${_config.pomodoroCycles})'
-                                  : 'Study Mode Guard Active • $_activeTag',
+                                  : (_linkedTarget != null
+                                      ? 'Studying: ${_linkedTarget!.displayTitle}'
+                                      : 'Study Mode Guard Active • $_activeTag'),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 15,
@@ -819,16 +1150,16 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   ],
                 ),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 24),
               SizedBox(
-                width: 260,
-                height: 260,
+                width: 255,
+                height: 255,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
                     SizedBox(
-                      width: 250,
-                      height: 250,
+                      width: 245,
+                      height: 245,
                       child: CircularProgressIndicator(
                         value: progress.clamp(0.0, 1.0),
                         strokeWidth: 14,
@@ -875,8 +1206,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   ],
                 ),
               ),
-              const SizedBox(height: 28),
-              if (_config.allowedPackages.isNotEmpty && !_isBreakPhase)
+              const SizedBox(height: 22),
+
+              // Allowed Apps Quick Dock
+              if (_config.allowedPackages.isNotEmpty && !_isBreakPhase) ...[
                 Card(
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -917,6 +1250,99 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     ),
                   ),
                 ),
+                const SizedBox(height: 14),
+              ],
+
+              // Quick Doubt & Thought Scratchpad (Distraction-Free Capture)
+              Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: theme.dividerColor.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.edit_note_rounded, size: 20),
+                          SizedBox(width: 8),
+                          Text(
+                            'Quick Doubt & Thought Scratchpad',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Capture doubts or reminders in 3 seconds without leaving Study Mode.',
+                        style: TextStyle(fontSize: 12, color: theme.hintColor),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _doubtController,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _saveQuickDoubt(),
+                              decoration: InputDecoration(
+                                hintText:
+                                    'e.g., Check derivation of dipole torque...',
+                                isDense: true,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: _saveQuickDoubt,
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Save'),
+                          ),
+                        ],
+                      ),
+                      if (sessionDoubts.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        ...sessionDoubts.map(
+                          (d) => Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.bookmark_border_rounded,
+                                  size: 16,
+                                  color: primary,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    d.text,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.close_rounded, size: 16),
+                                  onPressed: () =>
+                                      _sessionStore.deleteDoubt(d.id),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+
               const SizedBox(height: 20),
               if (_config.strictHoldToExit && !_isBreakPhase)
                 GestureDetector(
@@ -993,6 +1419,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         final leftColumn = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_linkedTarget != null) ...[
+              _buildLinkedTargetBanner(context, _linkedTarget!),
+              const SizedBox(height: 16),
+            ],
             _buildFocusGuardStatusCard(context),
             const SizedBox(height: 16),
             _buildTimerConfigCard(context),
@@ -1007,6 +1437,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             _buildAllowedAppsCard(context),
             const SizedBox(height: 16),
             _buildFocusAnalyticsCard(context),
+            if (_sessionStore.doubts.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _buildDoubtScratchpadHistoryCard(context),
+            ],
           ],
         );
 
@@ -1031,6 +1465,67 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ),
         );
       },
+    );
+  }
+
+  Widget _buildLinkedTargetBanner(
+    BuildContext context,
+    StudyFocusTarget target,
+  ) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: primary.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: primary,
+            child: const Icon(Icons.track_changes_rounded,
+                color: Colors.white, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Linked Session Ready • ${target.subject}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  target.displayTitle,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  'Auto-prefills your Post-Study Test & syncs completion when done!',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Theme.of(context).hintColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Unlink task',
+            onPressed: () => setState(() => _linkedTarget = null),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1255,6 +1750,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   Widget _buildTimerConfigCard(BuildContext context) {
     final theme = Theme.of(context);
     final presets = [1, 5, 15, 25, 45, 60, 90, 120];
+    final List<PlannedTask> pendingToday = (widget.planner?.todayTasks ?? [])
+        .where((t) => !t.isCompleted)
+        .toList();
 
     return Card(
       elevation: 0,
@@ -1285,6 +1783,58 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ),
               ],
             ),
+
+            // Quick Pick From Today's Planner
+            if (pendingToday.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'Link a Planned Task From Today',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: pendingToday.take(5).map((task) {
+                  final bool isLinked = _linkedTarget?.plannerTaskId == task.id;
+                  return ChoiceChip(
+                    avatar: const Icon(Icons.event_note_rounded, size: 16),
+                    label: Text(
+                      '${task.subjectName}: ${task.title} (${task.durationMinutes}m)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: isLinked,
+                    onSelected: (sel) {
+                      if (sel) {
+                        final target = StudyFocusTarget(
+                          subject: task.subjectName,
+                          chapter: task.chapterTitle,
+                          topic: task.title,
+                          durationMinutes: task.durationMinutes,
+                          plannerTaskId: task.id,
+                          subjectId: task.subjectId,
+                          chapterId: task.chapterId,
+                          topicId: task.topicId,
+                        );
+                        setState(() {
+                          _linkedTarget = target;
+                          _activeTag = task.subjectName;
+                        });
+                        _updateConfig(
+                          _config.copyWith(
+                            focusMinutes: task.durationMinutes.clamp(1, 240),
+                            lastTag: task.subjectName,
+                          ),
+                        );
+                      } else {
+                        setState(() => _linkedTarget = null);
+                      }
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+
             const SizedBox(height: 16),
             const Text(
               'Study Tag',
@@ -1538,6 +2088,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   Widget _buildFocusAnalyticsCard(BuildContext context) {
     final theme = Theme.of(context);
     final now = DateTime.now();
+    final List<StudySessionRecord> history = _sessionStore.history;
 
     int todayMinutes = 0;
     int totalMinutes = 0;
@@ -1545,7 +2096,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     int totalBlocked = 0;
     final Map<String, int> topDistractions = {};
 
-    for (final s in _history) {
+    for (final s in history) {
       totalMinutes += s.actualMinutes;
       if (s.completed) completedCount += 1;
       totalBlocked += s.blockedCount;
@@ -1560,9 +2111,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       });
     }
 
-    final completionRate = _history.isEmpty
+    final completionRate = history.isEmpty
         ? 0
-        : ((completedCount / _history.length) * 100).round();
+        : ((completedCount / history.length) * 100).round();
 
     final sortedDistractions = topDistractions.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -1663,14 +2214,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 );
               }),
             ],
-            if (_history.isNotEmpty) ...[
+            if (history.isNotEmpty) ...[
               const Divider(height: 24),
               const Text(
                 'Recent Focus Sessions',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
               ),
               const SizedBox(height: 8),
-              ..._history.take(4).map((s) {
+              ...history.take(4).map((s) {
                 return ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -1690,6 +2241,68 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 );
               }),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDoubtScratchpadHistoryCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final List<StudyDoubtNote> doubts = _sessionStore.doubts;
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.edit_note_rounded, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Doubt Scratchpad (${_sessionStore.unresolvedDoubtsCount} open)',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...doubts.take(6).map((d) {
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Checkbox(
+                  value: d.isResolved,
+                  onChanged: (_) => _sessionStore.toggleDoubtResolved(d.id),
+                ),
+                title: Text(
+                  d.text,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    decoration:
+                        d.isResolved ? TextDecoration.lineThrough : null,
+                    color: d.isResolved ? theme.hintColor : null,
+                  ),
+                ),
+                subtitle: d.contextTag.isEmpty
+                    ? null
+                    : Text(d.contextTag, style: const TextStyle(fontSize: 11)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  onPressed: () => _sessionStore.deleteDoubt(d.id),
+                ),
+              );
+            }),
           ],
         ),
       ),
