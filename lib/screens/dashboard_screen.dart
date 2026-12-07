@@ -25,6 +25,7 @@ class DashboardScreen extends StatefulWidget {
   final SyllabusController syllabus;
   final PlannerController planner;
   final VoidCallback onStartStudyMode;
+  final void Function(StudyFocusTarget target)? onStartStudyWithTarget;
   final VoidCallback onOpenPlanner;
   final VoidCallback onOpenSyllabus;
   final VoidCallback onOpenAnalytics;
@@ -36,6 +37,7 @@ class DashboardScreen extends StatefulWidget {
     required this.syllabus,
     required this.planner,
     required this.onStartStudyMode,
+    this.onStartStudyWithTarget,
     required this.onOpenPlanner,
     required this.onOpenSyllabus,
     required this.onOpenAnalytics,
@@ -46,10 +48,9 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen>
-    with WidgetsBindingObserver {
+class _DashboardScreenState extends State<DashboardScreen> {
+  final FocusSessionController _focusStore = FocusSessionController.instance;
   int _selectedChartDayIndex = 6;
-  List<StudySessionRecord> _focusHistory = [];
 
   static const List<String> _weekdayShorts = [
     'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
@@ -58,34 +59,12 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _loadFocusHistory();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _loadFocusHistory();
-    }
-  }
-
-  Future<void> _loadFocusHistory() async {
-    final List<StudySessionRecord> sessions =
-        await FocusGuardService.loadHistory();
-    if (!mounted) return;
-    setState(() {
-      _focusHistory = sessions;
-    });
+    _focusStore.ensureLoaded();
   }
 
   Map<String, ({int minutes, int sessions})> _buildRealDailyTotals(
     PlannerController pl,
+    List<StudySessionRecord> focusHistory,
   ) {
     final Map<String, int> plannerMins = {};
     final Map<String, int> plannerCount = {};
@@ -97,7 +76,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     final Map<String, int> focusMins = {};
     final Map<String, int> focusCount = {};
-    for (final StudySessionRecord s in _focusHistory) {
+    for (final StudySessionRecord s in focusHistory) {
       if (s.actualMinutes <= 0) continue;
       final int ts = s.endedAtMillis > 0 ? s.endedAtMillis : s.startedAtMillis;
       if (ts <= 0) continue;
@@ -198,10 +177,32 @@ class _DashboardScreenState extends State<DashboardScreen>
     return 'Good evening';
   }
 
+  void _launchTaskInStudyMode(PlannedTask task) {
+    final target = StudyFocusTarget(
+      subject: task.subjectName,
+      chapter: task.chapterTitle,
+      topic: task.title,
+      durationMinutes: task.durationMinutes,
+      plannerTaskId: task.id,
+      subjectId: task.subjectId,
+      chapterId: task.chapterId,
+      topicId: task.topicId,
+    );
+    if (widget.onStartStudyWithTarget != null) {
+      widget.onStartStudyWithTarget!(target);
+    } else {
+      widget.onStartStudyMode();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([widget.syllabus, widget.planner]),
+      listenable: Listenable.merge([
+        widget.syllabus,
+        widget.planner,
+        _focusStore,
+      ]),
       builder: (context, _) {
         final AppSettingsController s = widget.settings;
         final SyllabusController syl = widget.syllabus;
@@ -210,7 +211,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         final Color primary = s.accentColor;
         final Color secondary = s.secondaryColor;
 
-        final dailyTotals = _buildRealDailyTotals(pl);
+        final dailyTotals = _buildRealDailyTotals(pl, _focusStore.history);
         final summary = _computeRealSummary(pl, dailyTotals);
         final int studiedTodayMinutes =
             dailyTotals[pl.todayKey]?.minutes ?? 0;
@@ -231,7 +232,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             final double horizontalPadding = isWide ? 28 : 16;
 
             return RefreshIndicator(
-              onRefresh: _loadFocusHistory,
+              onRefresh: () => _focusStore.ensureLoaded(forceReload: true),
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.symmetric(
@@ -593,7 +594,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Tap any bar to inspect your real daily study time',
+                      'Updates live after every Study Mode & Planner session',
                       style: TextStyle(
                         fontSize: 12,
                         color: palette.textSecondary,
@@ -601,11 +602,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                     ),
                   ],
                 ),
-              ),
-              IconButton(
-                tooltip: 'Refresh stats',
-                onPressed: _loadFocusHistory,
-                icon: const Icon(Icons.refresh_rounded, size: 19),
               ),
               TextButton.icon(
                 onPressed: widget.onOpenAnalytics,
@@ -866,7 +862,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Synced live with your Smart Planner',
+                      'Tap ▶ on any task to launch it directly in Study Mode',
                       style: TextStyle(
                         fontSize: 12,
                         color: palette.textSecondary,
@@ -923,7 +919,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     task.id,
                     syllabus: syl,
                   ),
-                  onStartFocus: widget.onStartStudyMode,
+                  onStartFocus: () => _launchTaskInStudyMode(task),
                 ),
               );
             }),
