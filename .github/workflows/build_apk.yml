@@ -27,14 +27,23 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Initialize Android & Native Focus Guard
+      - name: Initialize Android, Focus Guard & Custom Branding
         run: |
           flutter create --platforms=android .
           mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/res/drawable-v21
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
           mkdir -p android/app/src/main/kotlin/com/example/studyprep
           cp native_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp native_android/focus_accessibility_config.xml android/app/src/main/res/xml/focus_accessibility_config.xml
           cp native_android/MainActivity.kt android/app/src/main/kotlin/com/example/studyprep/MainActivity.kt
+          cp native_android/ic_launcher_background.xml android/app/src/main/res/drawable/ic_launcher_background.xml
+          cp native_android/ic_launcher_foreground.xml android/app/src/main/res/drawable/ic_launcher_foreground.xml
+          cp native_android/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          cp native_android/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          cp native_android/launch_background.xml android/app/src/main/res/drawable/launch_background.xml
+          cp native_android/launch_background.xml android/app/src/main/res/drawable-v21/launch_background.xml
 
       - name: Install packages
         run: flutter pub get
