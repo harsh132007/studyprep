@@ -28,7 +28,6 @@ class QuizQuestion {
     this.keywords = const [],
   });
 
-  /// Returns a copy with options randomly shuffled and correctIndex updated.
   QuizQuestion shuffled(Random rng) {
     if (options.length < 2) return this;
     final List<int> indices = List<int>.generate(options.length, (i) => i);
@@ -127,11 +126,11 @@ class QuestionAttempt {
 
 class WeakAreaInsight {
   final String areaName;
-  final String category; // Subtopic or Skill
+  final String category;
   final int correctCount;
   final int totalCount;
   final double accuracyPercent;
-  final String severity; // Critical, Moderate, Watch
+  final String severity;
   final String advice;
 
   const WeakAreaInsight({
@@ -163,6 +162,79 @@ class WeakAreaInsight {
       accuracyPercent: ((json['accuracyPercent'] as num?) ?? 0).toDouble(),
       severity: (json['severity'] ?? 'Moderate').toString(),
       advice: (json['advice'] ?? '').toString(),
+    );
+  }
+}
+
+/// Entry stored in the Student's Mistake Notebook for spaced re-testing.
+class MistakeItem {
+  final String id;
+  final String subject;
+  final String chapter;
+  final QuizQuestion question;
+  final int? lastWrongOptionIndex;
+  final int missCount;
+  final int streakCorrect; // Graduates to mastered once streakCorrect >= 2
+  final bool isMastered;
+  final int lastSeenMillis;
+
+  const MistakeItem({
+    required this.id,
+    required this.subject,
+    required this.chapter,
+    required this.question,
+    required this.lastWrongOptionIndex,
+    required this.missCount,
+    required this.streakCorrect,
+    required this.isMastered,
+    required this.lastSeenMillis,
+  });
+
+  MistakeItem copyWith({
+    int? lastWrongOptionIndex,
+    int? missCount,
+    int? streakCorrect,
+    bool? isMastered,
+    int? lastSeenMillis,
+  }) {
+    return MistakeItem(
+      id: id,
+      subject: subject,
+      chapter: chapter,
+      question: question,
+      lastWrongOptionIndex: lastWrongOptionIndex ?? this.lastWrongOptionIndex,
+      missCount: missCount ?? this.missCount,
+      streakCorrect: streakCorrect ?? this.streakCorrect,
+      isMastered: isMastered ?? this.isMastered,
+      lastSeenMillis: lastSeenMillis ?? this.lastSeenMillis,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'subject': subject,
+        'chapter': chapter,
+        'question': question.toJson(),
+        'lastWrongOptionIndex': lastWrongOptionIndex,
+        'missCount': missCount,
+        'streakCorrect': streakCorrect,
+        'isMastered': isMastered,
+        'lastSeenMillis': lastSeenMillis,
+      };
+
+  factory MistakeItem.fromJson(Map<String, dynamic> json) {
+    return MistakeItem(
+      id: (json['id'] ?? '').toString(),
+      subject: (json['subject'] ?? 'General Studies').toString(),
+      chapter: (json['chapter'] ?? 'Topic').toString(),
+      question: QuizQuestion.fromJson(
+        Map<String, dynamic>.from(json['question'] as Map),
+      ),
+      lastWrongOptionIndex: (json['lastWrongOptionIndex'] as num?)?.toInt(),
+      missCount: (json['missCount'] as num?)?.toInt() ?? 1,
+      streakCorrect: (json['streakCorrect'] as num?)?.toInt() ?? 0,
+      isMastered: json['isMastered'] == true,
+      lastSeenMillis: (json['lastSeenMillis'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -291,8 +363,6 @@ class ApiKeyTestResult {
   const ApiKeyTestResult({required this.ok, required this.message});
 }
 
-/// Evaluates student answers, calculates a 1.0–10.0 topic rating,
-/// isolates weak subtopics/skills, and builds an actionable improvement plan.
 class AssessmentAnalyzer {
   static AssessmentReport evaluate({
     required String subject,
@@ -514,19 +584,26 @@ class AssessmentAnalyzer {
   }
 }
 
-/// Persistent offline store for all post-study test reports + Gemini API key.
+/// Persistent offline store for all post-study test reports, Mistake Notebook, & Gemini API key.
 class AssessmentStore extends ChangeNotifier {
   AssessmentStore._();
   static final AssessmentStore instance = AssessmentStore._();
 
   static const String _reportsKey = 'studyprep_assessments_v1';
+  static const String _mistakesKey = 'studyprep_mistake_notebook_v1';
   static const String _apiKeyPref = 'studyprep_gemini_api_key';
 
   bool _loaded = false;
   List<AssessmentReport> _reports = [];
+  List<MistakeItem> _mistakes = [];
   String _geminiApiKey = '';
 
   List<AssessmentReport> get reports => List.unmodifiable(_reports);
+  List<MistakeItem> get allMistakes => List.unmodifiable(_mistakes);
+  List<MistakeItem> get activeMistakes =>
+      _mistakes.where((m) => !m.isMastered).toList();
+  int get activeMistakeCount =>
+      _mistakes.where((m) => !m.isMastered).length;
   String get geminiApiKey => _geminiApiKey;
   bool get hasApiKey => _geminiApiKey.trim().isNotEmpty;
 
@@ -541,6 +618,12 @@ class AssessmentStore extends ChangeNotifier {
     final List<AssessmentReport> copy = List<AssessmentReport>.from(_reports);
     copy.sort((a, b) => a.ratingOutOf10.compareTo(b.ratingOutOf10));
     return copy;
+  }
+
+  String _mistakeKeyForQuestion(QuizQuestion q) {
+    final String normalized =
+        q.question.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    return 'msk_${normalized.hashCode}';
   }
 
   Future<void> ensureLoaded() async {
@@ -559,8 +642,75 @@ class AssessmentStore extends ChangeNotifier {
         _reports = [];
       }
     }
+
+    final String? rawMistakes = prefs.getString(_mistakesKey);
+    if (rawMistakes != null) {
+      try {
+        final List<dynamic> decodedM = jsonDecode(rawMistakes) as List<dynamic>;
+        _mistakes = decodedM
+            .map((e) =>
+                MistakeItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      } catch (_) {
+        _mistakes = [];
+      }
+    } else if (_reports.isNotEmpty) {
+      // Backfill Mistake Notebook from existing reports automatically
+      for (final AssessmentReport rep in _reports.reversed) {
+        _ingestMistakesFromReport(rep);
+      }
+      await _saveMistakes();
+    }
+
     _loaded = true;
     notifyListeners();
+  }
+
+  void _ingestMistakesFromReport(AssessmentReport report) {
+    final int now = report.completedAt.millisecondsSinceEpoch;
+    for (final QuestionAttempt att in report.attempts) {
+      if (att.isCorrect) continue;
+      final String key = _mistakeKeyForQuestion(att.question);
+      final int existingIdx = _mistakes.indexWhere((m) => m.id == key);
+      if (existingIdx != -1) {
+        final MistakeItem prev = _mistakes[existingIdx];
+        _mistakes[existingIdx] = prev.copyWith(
+          lastWrongOptionIndex: att.selectedIndex,
+          missCount: prev.missCount + 1,
+          streakCorrect: 0,
+          isMastered: false,
+          lastSeenMillis: now,
+        );
+      } else {
+        _mistakes.insert(
+          0,
+          MistakeItem(
+            id: key,
+            subject: report.subject,
+            chapter: report.chapter,
+            question: att.question,
+            lastWrongOptionIndex: att.selectedIndex,
+            missCount: 1,
+            streakCorrect: 0,
+            isMastered: false,
+            lastSeenMillis: now,
+          ),
+        );
+      }
+    }
+    if (_mistakes.length > 250) {
+      _mistakes = _mistakes.take(250).toList();
+    }
+  }
+
+  Future<void> _saveMistakes() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _mistakesKey,
+        jsonEncode(_mistakes.map((m) => m.toJson()).toList()),
+      );
+    } catch (_) {}
   }
 
   Future<void> saveReport(AssessmentReport report) async {
@@ -569,11 +719,64 @@ class AssessmentStore extends ChangeNotifier {
     if (_reports.length > 100) {
       _reports = _reports.take(100).toList();
     }
+    _ingestMistakesFromReport(report);
+
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _reportsKey,
       jsonEncode(_reports.map((r) => r.toJson()).toList()),
     );
+    await _saveMistakes();
+    notifyListeners();
+  }
+
+  Future<void> recordMistakeDrillResults(List<QuestionAttempt> attempts) async {
+    await ensureLoaded();
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    for (final QuestionAttempt att in attempts) {
+      final String key = _mistakeKeyForQuestion(att.question);
+      final int idx = _mistakes.indexWhere((m) => m.id == key);
+      if (idx == -1) continue;
+      final MistakeItem prev = _mistakes[idx];
+      if (att.isCorrect) {
+        final int nextStreak = prev.streakCorrect + 1;
+        _mistakes[idx] = prev.copyWith(
+          streakCorrect: nextStreak,
+          isMastered: nextStreak >= 2,
+          lastSeenMillis: now,
+        );
+      } else {
+        _mistakes[idx] = prev.copyWith(
+          lastWrongOptionIndex: att.selectedIndex,
+          missCount: prev.missCount + 1,
+          streakCorrect: 0,
+          isMastered: false,
+          lastSeenMillis: now,
+        );
+      }
+    }
+    await _saveMistakes();
+    notifyListeners();
+  }
+
+  Future<void> toggleMistakeMastered(String id) async {
+    await ensureLoaded();
+    _mistakes = _mistakes.map((m) {
+      if (m.id != id) return m;
+      final bool nextMastered = !m.isMastered;
+      return m.copyWith(
+        isMastered: nextMastered,
+        streakCorrect: nextMastered ? 2 : 0,
+      );
+    }).toList();
+    await _saveMistakes();
+    notifyListeners();
+  }
+
+  Future<void> deleteMistake(String id) async {
+    await ensureLoaded();
+    _mistakes.removeWhere((m) => m.id == id);
+    await _saveMistakes();
     notifyListeners();
   }
 
@@ -597,12 +800,8 @@ class AssessmentStore extends ChangeNotifier {
   }
 }
 
-/// 3-Tier Topic-Accurate Quiz Engine:
-/// 1) Gemini 3.5 / 3.8 / 4 AI + Auto-Discovery (100% tailored to ANY chapter/topic)
-/// 2) Offline Notes-to-MCQ Extractor (turns student's pasted notes into exact chapter MCQs)
-/// 3) Chapter-Filtered Offline Bank (strict chapter keyword scoring + shuffled options)
+/// 3-Tier Topic-Accurate Quiz Engine
 class QuizGeneratorService {
-  /// Active free-tier Gemini models (Dec 2026+)
   static const List<String> _preferredGeminiModels = [
     'gemini-3.5-flash-lite',
     'gemini-3.8-flash',
@@ -610,7 +809,6 @@ class QuizGeneratorService {
     'gemini-3.6-flash',
   ];
 
-  /// Dynamically discovers active text models from Google's API if preferred names change in the future.
   static Future<List<String>> _discoverFallbackModels(String apiKey) async {
     final HttpClient client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
@@ -635,7 +833,6 @@ class QuizGeneratorService {
         final String shortName = fullName.replaceFirst('models/', '');
         final String lower = shortName.toLowerCase();
 
-        // Skip non-text / specialized models
         if (lower.contains('image') ||
             lower.contains('tts') ||
             lower.contains('live') ||
@@ -655,7 +852,6 @@ class QuizGeneratorService {
         }
       }
 
-      // Prefer flash-lite / flash / hydrogen models first
       discovered.sort((a, b) {
         int score(String s) {
           final String l = s.toLowerCase();
@@ -751,7 +947,6 @@ class QuizGeneratorService {
     final String cleanKey = apiKey.trim();
     final Random rng = Random();
 
-    // TIER 1: Gemini 3.5 / 3.8 / 4 AI Engine
     if (cleanKey.isNotEmpty) {
       String? aiError;
       try {
@@ -933,7 +1128,6 @@ STRICT RELEVANCE RULES (MANDATORY):
 }
 ''';
 
-    // Try our active preferred models first, then auto-discover if needed
     final List<String> modelsToTry = List<String>.from(_preferredGeminiModels);
     bool triedDiscovery = false;
     String lastError = 'Unknown AI error';
@@ -981,7 +1175,6 @@ STRICT RELEVANCE RULES (MANDATORY):
                   lastError.toLowerCase().contains('api key'))) {
             throw Exception(lastError);
           }
-          // If preferred models fail with 404, auto-discover live models once
           if (!triedDiscovery && idx >= _preferredGeminiModels.length) {
             triedDiscovery = true;
             final List<String> liveModels =
@@ -1006,7 +1199,6 @@ STRICT RELEVANCE RULES (MANDATORY):
             candidates.first['content'] as Map<String, dynamic>;
         final List<dynamic> parts = content['parts'] as List<dynamic>? ?? [];
 
-        // Extract non-thought text parts cleanly (Gemini 3.5 / 3.8 / 4 thinking-safe)
         final StringBuffer buffer = StringBuffer();
         for (final dynamic part in parts) {
           if (part is Map && part['thought'] != true && part['text'] != null) {
@@ -1048,7 +1240,6 @@ STRICT RELEVANCE RULES (MANDATORY):
     throw Exception(lastError);
   }
 
-  /// Safely extracts JSON even if the model wraps it in markdown fences or preamble text.
   static dynamic _extractJsonPayload(String rawText) {
     String clean = rawText.trim();
     if (clean.startsWith('```json')) {
@@ -1090,7 +1281,6 @@ STRICT RELEVANCE RULES (MANDATORY):
   }
 }
 
-/// Offline Notes-to-MCQ Extractor
 class _OfflineNotesQuizBuilder {
   static const Set<String> _stopWords = {
     'the', 'and', 'for', 'that', 'this', 'with', 'from', 'into', 'when',
@@ -1619,91 +1809,6 @@ class _OfflineQuestionBank {
         explanation:
             'Error logs paired with delayed re-testing permanently remove recurring weak spots.',
       ),
-      QuizQuestion(
-        id: 'u11',
-        question:
-            'Which visual aid is most effective when condensing "$topic" onto a single revision sheet?',
-        options: [
-          'A structured cause-effect flowchart or comparison table highlighting exceptions',
-          'A full-page block of copied textbook paragraphs',
-          'Decorative borders with minimal conceptual links',
-          'Unlabeled sketches without key rules',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(1, 'Visual Synthesis'),
-        skillType: 'Recall',
-        difficulty: 2,
-        explanation:
-            'Comparison tables and flowcharts compress relationships and exceptions for rapid pre-exam scanning.',
-      ),
-      QuizQuestion(
-        id: 'u12',
-        question:
-            'When an exam question asks for the "best" or "most direct" conclusion in "$topic", what is required?',
-        options: [
-          'Evaluating all four choices against the exact premise rather than stopping at the first plausible phrase',
-          'Selecting whichever choice uses the most technical jargon',
-          'Always choosing option C when two options seem close',
-          'Ignoring qualifiers like "always", "only", or "primarily"',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(3, 'Critical Elimination'),
-        skillType: 'Problem Solving',
-        difficulty: 3,
-        explanation:
-            'Qualifiers and precise premises distinguish partially true distractors from the fully accurate answer.',
-      ),
-      QuizQuestion(
-        id: 'u13',
-        question:
-            'What indicates that you are ready to move from basic practice to timed exam-level drills in "$topic"?',
-        options: [
-          'Consistently scoring above 80% accuracy on untimed mixed questions with clear reasoning',
-          'Finishing reading the chapter once without solving any questions',
-          'Watching a single summary video at 2x speed',
-          'Feeling confident before attempting a single test',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(0, 'Mastery Readiness'),
-        skillType: 'Application',
-        difficulty: 2,
-        explanation:
-            'Accuracy must come before speed; drilling speed too early reinforces flawed habits.',
-      ),
-      QuizQuestion(
-        id: 'u14',
-        question:
-            'In "$topic", what is the biggest danger of "illusion of competence" right after a long study block?',
-        options: [
-          'Recognizing solved examples while looking at them, yet freezing when solving from a blank page',
-          'Testing yourself too soon after reading',
-          'Writing short self-explanations in the margin',
-          'Timing your practice questions',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(1, 'Metacognition'),
-        skillType: 'Conceptual',
-        difficulty: 2,
-        explanation:
-            'Blank-page testing immediately exposes the gap between recognition and true problem-solving ability.',
-      ),
-      QuizQuestion(
-        id: 'u15',
-        question:
-            'If a subtopic of "$topic" scores under 50% on today\'s diagnostic, how should you schedule your next session?',
-        options: [
-          'Break it into smaller micro-concepts, re-learn the core rule, and re-test within 48 hours',
-          'Ignore it for three weeks and hope it feels easier later',
-          'Only study chapters you already score 95% on',
-          'Increase reading speed without checking comprehension',
-        ],
-        correctIndex: 0,
-        subtopic: subAt(2, 'Targeted Remediation'),
-        skillType: 'Problem Solving',
-        difficulty: 1,
-        explanation:
-            'Targeted micro-remediation within 48 hours yields the highest score jump per hour studied.',
-      ),
     ];
   }
 
@@ -1727,18 +1832,6 @@ class _OfflineQuestionBank {
       keywords: ['newton', 'inertia', 'force', 'motion', 'laws'],
     ),
     const QuizQuestion(
-      id: 'p1b',
-      question:
-          'A block of mass 5 kg rests on a smooth horizontal floor. A horizontal force of 20 N is applied. What is its acceleration?',
-      options: ['4 m/s^2', '100 m/s^2', '0.25 m/s^2', '15 m/s^2'],
-      correctIndex: 0,
-      subtopic: 'Laws of Motion',
-      skillType: 'Problem Solving',
-      difficulty: 1,
-      explanation: 'Using Newton\'s Second Law F = m*a => a = 20 / 5 = 4 m/s^2.',
-      keywords: ['newton', 'force', 'mass', 'acceleration', 'motion', 'laws'],
-    ),
-    const QuizQuestion(
       id: 'p2',
       question:
           'A body of mass 2 kg moves with velocity 4 m/s. What is its kinetic energy?',
@@ -1749,24 +1842,6 @@ class _OfflineQuestionBank {
       difficulty: 1,
       explanation: 'KE = 1/2 * m * v^2 = 0.5 * 2 * 16 = 16 J.',
       keywords: ['work', 'energy', 'power', 'kinetic'],
-    ),
-    const QuizQuestion(
-      id: 'p3',
-      question:
-          'Which quantity is conserved in BOTH elastic and inelastic collisions (with no external impulse)?',
-      options: [
-        'Total linear momentum',
-        'Total kinetic energy',
-        'Velocity of each individual particle',
-        'Mechanical energy only',
-      ],
-      correctIndex: 0,
-      subtopic: 'Momentum & Collisions',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation:
-          'Total linear momentum is always conserved in isolated systems, whereas kinetic energy is only conserved in elastic collisions.',
-      keywords: ['momentum', 'collision', 'impulse', 'motion', 'work', 'energy'],
     ),
     const QuizQuestion(
       id: 'p4',
@@ -1782,37 +1857,6 @@ class _OfflineQuestionBank {
       keywords: ['electrostatics', 'coulomb', 'charge', 'electric', 'field', 'gauss'],
     ),
     const QuizQuestion(
-      id: 'p4b',
-      question:
-          'According to Gauss\'s Law, the total electric flux through any closed surface depends ONLY on:',
-      options: [
-        'The net charge enclosed inside the surface',
-        'The shape and radius of the closed surface',
-        'Charges located strictly outside the surface',
-        'The surface area alone',
-      ],
-      correctIndex: 0,
-      subtopic: 'Electrostatics',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation:
-          'Gauss\'s Law states Phi = Q_enclosed / epsilon_0, independent of surface shape or external charges.',
-      keywords: ['electrostatics', 'gauss', 'flux', 'charge', 'electric'],
-    ),
-    const QuizQuestion(
-      id: 'p4c',
-      question:
-          'Inside a hollow charged conducting sphere in electrostatic equilibrium, the electric field is:',
-      options: ['Zero everywhere inside', 'Maximum at the center', 'Uniform and non-zero', 'Infinite'],
-      correctIndex: 0,
-      subtopic: 'Electrostatics',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation:
-          'All excess charge resides on the outer surface of a conductor, leaving zero electric field inside.',
-      keywords: ['electrostatics', 'conductor', 'electric', 'field', 'potential', 'charge'],
-    ),
-    const QuizQuestion(
       id: 'p5',
       question:
           'Two identical resistors of 6 Ohm each are connected in parallel. What is their equivalent resistance?',
@@ -1824,181 +1868,9 @@ class _OfflineQuestionBank {
       explanation: 'For two equal resistors in parallel, R_eq = R/2 = 6/2 = 3 Ohm.',
       keywords: ['current', 'electricity', 'circuit', 'resistor', 'ohm', 'parallel'],
     ),
-    const QuizQuestion(
-      id: 'p6',
-      question:
-          'For a projectile launched on level ground (ignoring air resistance), at the highest point of its trajectory:',
-      options: [
-        'Vertical velocity is zero, but acceleration is still g downward',
-        'Both velocity and acceleration are zero',
-        'Horizontal velocity is zero and acceleration is upward',
-        'Speed is maximum and acceleration is zero',
-      ],
-      correctIndex: 0,
-      subtopic: 'Kinematics',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation:
-          'Gravity acts continuously downward (a = g), while only the vertical component of velocity becomes zero at peak height.',
-      keywords: ['kinematics', 'projectile', 'motion', 'velocity', 'gravity'],
-    ),
-    const QuizQuestion(
-      id: 'p7',
-      question: 'What is the SI unit of magnetic flux?',
-      options: ['Weber (Wb)', 'Tesla (T)', 'Henry (H)', 'Farad (F)'],
-      correctIndex: 0,
-      subtopic: 'Magnetism & EMI',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation:
-          'Magnetic flux is measured in Webers (Wb = T * m^2); Tesla is magnetic field strength.',
-      keywords: ['magnetism', 'magnetic', 'flux', 'emi', 'induction'],
-    ),
-    const QuizQuestion(
-      id: 'p8',
-      question:
-          'In an isothermal process for an ideal gas, which quantity remains zero?',
-      options: [
-        'Change in internal energy (Delta U)',
-        'Work done by the gas (W)',
-        'Heat transferred (Q)',
-        'Change in pressure (Delta P)',
-      ],
-      correctIndex: 0,
-      subtopic: 'Thermodynamics',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation:
-          'Internal energy of an ideal gas depends only on temperature; constant T implies Delta U = 0.',
-      keywords: ['thermodynamics', 'heat', 'isothermal', 'gas', 'entropy'],
-    ),
-    const QuizQuestion(
-      id: 'p9',
-      question:
-          'When light travels from air into glass (denser medium), which property remains unchanged?',
-      options: ['Frequency', 'Wavelength', 'Speed', 'Direction at oblique incidence'],
-      correctIndex: 0,
-      subtopic: 'Optics',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation:
-          'Frequency depends solely on the source; speed and wavelength decrease proportionally in a denser medium.',
-      keywords: ['optics', 'light', 'refraction', 'reflection', 'lens', 'mirror'],
-    ),
-    const QuizQuestion(
-      id: 'p10',
-      question: 'The slope of a velocity-time graph at any instant represents:',
-      options: ['Instantaneous acceleration', 'Displacement', 'Instantaneous speed', 'Jerk'],
-      correctIndex: 0,
-      subtopic: 'Kinematics',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'dv/dt is acceleration, whereas the area under the v-t graph gives displacement.',
-      keywords: ['kinematics', 'graph', 'velocity', 'acceleration', 'motion'],
-    ),
-    const QuizQuestion(
-      id: 'p11',
-      question:
-          'A torque of 10 N*m acts on a wheel with moment of inertia 2 kg*m^2. What is its angular acceleration?',
-      options: ['5 rad/s^2', '20 rad/s^2', '0.2 rad/s^2', '8 rad/s^2'],
-      correctIndex: 0,
-      subtopic: 'Rotational Motion',
-      skillType: 'Problem Solving',
-      difficulty: 2,
-      explanation: 'Using tau = I * alpha, alpha = 10 / 2 = 5 rad/s^2.',
-      keywords: ['rotational', 'torque', 'inertia', 'angular', 'motion'],
-    ),
-    const QuizQuestion(
-      id: 'p12',
-      question:
-          'Lenz\'s Law is a direct consequence of the law of conservation of:',
-      options: ['Energy', 'Charge', 'Angular momentum', 'Mass'],
-      correctIndex: 0,
-      subtopic: 'Magnetism & EMI',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation:
-          'Induced current opposes the change causing it so mechanical work must be done to generate electrical energy.',
-      keywords: ['magnetism', 'emi', 'lenz', 'faraday', 'induction'],
-    ),
-    const QuizQuestion(
-      id: 'p13',
-      question:
-          'If a wire is stretched to double its original length (keeping volume constant), its resistance becomes:',
-      options: ['4 times', '2 times', 'Half', '8 times'],
-      correctIndex: 0,
-      subtopic: 'Current Electricity',
-      skillType: 'Application',
-      difficulty: 3,
-      explanation:
-          'Doubling L halves cross-sectional area A to keep volume constant; R = rho*L/A increases by 2 / (1/2) = 4 times.',
-      keywords: ['current', 'electricity', 'resistance', 'ohm', 'wire', 'circuit'],
-    ),
-    const QuizQuestion(
-      id: 'p14',
-      question:
-          'In Simple Harmonic Motion, where is the restoring force maximum?',
-      options: [
-        'At the extreme positions',
-        'At the mean (equilibrium) position',
-        'Halfway between mean and extreme',
-        'It is constant everywhere',
-      ],
-      correctIndex: 0,
-      subtopic: 'Oscillations & Waves',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'Since F = -k*x, force magnitude peaks where displacement x is maximum (extreme positions).',
-      keywords: ['shm', 'oscillations', 'waves', 'harmonic', 'pendulum'],
-    ),
-    const QuizQuestion(
-      id: 'p15',
-      question:
-          'In the photoelectric effect, increasing the intensity of light above threshold frequency increases:',
-      options: [
-        'The number of emitted photoelectrons per second (photocurrent)',
-        'The maximum kinetic energy of each photoelectron',
-        'The work function of the metal',
-        'The threshold wavelength',
-      ],
-      correctIndex: 0,
-      subtopic: 'Modern Physics',
-      skillType: 'Conceptual',
-      difficulty: 3,
-      explanation:
-          'Intensity controls photon count (current), whereas frequency determines maximum kinetic energy.',
-      keywords: ['modern', 'quantum', 'photoelectric', 'photon', 'atom', 'nuclei'],
-    ),
   ];
 
   static final List<QuizQuestion> _chemistryBank = [
-    const QuizQuestion(
-      id: 'c1',
-      question: 'Which quantum number determines the shape of an atomic orbital?',
-      options: [
-        'Azimuthal quantum number (l)',
-        'Principal quantum number (n)',
-        'Magnetic quantum number (m)',
-        'Spin quantum number (s)',
-      ],
-      correctIndex: 0,
-      subtopic: 'Atomic Structure',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'n gives shell/size, l gives subshell shape (s, p, d, f), m gives orientation, and s gives spin.',
-      keywords: ['atomic', 'structure', 'quantum', 'orbital', 'bohr'],
-    ),
-    const QuizQuestion(
-      id: 'c2',
-      question: 'Across a period from left to right in the periodic table, electronegativity generally:',
-      options: ['Increases', 'Decreases', 'Remains constant', 'First decreases then increases'],
-      correctIndex: 0,
-      subtopic: 'Periodic Trends',
-      skillType: 'Conceptual',
-      difficulty: 1,
-      explanation: 'Effective nuclear charge increases and atomic radius decreases across a period, pulling bonding electrons more strongly.',
-      keywords: ['periodic', 'trends', 'electronegativity', 'classification', 'elements'],
-    ),
     const QuizQuestion(
       id: 'c3',
       question: 'What is the hybridization of carbon in methane (CH4)?',
@@ -2011,22 +1883,6 @@ class _OfflineQuestionBank {
       keywords: ['bonding', 'chemical', 'hybridization', 'vsepr', 'molecular'],
     ),
     const QuizQuestion(
-      id: 'c4',
-      question: 'According to Le Chatelier\'s principle, increasing temperature shifts an endothermic equilibrium toward:',
-      options: [
-        'The products (forward direction)',
-        'The reactants (reverse direction)',
-        'No shift occurs',
-        'Only solid phases',
-      ],
-      correctIndex: 0,
-      subtopic: 'Chemical Equilibrium',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'Endothermic reactions absorb heat; adding heat drives equilibrium forward to consume the added heat.',
-      keywords: ['equilibrium', 'chatelier', 'reversible', 'ionic'],
-    ),
-    const QuizQuestion(
       id: 'c5',
       question: 'What is the pH of a 0.001 M strong monoprotic acid (HCl) solution at 25°C?',
       options: ['3', '1', '11', '4'],
@@ -2036,141 +1892,6 @@ class _OfflineQuestionBank {
       difficulty: 1,
       explanation: '[H+] = 10^-3 M, so pH = -log10(10^-3) = 3.',
       keywords: ['acid', 'base', 'ph', 'salt', 'ionic', 'equilibrium'],
-    ),
-    const QuizQuestion(
-      id: 'c6',
-      question: 'In a redox reaction, an oxidizing agent:',
-      options: [
-        'Gains electrons and gets reduced',
-        'Loses electrons and gets oxidized',
-        'Neither gains nor loses electrons',
-        'Increases its oxidation state',
-      ],
-      correctIndex: 0,
-      subtopic: 'Redox Reactions',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'An oxidizing agent oxidizes another species by accepting electrons, thereby reducing itself.',
-      keywords: ['redox', 'oxidation', 'reduction', 'electrochemistry'],
-    ),
-    const QuizQuestion(
-      id: 'c7',
-      question: 'Which factor changes the value of the equilibrium constant (K) for a given reaction?',
-      options: [
-        'Temperature only',
-        'Adding a catalyst',
-        'Changing initial reactant concentrations',
-        'Increasing total pressure at constant temperature',
-      ],
-      correctIndex: 0,
-      subtopic: 'Chemical Equilibrium',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Equilibrium constant K depends solely on temperature; catalysts only speed up reaching equilibrium.',
-      keywords: ['equilibrium', 'constant', 'kinetics'],
-    ),
-    const QuizQuestion(
-      id: 'c8',
-      question: 'Which intermolecular force explains the unusually high boiling point of water (H2O)?',
-      options: [
-        'Hydrogen bonding',
-        'London dispersion forces only',
-        'Metallic bonding',
-        'Ionic lattice energy',
-      ],
-      correctIndex: 0,
-      subtopic: 'Chemical Bonding',
-      skillType: 'Application',
-      difficulty: 1,
-      explanation: 'Strong hydrogen bonds between H and highly electronegative O require extra energy to break.',
-      keywords: ['bonding', 'hydrogen', 'intermolecular', 'states'],
-    ),
-    const QuizQuestion(
-      id: 'c9',
-      question: 'For a first-order reaction, the half-life (t_1/2) is:',
-      options: [
-        'Independent of initial reactant concentration',
-        'Directly proportional to initial concentration',
-        'Inversely proportional to initial concentration',
-        'Always equal to zero',
-      ],
-      correctIndex: 0,
-      subtopic: 'Chemical Kinetics',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'For first-order kinetics, t_1/2 = 0.693 / k, which does not depend on [A]0.',
-      keywords: ['kinetics', 'rate', 'order', 'half-life'],
-    ),
-    const QuizQuestion(
-      id: 'c10',
-      question: 'How many moles are present in 36 g of water (molar mass = 18 g/mol)?',
-      options: ['2 moles', '0.5 moles', '18 moles', '4 moles'],
-      correctIndex: 0,
-      subtopic: 'Mole Concept',
-      skillType: 'Problem Solving',
-      difficulty: 1,
-      explanation: 'Moles = mass / molar mass = 36 / 18 = 2 moles.',
-      keywords: ['mole', 'stoichiometry', 'basic', 'molar'],
-    ),
-    const QuizQuestion(
-      id: 'c11',
-      question: 'Which carbocation is the MOST stable in organic reactions?',
-      options: [
-        'Tertiary (3°) carbocation',
-        'Secondary (2°) carbocation',
-        'Primary (1°) carbocation',
-        'Methyl carbocation',
-      ],
-      correctIndex: 0,
-      subtopic: 'Organic Mechanisms',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Greater +I inductive effect and more hyperconjugation structures stabilize tertiary carbocations.',
-      keywords: ['organic', 'goc', 'carbocation', 'hydrocarbon', 'mechanism'],
-    ),
-    const QuizQuestion(
-      id: 'c12',
-      question: 'A reaction is spontaneous at constant T and P when Gibbs free energy change (Delta G) is:',
-      options: ['Negative (Delta G < 0)', 'Positive (Delta G > 0)', 'Zero (Delta G = 0)', 'Infinite'],
-      correctIndex: 0,
-      subtopic: 'Thermodynamics',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Delta G < 0 indicates a thermodynamically spontaneous process.',
-      keywords: ['thermodynamics', 'gibbs', 'enthalpy', 'entropy'],
-    ),
-    const QuizQuestion(
-      id: 'c13',
-      question: 'Which mechanism proceeds in a single concerted step with inversion of configuration?',
-      options: ['SN2', 'SN1', 'E1', 'Free radical substitution'],
-      correctIndex: 0,
-      subtopic: 'Organic Mechanisms',
-      skillType: 'Application',
-      difficulty: 3,
-      explanation: 'SN2 involves backside nucleophilic attack in one step, causing Walden inversion.',
-      keywords: ['organic', 'haloalkane', 'sn1', 'sn2', 'substitution', 'mechanism'],
-    ),
-    const QuizQuestion(
-      id: 'c14',
-      question: 'Adding a non-volatile solute to a pure solvent causes its boiling point to:',
-      options: ['Increase (boiling point elevation)', 'Decrease', 'Stay unchanged', 'Drop to freezing point'],
-      correctIndex: 0,
-      subtopic: 'Solutions & Colligative Properties',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'Non-volatile solutes lower vapor pressure, requiring a higher temperature to reach atmospheric pressure.',
-      keywords: ['solution', 'colligative', 'raoult', 'boiling', 'osmosis'],
-    ),
-    const QuizQuestion(
-      id: 'c15',
-      question: 'What is the oxidation state of Chromium (Cr) in K2Cr2O7?',
-      options: ['+6', '+3', '+7', '+4'],
-      correctIndex: 0,
-      subtopic: 'Redox Reactions',
-      skillType: 'Problem Solving',
-      difficulty: 3,
-      explanation: '2(+1) + 2x + 7(-2) = 0 => 2x = 12 => x = +6.',
-      keywords: ['redox', 'oxidation', 'd-block', 'chromium', 'coordination'],
     ),
   ];
 
@@ -2187,72 +1908,6 @@ class _OfflineQuestionBank {
       keywords: ['calculus', 'derivative', 'differentiation', 'differential'],
     ),
     const QuizQuestion(
-      id: 'm2',
-      question: 'For a quadratic equation ax^2 + bx + c = 0 to have real and equal roots, the discriminant (b^2 - 4ac) must be:',
-      options: ['Equal to 0', 'Strictly greater than 0', 'Strictly less than 0', 'Equal to 1'],
-      correctIndex: 0,
-      subtopic: 'Quadratic Equations',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'D = 0 gives a single repeated real root x = -b / (2a).',
-      keywords: ['quadratic', 'algebra', 'roots', 'polynomial', 'equation'],
-    ),
-    const QuizQuestion(
-      id: 'm3',
-      question: 'What is the value of sin^2(theta) + cos^2(theta) for any real angle theta?',
-      options: ['1', '0', '2', 'tan(theta)'],
-      correctIndex: 0,
-      subtopic: 'Trigonometry',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'This is the fundamental Pythagorean trigonometric identity.',
-      keywords: ['trigonometry', 'trig', 'sin', 'cos', 'identities'],
-    ),
-    const QuizQuestion(
-      id: 'm4',
-      question: 'If a square matrix A has determinant det(A) = 0, then matrix A is:',
-      options: ['Singular (not invertible)', 'Always invertible', 'An identity matrix', 'Always orthogonal'],
-      correctIndex: 0,
-      subtopic: 'Matrices & Determinants',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'A matrix inverse requires dividing by det(A); when det(A) = 0, no inverse exists.',
-      keywords: ['matrix', 'matrices', 'determinant', 'linear', 'algebra'],
-    ),
-    const QuizQuestion(
-      id: 'm5',
-      question: 'What is the value of lim (x -> 0) [sin(x) / x] (with x in radians)?',
-      options: ['1', '0', 'Infinity', 'Undefined'],
-      correctIndex: 0,
-      subtopic: 'Limits & Continuity',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Standard calculus limit: sin(x)/x approaches 1 as x approaches 0 in radians.',
-      keywords: ['limits', 'continuity', 'calculus'],
-    ),
-    const QuizQuestion(
-      id: 'm6',
-      question: 'Two fair dice are rolled once. What is the probability that the sum is 7?',
-      options: ['1/6', '1/12', '7/36', '1/9'],
-      correctIndex: 0,
-      subtopic: 'Probability',
-      skillType: 'Problem Solving',
-      difficulty: 2,
-      explanation: '6 outcomes out of 36 sum to 7: (1,6), (2,5), (3,4), (4,3), (5,2), (6,1) => 6/36 = 1/6.',
-      keywords: ['probability', 'dice', 'statistics', 'random'],
-    ),
-    const QuizQuestion(
-      id: 'm7',
-      question: 'If two non-zero vectors A and B are perpendicular, their dot product A . B equals:',
-      options: ['0', '1', '|A|*|B|', '-1'],
-      correctIndex: 0,
-      subtopic: 'Vectors',
-      skillType: 'Conceptual',
-      difficulty: 1,
-      explanation: 'A . B = |A||B|cos(90°) = 0.',
-      keywords: ['vector', 'vectors', '3d', 'dot', 'cross'],
-    ),
-    const QuizQuestion(
       id: 'm8',
       question: 'Evaluate the definite integral of 2x from x = 0 to x = 3:',
       options: ['9', '6', '18', '3'],
@@ -2262,88 +1917,6 @@ class _OfflineQuestionBank {
       difficulty: 2,
       explanation: 'Antiderivative of 2x is x^2; evaluated from 0 to 3 gives 3^2 - 0^2 = 9.',
       keywords: ['integral', 'integrals', 'integration', 'calculus'],
-    ),
-    const QuizQuestion(
-      id: 'm9',
-      question: 'A function f(x) has a local minimum at critical point x = c if f\'(c) = 0 and:',
-      options: ['f\'\'(c) > 0', 'f\'\'(c) < 0', 'f(c) = 0', 'f\'(x) is always negative'],
-      correctIndex: 0,
-      subtopic: 'Differential Calculus',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'Positive second derivative means concave upward, indicating a local minimum.',
-      keywords: ['calculus', 'maxima', 'minima', 'derivative', 'application'],
-    ),
-    const QuizQuestion(
-      id: 'm10',
-      question: 'What is the sum of the first 10 positive integers (1 + 2 + ... + 10)?',
-      options: ['55', '45', '50', '60'],
-      correctIndex: 0,
-      subtopic: 'Sequences & Series',
-      skillType: 'Problem Solving',
-      difficulty: 1,
-      explanation: 'Using n(n+1)/2 = 10 * 11 / 2 = 55.',
-      keywords: ['sequence', 'series', 'ap', 'gp', 'progression'],
-    ),
-    const QuizQuestion(
-      id: 'm11',
-      question: 'If log_10(x) = 2, what is the value of x?',
-      options: ['100', '20', '10', '1000'],
-      correctIndex: 0,
-      subtopic: 'Logarithms & Functions',
-      skillType: 'Problem Solving',
-      difficulty: 1,
-      explanation: 'log_10(x) = 2 translates to x = 10^2 = 100.',
-      keywords: ['logarithm', 'log', 'functions', 'algebra'],
-    ),
-    const QuizQuestion(
-      id: 'm12',
-      question: 'Two lines with slopes m1 and m2 (non-vertical) are perpendicular if and only if:',
-      options: ['m1 * m2 = -1', 'm1 = m2', 'm1 + m2 = 0', 'm1 * m2 = 1'],
-      correctIndex: 0,
-      subtopic: 'Coordinate Geometry',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Perpendicular lines have negative reciprocal slopes: m1 * m2 = -1.',
-      keywords: ['coordinate', 'geometry', 'straight', 'line', 'slope', 'circle'],
-    ),
-    const QuizQuestion(
-      id: 'm13',
-      question: 'If events A and B are independent, then P(A and B) equals:',
-      options: ['P(A) * P(B)', 'P(A) + P(B)', '0', 'P(A) - P(B)'],
-      correctIndex: 0,
-      subtopic: 'Probability',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Independence means one event does not alter the probability of the other: P(A ∩ B) = P(A)P(B).',
-      keywords: ['probability', 'bayes', 'independent', 'statistics'],
-    ),
-    const QuizQuestion(
-      id: 'm14',
-      question: 'How many ways can 4 distinct books be arranged on a shelf?',
-      options: ['24', '16', '12', '8'],
-      correctIndex: 0,
-      subtopic: 'Permutations & Combinations',
-      skillType: 'Problem Solving',
-      difficulty: 2,
-      explanation: '4! = 4 * 3 * 2 * 1 = 24 arrangements.',
-      keywords: ['permutation', 'combination', 'pnc', 'factorial', 'counting'],
-    ),
-    const QuizQuestion(
-      id: 'm15',
-      question: 'If f(x) is continuous on [a, b] and differentiable on (a, b), the Mean Value Theorem guarantees some c in (a, b) where:',
-      options: [
-        'f\'(c) = [f(b) - f(a)] / (b - a)',
-        'f\'(c) = 0 always',
-        'f(c) = 0 always',
-        'f\'\'(c) = f(b) - f(a)',
-      ],
-      correctIndex: 0,
-      subtopic: 'Differential Calculus',
-      skillType: 'Conceptual',
-      difficulty: 3,
-      explanation: 'MVT states instantaneous rate of change equals average rate of change at least once in (a, b).',
-      keywords: ['calculus', 'mean', 'value', 'differentiation', 'continuity'],
     ),
   ];
 
@@ -2359,170 +1932,6 @@ class _OfflineQuestionBank {
       explanation: 'Mitochondria house the electron transport chain and ATP synthase on their inner membrane.',
       keywords: ['cell', 'organelle', 'mitochondria', 'atp', 'respiration'],
     ),
-    const QuizQuestion(
-      id: 'b2',
-      question: 'During DNA replication, which enzyme synthesizes the new complementary DNA strand?',
-      options: ['DNA polymerase', 'RNA helicase', 'Amylase', 'Pepsin'],
-      correctIndex: 0,
-      subtopic: 'Molecular Genetics',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'DNA polymerase adds complementary deoxyribonucleotides in the 5\' to 3\' direction.',
-      keywords: ['dna', 'rna', 'genetics', 'molecular', 'replication'],
-    ),
-    const QuizQuestion(
-      id: 'b3',
-      question: 'In a monohybrid cross between two heterozygotes (Tt x Tt), what is the expected phenotypic ratio?',
-      options: ['3 : 1', '1 : 2 : 1', '9 : 3 : 3 : 1', '1 : 1'],
-      correctIndex: 0,
-      subtopic: 'Mendelian Genetics',
-      skillType: 'Problem Solving',
-      difficulty: 2,
-      explanation: 'Genotypes are 1 TT : 2 Tt : 1 tt, yielding 3 dominant : 1 recessive phenotype.',
-      keywords: ['genetics', 'mendel', 'inheritance', 'heredity', 'cross'],
-    ),
-    const QuizQuestion(
-      id: 'b4',
-      question: 'Where do the light-independent reactions (Calvin Cycle) of photosynthesis occur?',
-      options: ['Stroma of the chloroplast', 'Thylakoid lumen', 'Mitochondrial matrix', 'Nucleolus'],
-      correctIndex: 0,
-      subtopic: 'Plant Physiology',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Light reactions occur on thylakoid membranes; the Calvin cycle fixes CO2 in the stroma.',
-      keywords: ['plant', 'photosynthesis', 'chloroplast', 'calvin', 'physiology'],
-    ),
-    const QuizQuestion(
-      id: 'b5',
-      question: 'How do enzymes speed up biochemical reactions?',
-      options: [
-        'By lowering the activation energy barrier',
-        'By changing the overall Delta G of the reaction',
-        'By being permanently consumed during catalysis',
-        'By raising cellular temperature dramatically',
-      ],
-      correctIndex: 0,
-      subtopic: 'Biomolecules & Enzymes',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Enzymes stabilize the transition state to lower activation energy without altering thermodynamics.',
-      keywords: ['biomolecules', 'enzyme', 'protein', 'metabolism'],
-    ),
-    const QuizQuestion(
-      id: 'b6',
-      question: 'Which blood vessel carries oxygenated blood from the lungs back to the left atrium?',
-      options: ['Pulmonary vein', 'Pulmonary artery', 'Superior vena cava', 'Aorta'],
-      correctIndex: 0,
-      subtopic: 'Human Physiology',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Pulmonary veins are the exception among veins—they transport oxygen-rich blood to the heart.',
-      keywords: ['human', 'heart', 'circulation', 'blood', 'physiology'],
-    ),
-    const QuizQuestion(
-      id: 'b7',
-      question: 'Crossing over between homologous chromosomes occurs during which stage of meiosis?',
-      options: ['Prophase I', 'Metaphase II', 'Anaphase I', 'Telophase II'],
-      correctIndex: 0,
-      subtopic: 'Cell Division',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Genetic recombination occurs during pachytene of Prophase I.',
-      keywords: ['cell', 'cycle', 'division', 'mitosis', 'meiosis'],
-    ),
-    const QuizQuestion(
-      id: 'b8',
-      question: 'Which hormone lowers blood glucose levels by promoting cellular uptake of glucose?',
-      options: ['Insulin', 'Glucagon', 'Adrenaline', 'Cortisol'],
-      correctIndex: 0,
-      subtopic: 'Endocrine System',
-      skillType: 'Application',
-      difficulty: 1,
-      explanation: 'Beta cells of the pancreas secrete insulin to decrease blood sugar.',
-      keywords: ['endocrine', 'hormone', 'insulin', 'human', 'control'],
-    ),
-    const QuizQuestion(
-      id: 'b9',
-      question: 'In an energy pyramid of an ecosystem, roughly what percentage of energy transfers to the next trophic level?',
-      options: ['About 10%', 'About 50%', 'About 90%', '100%'],
-      correctIndex: 0,
-      subtopic: 'Ecology',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Lindeman\'s 10% law: ~90% is lost mostly as metabolic heat at each trophic transfer.',
-      keywords: ['ecology', 'ecosystem', 'environment', 'food', 'energy'],
-    ),
-    const QuizQuestion(
-      id: 'b10',
-      question: 'What happens to an animal cell placed in a strongly hypertonic salt solution?',
-      options: [
-        'Water moves out by osmosis and the cell shrinks',
-        'Water rushes in and the cell bursts',
-        'No net movement of water occurs',
-        'The cell immediately divides by mitosis',
-      ],
-      correctIndex: 0,
-      subtopic: 'Cell Biology',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'Water diffuses down its water potential gradient toward the higher solute concentration outside.',
-      keywords: ['cell', 'osmosis', 'membrane', 'transport'],
-    ),
-    const QuizQuestion(
-      id: 'b11',
-      question: 'Which type of RNA carries amino acids to the ribosome during translation?',
-      options: ['tRNA', 'mRNA', 'rRNA', 'snRNA'],
-      correctIndex: 0,
-      subtopic: 'Molecular Genetics',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Transfer RNA (tRNA) matches its anticodon to mRNA codons while delivering the corresponding amino acid.',
-      keywords: ['rna', 'dna', 'genetics', 'translation', 'protein'],
-    ),
-    const QuizQuestion(
-      id: 'b12',
-      question: 'Which part of the human brain primarily coordinates balance and fine muscular movements?',
-      options: ['Cerebellum', 'Medulla oblongata', 'Hypothalamus', 'Thalamus'],
-      correctIndex: 0,
-      subtopic: 'Nervous System',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'The cerebellum integrates sensory feedback for posture, balance, and precision motor control.',
-      keywords: ['nervous', 'brain', 'neural', 'human', 'control'],
-    ),
-    const QuizQuestion(
-      id: 'b13',
-      question: 'Natural selection acts directly on an organism\'s:',
-      options: ['Phenotype', 'Introns only', 'Individual silent mutations', 'Atomic composition'],
-      correctIndex: 0,
-      subtopic: 'Evolution',
-      skillType: 'Conceptual',
-      difficulty: 3,
-      explanation: 'Environmental pressures select expressed traits (phenotype), which shifts underlying allele frequencies.',
-      keywords: ['evolution', 'darwin', 'selection', 'speciation'],
-    ),
-    const QuizQuestion(
-      id: 'b14',
-      question: 'Which cells produce antibodies during the adaptive humoral immune response?',
-      options: ['B lymphocytes (plasma cells)', 'Red blood cells', 'Platelets', 'Neurons'],
-      correctIndex: 0,
-      subtopic: 'Immunology',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Activated B cells differentiate into plasma cells that secrete specific immunoglobulins.',
-      keywords: ['immunology', 'health', 'disease', 'antibody', 'immune'],
-    ),
-    const QuizQuestion(
-      id: 'b15',
-      question: 'In the kidney nephron, where does ultrafiltration of blood plasma take place?',
-      options: ['Glomerulus / Bowman\'s capsule', 'Collecting duct', 'Loop of Henle', 'Ureter'],
-      correctIndex: 0,
-      subtopic: 'Human Physiology',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'High glomerular capillary pressure forces water and small solutes into Bowman\'s capsule.',
-      keywords: ['kidney', 'excretion', 'nephron', 'human', 'physiology'],
-    ),
   ];
 
   static final List<QuizQuestion> _csBank = [
@@ -2537,204 +1946,9 @@ class _OfflineQuestionBank {
       explanation: 'Binary search halves the remaining search space on every comparison, taking at most log2(n) steps.',
       keywords: ['algorithm', 'search', 'binary', 'complexity', 'dsa', 'array'],
     ),
-    const QuizQuestion(
-      id: 'cs2',
-      question: 'Which data structure strictly follows Last-In, First-Out (LIFO) ordering?',
-      options: ['Stack', 'Queue', 'Hash Map', 'Binary Heap'],
-      correctIndex: 0,
-      subtopic: 'Data Structures',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Stacks push and pop from the same top end (LIFO); queues are FIFO.',
-      keywords: ['stack', 'queue', 'dsa', 'data', 'structures'],
-    ),
-    const QuizQuestion(
-      id: 'cs3',
-      question: 'What is the average-case lookup time complexity of a well-designed Hash Table?',
-      options: ['O(1)', 'O(log n)', 'O(n)', 'O(n^2)'],
-      correctIndex: 0,
-      subtopic: 'Data Structures',
-      skillType: 'Conceptual',
-      difficulty: 1,
-      explanation: 'Direct bucket indexing via a good hash function yields constant-time average lookup.',
-      keywords: ['hash', 'map', 'dsa', 'data', 'structures', 'complexity'],
-    ),
-    const QuizQuestion(
-      id: 'cs4',
-      question: 'Which traversal of a Binary Search Tree (BST) outputs all keys in sorted ascending order?',
-      options: ['In-order traversal', 'Pre-order traversal', 'Post-order traversal', 'Level-order traversal'],
-      correctIndex: 0,
-      subtopic: 'Trees & Graphs',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Visiting Left -> Root -> Right respects BST ordering and outputs sorted elements.',
-      keywords: ['tree', 'bst', 'binary', 'traversal', 'dsa'],
-    ),
-    const QuizQuestion(
-      id: 'cs5',
-      question: 'Which SQL clause filters grouped rows AFTER aggregation (such as COUNT or SUM)?',
-      options: ['HAVING', 'WHERE', 'ORDER BY', 'DISTINCT'],
-      correctIndex: 0,
-      subtopic: 'Databases & SQL',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'WHERE filters individual rows before GROUP BY; HAVING filters aggregated groups.',
-      keywords: ['sql', 'database', 'dbms', 'query'],
-    ),
-    const QuizQuestion(
-      id: 'cs6',
-      question: 'In Object-Oriented Programming, polymorphism allows:',
-      options: [
-        'A single interface or base reference to invoke different subclass implementations',
-        'A class to store only primitive integers',
-        'Eliminating all constructors from code',
-        'Running code without memory allocation',
-      ],
-      correctIndex: 0,
-      subtopic: 'OOP Concepts',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Polymorphism enables dynamic method dispatch across derived classes sharing an interface.',
-      keywords: ['oop', 'java', 'python', 'dart', 'class', 'inheritance'],
-    ),
-    const QuizQuestion(
-      id: 'cs7',
-      question: 'Which graph traversal algorithm guarantees the shortest path in an UNWEIGHTED graph?',
-      options: ['Breadth-First Search (BFS)', 'Depth-First Search (DFS)', 'Kruskal\'s Algorithm', 'Bubble Sort'],
-      correctIndex: 0,
-      subtopic: 'Trees & Graphs',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'BFS explores vertices level by level (minimum edge count first).',
-      keywords: ['graph', 'bfs', 'dfs', 'shortest', 'dsa', 'algorithm'],
-    ),
-    const QuizQuestion(
-      id: 'cs8',
-      question: 'What condition is required for Deadlock to occur in an Operating System?',
-      options: [
-        'Mutual exclusion, Hold & Wait, No Preemption, and Circular Wait simultaneously',
-        'Only high CPU usage',
-        'Having more than one thread in memory',
-        'Using virtual memory paging',
-      ],
-      correctIndex: 0,
-      subtopic: 'Operating Systems',
-      skillType: 'Conceptual',
-      difficulty: 3,
-      explanation: 'All four Coffman conditions must hold simultaneously for a deadlock to occur.',
-      keywords: ['os', 'operating', 'deadlock', 'process', 'thread'],
-    ),
-    const QuizQuestion(
-      id: 'cs9',
-      question: 'Which sorting algorithm guarantees O(n log n) worst-case time complexity?',
-      options: ['Merge Sort', 'Quick Sort (basic pivot)', 'Insertion Sort', 'Selection Sort'],
-      correctIndex: 0,
-      subtopic: 'Algorithms & Complexity',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Merge Sort always splits evenly and merges in linear time, guaranteeing O(n log n) even in worst case.',
-      keywords: ['sorting', 'algorithm', 'merge', 'quick', 'dsa'],
-    ),
-    const QuizQuestion(
-      id: 'cs10',
-      question: 'Which HTTP status code indicates that a resource was NOT found on the server?',
-      options: ['404', '200', '201', '500'],
-      correctIndex: 0,
-      subtopic: 'Networking & Web',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: '404 = Not Found, 200 = OK, 201 = Created, 500 = Internal Server Error.',
-      keywords: ['network', 'http', 'web', 'api', 'internet'],
-    ),
-    const QuizQuestion(
-      id: 'cs11',
-      question: 'In Dynamic Programming, what two properties must a problem satisfy?',
-      options: [
-        'Optimal substructure and overlapping subproblems',
-        'Sorted input and prime array length',
-        'Only greedy local choices',
-        'Zero recursion depth',
-      ],
-      correctIndex: 0,
-      subtopic: 'Dynamic Programming',
-      skillType: 'Conceptual',
-      difficulty: 3,
-      explanation: 'DP avoids recomputing overlapping subproblems by caching results built from optimal substructures.',
-      keywords: ['dp', 'dynamic', 'programming', 'algorithm', 'dsa'],
-    ),
-    const QuizQuestion(
-      id: 'cs12',
-      question: 'What is the main advantage of a Linked List over a fixed-size Array?',
-      options: [
-        'O(1) insertion/deletion when given the node reference without shifting elements',
-        'O(1) random index access',
-        'Better CPU cache locality',
-        'Lower memory overhead per element',
-      ],
-      correctIndex: 0,
-      subtopic: 'Data Structures',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'Linked lists update pointers directly instead of shifting contiguous memory blocks.',
-      keywords: ['linked', 'list', 'array', 'dsa', 'data'],
-    ),
-    const QuizQuestion(
-      id: 'cs13',
-      question: 'In database transactions, what does the "A" in ACID stand for?',
-      options: ['Atomicity', 'Asynchronous', 'Allocation', 'Authentication'],
-      correctIndex: 0,
-      subtopic: 'Databases & SQL',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'Atomicity ensures a transaction executes completely or rolls back completely—never halfway.',
-      keywords: ['dbms', 'database', 'sql', 'acid', 'transaction'],
-    ),
-    const QuizQuestion(
-      id: 'cs14',
-      question: 'In Flutter, which widget rebuilds its UI when mutable internal state changes via setState()?',
-      options: ['StatefulWidget', 'StatelessWidget', 'SizedBox', 'Spacer'],
-      correctIndex: 0,
-      subtopic: 'App Architecture',
-      skillType: 'Application',
-      difficulty: 1,
-      explanation: 'StatefulWidget pairs with a persistent State object that triggers rebuilds via setState().',
-      keywords: ['flutter', 'dart', 'mobile', 'widget'],
-    ),
-    const QuizQuestion(
-      id: 'cs15',
-      question: 'Why does TCP provide reliable delivery while UDP does not?',
-      options: [
-        'TCP uses handshakes, sequence numbers, acknowledgments, and retransmission',
-        'TCP compresses all packets to 1 byte',
-        'UDP cannot send packets over Wi-Fi',
-        'TCP bypasses the IP layer entirely',
-      ],
-      correctIndex: 0,
-      subtopic: 'Networking & Web',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'TCP tracks ordered delivery and retransmits lost packets; UDP prioritizes minimal latency.',
-      keywords: ['network', 'tcp', 'udp', 'protocol', 'computer'],
-    ),
   ];
 
   static final List<QuizQuestion> _humanitiesBank = [
-    const QuizQuestion(
-      id: 'h1',
-      question: 'What is the primary distinction between a Primary Source and a Secondary Source in historical analysis?',
-      options: [
-        'A primary source is created during the period studied; a secondary source analyzes it later',
-        'Primary sources are always modern textbooks',
-        'Secondary sources are never written by historians',
-        'Primary sources cannot contain bias',
-      ],
-      correctIndex: 0,
-      subtopic: 'Historical Methodology',
-      skillType: 'Conceptual',
-      difficulty: 1,
-      explanation: 'Primary sources are contemporaneous accounts/artifacts; secondary sources interpret primary evidence.',
-      keywords: ['history', 'source', 'historiography', 'modern'],
-    ),
     const QuizQuestion(
       id: 'h2',
       question: 'In a democratic system, the principle of "Separation of Powers" divides government authority among:',
@@ -2750,204 +1964,6 @@ class _OfflineQuestionBank {
       difficulty: 1,
       explanation: 'Dividing law-making, execution, and judicial review prevents concentration of power.',
       keywords: ['polity', 'constitution', 'civics', 'democracy', 'parliament'],
-    ),
-    const QuizQuestion(
-      id: 'h3',
-      question: 'In economics, if demand for a good rises sharply while supply stays fixed in the short run, equilibrium price will:',
-      options: ['Increase', 'Decrease', 'Stay fixed', 'Drop to zero'],
-      correctIndex: 0,
-      subtopic: 'Microeconomics',
-      skillType: 'Application',
-      difficulty: 1,
-      explanation: 'A rightward shift in demand against fixed supply creates excess demand, driving price upward.',
-      keywords: ['economics', 'micro', 'demand', 'supply', 'market'],
-    ),
-    const QuizQuestion(
-      id: 'h4',
-      question: 'What does Gross Domestic Product (GDP) measure?',
-      options: [
-        'Total monetary value of all final goods and services produced within a country\'s borders in a period',
-        'Only government tax revenue collected in a year',
-        'Total foreign aid received by a nation',
-        'The average savings account balance of households',
-      ],
-      correctIndex: 0,
-      subtopic: 'Macroeconomics',
-      skillType: 'Recall',
-      difficulty: 1,
-      explanation: 'GDP counts final domestic output to avoid double-counting intermediate goods.',
-      keywords: ['economics', 'macro', 'gdp', 'national', 'income'],
-    ),
-    const QuizQuestion(
-      id: 'h5',
-      question: 'Which geographical factor most directly determines a region\'s average solar insolation and climate zone?',
-      options: ['Latitude', 'Longitude', 'Time zone boundary', 'Political borders'],
-      correctIndex: 0,
-      subtopic: 'Physical Geography',
-      skillType: 'Conceptual',
-      difficulty: 1,
-      explanation: 'Latitude controls the angle of incoming sunlight and seasonal day length.',
-      keywords: ['geography', 'climate', 'latitude', 'earth'],
-    ),
-    const QuizQuestion(
-      id: 'h6',
-      question: 'What is "Inflation" in macroeconomics?',
-      options: [
-        'A sustained rise in the general price level reducing purchasing power of money',
-        'A single store raising the price of one product for a weekend',
-        'An increase in exports over imports',
-        'A drop in unemployment to zero',
-      ],
-      correctIndex: 0,
-      subtopic: 'Macroeconomics',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Inflation reflects economy-wide upward price pressure across a broad basket of goods.',
-      keywords: ['economics', 'inflation', 'macro', 'money', 'banking'],
-    ),
-    const QuizQuestion(
-      id: 'h7',
-      question: 'Why is "Judicial Review" considered a cornerstone of constitutional democracy?',
-      options: [
-        'It empowers courts to strike down laws or executive actions that violate the Constitution',
-        'It allows judges to campaign in elections',
-        'It replaces Parliament in drafting annual budgets',
-        'It removes all fundamental rights during peacetime',
-      ],
-      correctIndex: 0,
-      subtopic: 'Polity & Governance',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'Judicial review safeguards constitutional supremacy and fundamental citizen rights.',
-      keywords: ['polity', 'judiciary', 'constitution', 'rights', 'court'],
-    ),
-    const QuizQuestion(
-      id: 'h8',
-      question: 'In geography, monsoon winds reverse direction seasonally primarily because of:',
-      options: [
-        'Differential heating and cooling of landmass and adjacent oceans',
-        'Tidal pull of the Moon alone',
-        'Earthquake activity along coastlines',
-        'Changes in Earth\'s rotational speed',
-      ],
-      correctIndex: 0,
-      subtopic: 'Physical Geography',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Land heats and cools faster than sea, creating seasonal low/high pressure gradients that drive wind reversal.',
-      keywords: ['geography', 'monsoon', 'climate', 'winds', 'india'],
-    ),
-    const QuizQuestion(
-      id: 'h9',
-      question: 'In history, what distinguishes a "Revolution" from a routine political reform?',
-      options: [
-        'A fundamental transformation of political, social, or economic structures',
-        'Passing a minor tax amendment',
-        'Holding a scheduled municipal election',
-        'Signing a bilateral trade treaty',
-      ],
-      correctIndex: 0,
-      subtopic: 'Modern History',
-      skillType: 'Conceptual',
-      difficulty: 2,
-      explanation: 'Revolutions overturn foundational institutions or power structures rather than making incremental tweaks.',
-      keywords: ['history', 'revolution', 'french', 'russian', 'modern'],
-    ),
-    const QuizQuestion(
-      id: 'h10',
-      question: 'What is "Opportunity Cost" in economic decision-making?',
-      options: [
-        'The value of the next best alternative foregone when making a choice',
-        'The total money printed by a central bank',
-        'Only the out-of-pocket cash expense on a receipt',
-        'Fixed overhead cost that cannot be recovered',
-      ],
-      correctIndex: 0,
-      subtopic: 'Microeconomics',
-      skillType: 'Application',
-      difficulty: 2,
-      explanation: 'Every scarce resource allocation sacrifices the value of the best unchosen alternative.',
-      keywords: ['economics', 'opportunity', 'cost', 'micro'],
-    ),
-    const QuizQuestion(
-      id: 'h11',
-      question: 'Which tool is used by a Central Bank to curb high inflation?',
-      options: [
-        'Raising policy interest rates to cool borrowing and spending',
-        'Printing unlimited currency notes',
-        'Cutting interest rates to zero immediately',
-        'Eliminating bank reserve requirements',
-      ],
-      correctIndex: 0,
-      subtopic: 'Macroeconomics',
-      skillType: 'Application',
-      difficulty: 3,
-      explanation: 'Higher interest rates reduce credit growth and aggregate demand, easing inflationary pressure.',
-      keywords: ['economics', 'rbi', 'monetary', 'inflation', 'banking'],
-    ),
-    const QuizQuestion(
-      id: 'h12',
-      question: 'In a Federal system of government, sovereignty and powers are:',
-      options: [
-        'Constitutionally divided between a national government and regional/state governments',
-        'Held exclusively by a single monarch',
-        'Controlled only by city mayors',
-        'Undefined and altered daily without law',
-      ],
-      correctIndex: 0,
-      subtopic: 'Polity & Governance',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Federalism establishes dual levels of government with constitutionally demarcated jurisdictions.',
-      keywords: ['polity', 'federalism', 'constitution', 'civics'],
-    ),
-    const QuizQuestion(
-      id: 'h13',
-      question: 'Which plate tectonic boundary is most closely associated with forming high fold mountain ranges like the Himalayas?',
-      options: [
-        'Convergent continental-continental boundary',
-        'Divergent mid-ocean ridge',
-        'Transform fault boundary',
-        'Passive coastal plain',
-      ],
-      correctIndex: 0,
-      subtopic: 'Physical Geography',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Colliding continental plates crumple and uplift crust into massive fold mountains.',
-      keywords: ['geography', 'plate', 'tectonic', 'himalaya', 'mountain'],
-    ),
-    const QuizQuestion(
-      id: 'h14',
-      question: 'When evaluating historical causation, what is the error of confusing correlation with causation?',
-      options: [
-        'Assuming Event A caused Event B merely because A happened before B',
-        'Cross-checking two independent archives',
-        'Analyzing economic and social factors together',
-        'Citing dates accurately in chronological order',
-      ],
-      correctIndex: 0,
-      subtopic: 'Historical Methodology',
-      skillType: 'Problem Solving',
-      difficulty: 3,
-      explanation: 'Chronological sequence alone does not prove causal mechanism without supporting evidence.',
-      keywords: ['history', 'causation', 'empire', 'war'],
-    ),
-    const QuizQuestion(
-      id: 'h15',
-      question: 'What does a "Fiscal Deficit" indicate about a government\'s annual budget?',
-      options: [
-        'Total government expenditure exceeds total non-borrowing receipts',
-        'Exports exceed imports',
-        'Tax collections exceed total spending',
-        'Inflation has fallen below zero',
-      ],
-      correctIndex: 0,
-      subtopic: 'Macroeconomics',
-      skillType: 'Recall',
-      difficulty: 2,
-      explanation: 'Fiscal deficit represents the government\'s total borrowing requirement for the fiscal year.',
-      keywords: ['economics', 'fiscal', 'budget', 'macro'],
     ),
   ];
 }
