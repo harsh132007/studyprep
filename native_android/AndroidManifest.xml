@@ -1,14 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Internet access for AI Topic-Specific Question Engine -->
+    <!-- Internet access for AI Topic-Specific Question Engine & Google Sheet Sync -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Auto Do Not Disturb permission -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- List installed apps for Allowed Apps picker -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <!-- Study Mode live notification & completion alert -->
+    <!-- Study Mode alerts, Daily Study Reminders & 24h Inactivity Reminders -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps Daily & 24h Inactivity Reminders scheduled after device reboot -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Un-bypassable Lock Shield Overlay & instant snap-back on Android 10-15 / HyperOS -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- HyperOS-proof foreground app monitor -->
@@ -70,6 +72,21 @@
         <receiver
             android:name=".StudyEndReceiver"
             android:exported="false" />
+
+        <!-- Daily Study Reminder & 24-Hour Inactivity Reminder Receiver -->
+        <receiver
+            android:name=".StudyReminderReceiver"
+            android:exported="false" />
+
+        <!-- Re-arms reminders automatically after device reboot or app update -->
+        <receiver
+            android:name=".BootReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <meta-data
             android:name="flutterEmbedding"
