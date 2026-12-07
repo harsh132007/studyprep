@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
+import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 
 class PlannerScreen extends StatefulWidget {
@@ -9,6 +10,7 @@ class PlannerScreen extends StatefulWidget {
   final SyllabusController syllabus;
   final PlannerController planner;
   final VoidCallback onStartStudyMode;
+  final void Function(StudyFocusTarget target)? onStartStudyWithTarget;
 
   const PlannerScreen({
     super.key,
@@ -16,6 +18,7 @@ class PlannerScreen extends StatefulWidget {
     required this.syllabus,
     required this.planner,
     required this.onStartStudyMode,
+    this.onStartStudyWithTarget,
   });
 
   @override
@@ -38,6 +41,24 @@ class _PlannerScreenState extends State<PlannerScreen> {
   void initState() {
     super.initState();
     _selectedDate = widget.planner.todayDate;
+  }
+
+  void _launchTaskInStudyMode(PlannedTask task) {
+    final target = StudyFocusTarget(
+      subject: task.subjectName,
+      chapter: task.chapterTitle,
+      topic: task.title,
+      durationMinutes: task.durationMinutes,
+      plannerTaskId: task.id,
+      subjectId: task.subjectId,
+      chapterId: task.chapterId,
+      topicId: task.topicId,
+    );
+    if (widget.onStartStudyWithTarget != null) {
+      widget.onStartStudyWithTarget!(target);
+    } else {
+      widget.onStartStudyMode();
+    }
   }
 
   String _formatMinutes(int mins) {
@@ -112,10 +133,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
         return AppStatusColors.danger;
     }
   }
-
-  // ==========================================================================
-  // DIALOGS: AUTO-PLAN, PLAN RULES CUSTOMIZATION, ADD / EDIT TASK
-  // ==========================================================================
 
   Future<void> _handleAutoGenerate() async {
     final bool? keepManual = await showDialog<bool>(
@@ -310,7 +327,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       spacing: 6,
                       runSpacing: 6,
                       children: List.generate(7, (idx) {
-                        final int weekdayNum = idx + 1; // 1=Mon..7=Sun
+                        final int weekdayNum = idx + 1;
                         final bool isRest = restDays.contains(weekdayNum);
                         return FilterChip(
                           label: Text(_weekdayShorts[idx]),
@@ -591,7 +608,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   if (existing == null) {
                     widget.planner.addTask(
                       date: chosenDate,
-                      timeSlot: timeSlot.trim().isEmpty ? '09:00 AM' : timeSlot.trim(),
+                      timeSlot:
+                          timeSlot.trim().isEmpty ? '09:00 AM' : timeSlot.trim(),
                       subjectName: subjectName,
                       chapterTitle: chapterTitle,
                       title: title,
@@ -607,7 +625,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     widget.planner.updateTask(
                       taskId: existing.id,
                       date: chosenDate,
-                      timeSlot: timeSlot.trim().isEmpty ? '09:00 AM' : timeSlot.trim(),
+                      timeSlot:
+                          timeSlot.trim().isEmpty ? '09:00 AM' : timeSlot.trim(),
                       subjectName: subjectName,
                       chapterTitle: chapterTitle,
                       title: title,
@@ -627,10 +646,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
       ),
     );
   }
-
-  // ==========================================================================
-  // MAIN BUILD
-  // ==========================================================================
 
   @override
   Widget build(BuildContext context) {
@@ -670,7 +685,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. TOP PLANNER HEADER + FEASIBILITY ANALYTICS CARD
                       _buildFeasibilityCard(
                         palette: palette,
                         primary: primary,
@@ -680,8 +694,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         isWide: isWide,
                       ),
                       const SizedBox(height: 16),
-
-                      // 2. OVERDUE SMART RESCHEDULE BANNER (IF ANY MISSED TASKS)
                       if (overdue.isNotEmpty) ...[
                         _buildOverdueBanner(
                           palette: palette,
@@ -690,16 +702,12 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         ),
                         const SizedBox(height: 16),
                       ],
-
-                      // 3. 14-DAY INTERACTIVE CALENDAR STRIP
                       _buildDateStrip(
                         palette: palette,
                         primary: primary,
                         pl: pl,
                       ),
                       const SizedBox(height: 16),
-
-                      // 4. SELECTED DAY WORKSPACE (SCHEDULE + CAPACITY ANALYTICS)
                       if (isWide)
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -939,7 +947,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
       height: 86,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: 15, // Yesterday + Today + next 13 days
+        itemCount: 15,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           final DateTime date = start.add(Duration(days: index));
@@ -992,7 +1000,9 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   Text(
                     isRestDay
                         ? 'Rest'
-                        : (plannedMins == 0 ? 'Open' : _formatMinutes(plannedMins)),
+                        : (plannedMins == 0
+                            ? 'Open'
+                            : _formatMinutes(plannedMins)),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1318,7 +1328,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           if (!task.isCompleted)
                             IconButton.filledTonal(
                               tooltip: 'Focus in Study Mode',
-                              onPressed: widget.onStartStudyMode,
+                              onPressed: () => _launchTaskInStudyMode(task),
                               icon: const Icon(Icons.play_arrow_rounded,
                                   size: 19),
                             ),
