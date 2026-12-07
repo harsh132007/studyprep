@@ -14,6 +14,7 @@ class QuizQuestion {
   final String skillType; // Conceptual, Application, Recall, Problem Solving
   final int difficulty; // 1 = Easy, 2 = Medium, 3 = Hard
   final String explanation;
+  final List<String> keywords;
 
   const QuizQuestion({
     required this.id,
@@ -24,7 +25,28 @@ class QuizQuestion {
     required this.skillType,
     required this.difficulty,
     required this.explanation,
+    this.keywords = const [],
   });
+
+  /// Returns a copy with options randomly shuffled and correctIndex updated.
+  QuizQuestion shuffled(Random rng) {
+    if (options.length < 2) return this;
+    final List<int> indices = List<int>.generate(options.length, (i) => i);
+    indices.shuffle(rng);
+    final List<String> newOptions = indices.map((i) => options[i]).toList();
+    final int newCorrect = indices.indexOf(correctIndex);
+    return QuizQuestion(
+      id: id,
+      question: question,
+      options: newOptions,
+      correctIndex: newCorrect < 0 ? 0 : newCorrect,
+      subtopic: subtopic,
+      skillType: skillType,
+      difficulty: difficulty,
+      explanation: explanation,
+      keywords: keywords,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -45,11 +67,11 @@ class QuizQuestion {
     while (rawOptions.length < 4) {
       rawOptions.add('Option ${rawOptions.length + 1}');
     }
-    final int idx = (json['correctIndex'] is int)
-        ? (json['correctIndex'] as int).clamp(0, rawOptions.length - 1)
+    final int idx = (json['correctIndex'] is num)
+        ? (json['correctIndex'] as num).toInt().clamp(0, rawOptions.length - 1)
         : 0;
-    final int diff = (json['difficulty'] is int)
-        ? (json['difficulty'] as int).clamp(1, 3)
+    final int diff = (json['difficulty'] is num)
+        ? (json['difficulty'] as num).toInt().clamp(1, 3)
         : 2;
 
     return QuizQuestion(
@@ -97,8 +119,8 @@ class QuestionAttempt {
       question: QuizQuestion.fromJson(
         Map<String, dynamic>.from(json['question'] as Map),
       ),
-      selectedIndex: json['selectedIndex'] as int?,
-      timeSpentSeconds: (json['timeSpentSeconds'] as int?) ?? 0,
+      selectedIndex: (json['selectedIndex'] as num?)?.toInt(),
+      timeSpentSeconds: (json['timeSpentSeconds'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -136,8 +158,8 @@ class WeakAreaInsight {
     return WeakAreaInsight(
       areaName: (json['areaName'] ?? '').toString(),
       category: (json['category'] ?? 'Subtopic').toString(),
-      correctCount: (json['correctCount'] as int?) ?? 0,
-      totalCount: (json['totalCount'] as int?) ?? 1,
+      correctCount: (json['correctCount'] as num?)?.toInt() ?? 0,
+      totalCount: (json['totalCount'] as num?)?.toInt() ?? 1,
       accuracyPercent: ((json['accuracyPercent'] as num?) ?? 0).toDouble(),
       severity: (json['severity'] ?? 'Moderate').toString(),
       advice: (json['advice'] ?? '').toString(),
@@ -219,11 +241,11 @@ class AssessmentReport {
       completedAt:
           DateTime.tryParse((json['completedAt'] ?? '').toString()) ??
               DateTime.now(),
-      studiedMinutes: (json['studiedMinutes'] as int?) ?? 25,
-      totalQuestions: (json['totalQuestions'] as int?) ?? 10,
-      correctCount: (json['correctCount'] as int?) ?? 0,
-      wrongCount: (json['wrongCount'] as int?) ?? 0,
-      skippedCount: (json['skippedCount'] as int?) ?? 0,
+      studiedMinutes: (json['studiedMinutes'] as num?)?.toInt() ?? 25,
+      totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 10,
+      correctCount: (json['correctCount'] as num?)?.toInt() ?? 0,
+      wrongCount: (json['wrongCount'] as num?)?.toInt() ?? 0,
+      skippedCount: (json['skippedCount'] as num?)?.toInt() ?? 0,
       accuracyPercent: ((json['accuracyPercent'] as num?) ?? 0).toDouble(),
       ratingOutOf10: ((json['ratingOutOf10'] as num?) ?? 1.0).toDouble(),
       masteryLabel: (json['masteryLabel'] ?? 'Developing').toString(),
@@ -231,10 +253,12 @@ class AssessmentReport {
           ((json['avgSecondsPerQuestion'] as num?) ?? 0).toDouble(),
       usedAiEngine: (json['usedAiEngine'] as bool?) ?? false,
       attempts: (json['attempts'] as List<dynamic>? ?? [])
-          .map((e) => QuestionAttempt.fromJson(Map<String, dynamic>.from(e as Map)))
+          .map((e) =>
+              QuestionAttempt.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       weakAreas: (json['weakAreas'] as List<dynamic>? ?? [])
-          .map((e) => WeakAreaInsight.fromJson(Map<String, dynamic>.from(e as Map)))
+          .map((e) =>
+              WeakAreaInsight.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       strongAreas: (json['strongAreas'] as List<dynamic>? ?? [])
           .map((e) => e.toString())
@@ -249,13 +273,22 @@ class AssessmentReport {
 class GeneratedQuizResult {
   final List<QuizQuestion> questions;
   final bool usedAiEngine;
+  final String engineLabel;
   final String? noticeMessage;
 
   const GeneratedQuizResult({
     required this.questions,
     required this.usedAiEngine,
+    required this.engineLabel,
     this.noticeMessage,
   });
+}
+
+class ApiKeyTestResult {
+  final bool ok;
+  final String message;
+
+  const ApiKeyTestResult({required this.ok, required this.message});
 }
 
 /// Evaluates student answers, calculates a 1.0–10.0 topic rating,
@@ -314,19 +347,18 @@ class AssessmentAnalyzer {
     final double weightedRatio = maxWeight > 0 ? (earnedWeight / maxWeight) : 0;
     final double avgSec = totalSeconds / total;
 
-    // Speed & decisiveness factor (0.0 to 1.0)
     double paceFactor = 1.0;
     if (avgSec > 60) {
       paceFactor = 0.72;
     } else if (avgSec > 40) {
       paceFactor = 0.85;
     } else if (avgSec < 4 && accuracyRatio < 0.7) {
-      paceFactor = 0.65; // guessing too fast
+      paceFactor = 0.65;
     }
 
-    // Blended mastery ratio -> mapped strictly onto 1.0 to 10.0 scale
-    final double composite =
-        (accuracyRatio * 0.68) + (weightedRatio * 0.22) + (paceFactor * accuracyRatio * 0.10);
+    final double composite = (accuracyRatio * 0.68) +
+        (weightedRatio * 0.22) +
+        (paceFactor * accuracyRatio * 0.10);
     final double rawRating = 1.0 + (composite.clamp(0.0, 1.0) * 9.0);
     final double ratingOutOf10 = double.parse(
       rawRating.clamp(1.0, 10.0).toStringAsFixed(1),
@@ -337,13 +369,13 @@ class AssessmentAnalyzer {
     final List<WeakAreaInsight> weakAreas = [];
     final List<String> strongAreas = [];
 
-    // Analyze Subtopics
     bySubtopic.forEach((String subtopic, List<QuestionAttempt> list) {
       final int subCorrect = list.where((e) => e.isCorrect).length;
       final double subAcc = (subCorrect / list.length) * 100.0;
       if (subAcc < 70.0) {
-        final String severity =
-            subAcc < 40.0 ? 'Critical' : (subAcc < 60.0 ? 'Moderate' : 'Watch');
+        final String severity = subAcc < 40.0
+            ? 'Critical'
+            : (subAcc < 60.0 ? 'Moderate' : 'Watch');
         weakAreas.add(
           WeakAreaInsight(
             areaName: subtopic,
@@ -362,7 +394,6 @@ class AssessmentAnalyzer {
       }
     });
 
-    // Analyze Skill Categories
     bySkill.forEach((String skill, List<QuestionAttempt> list) {
       final int skillCorrect = list.where((e) => e.isCorrect).length;
       final double skillAcc = (skillCorrect / list.length) * 100.0;
@@ -386,7 +417,6 @@ class AssessmentAnalyzer {
 
     weakAreas.sort((a, b) => a.accuracyPercent.compareTo(b.accuracyPercent));
 
-    // Build Concrete Improvement Steps
     final List<String> improvementSteps = [];
 
     final List<WeakAreaInsight> weakSubtopics =
@@ -404,7 +434,7 @@ class AssessmentAnalyzer {
     final List<WeakAreaInsight> weakSkills =
         weakAreas.where((w) => w.category == 'Skill').toList();
     for (final WeakAreaInsight ws in weakSkills.take(2)) {
-      improvementSteps.add('${ws.areaName} Gap:${ws.advice}');
+      improvementSteps.add('${ws.areaName} Gap: ${ws.advice}');
     }
 
     if (rushedWrongCount >= 2) {
@@ -430,9 +460,8 @@ class AssessmentAnalyzer {
         'Excellent mastery of "$chapter"! Lock it into long-term memory with a quick 10-minute spaced-repetition review in 3 days and try Exam-Level difficulty next.',
       );
     } else {
-      final int recMinutes = ratingOutOf10 < 5.0
-          ? 35
-          : (ratingOutOf10 < 7.5 ? 20 : 12);
+      final int recMinutes =
+          ratingOutOf10 < 5.0 ? 35 : (ratingOutOf10 < 7.5 ? 20 : 12);
       improvementSteps.add(
         'Recommended Next Step: Spend ~$recMinutes minutes revising the highlighted wrong answers below, then retake a fresh 10–15 question test to push "$chapter" above 8.5/10.',
       );
@@ -568,67 +597,217 @@ class AssessmentStore extends ChangeNotifier {
   }
 }
 
-/// Generates 10–15 targeted MCQs via Gemini AI (when key is set)
-/// or falls back seamlessly to the built-in Smart Offline Question Engine.
+/// 3-Tier Topic-Accurate Quiz Engine:
+/// 1) Gemini AI (100% tailored to ANY chapter/topic/notes/exam level)
+/// 2) Offline Notes-to-MCQ Extractor (turns student's pasted notes into exact chapter MCQs)
+/// 3) Chapter-Filtered Offline Bank (strict chapter keyword scoring + shuffled options)
 class QuizGeneratorService {
+  static const List<String> _geminiModels = [
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-2.5-flash-lite',
+  ];
+
+  static Future<ApiKeyTestResult> testGeminiKey(String rawKey) async {
+    final String key = rawKey.trim();
+    if (key.isEmpty) {
+      return const ApiKeyTestResult(
+        ok: false,
+        message: 'Please paste a Gemini API key first.',
+      );
+    }
+
+    String lastError = 'Could not reach Gemini API.';
+    for (final String model in _geminiModels) {
+      final HttpClient client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 12);
+      try {
+        final Uri uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key',
+        );
+        final HttpClientRequest req = await client.postUrl(uri);
+        req.headers.contentType = ContentType.json;
+        req.write(
+          jsonEncode({
+            'contents': [
+              {
+                'parts': [
+                  {'text': 'Reply with OK'}
+                ]
+              }
+            ],
+          }),
+        );
+        final HttpClientResponse res =
+            await req.close().timeout(const Duration(seconds: 15));
+        final String body = await res.transform(utf8.decoder).join();
+        if (res.statusCode == 200) {
+          return ApiKeyTestResult(
+            ok: true,
+            message: 'Connected! Ready to generate exact chapter tests ($model).',
+          );
+        }
+        lastError = _extractApiError(body, res.statusCode);
+        if (res.statusCode == 400 || res.statusCode == 403) {
+          // Invalid API key — no need to try other models
+          break;
+        }
+      } on SocketException {
+        lastError = 'No internet connection on this tablet.';
+        break;
+      } catch (e) {
+        lastError = e.toString().replaceAll('Exception: ', '');
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    return ApiKeyTestResult(ok: false, message: lastError);
+  }
+
   static Future<GeneratedQuizResult> generateQuiz({
     required String subject,
     required String chapter,
     required String subtopicsInput,
+    required String studyNotesInput,
+    required String examLevel,
     required int questionCount,
     required String difficultyMode,
     required String apiKey,
   }) async {
     final int safeCount = questionCount.clamp(10, 15);
     final String cleanKey = apiKey.trim();
+    final Random rng = Random();
 
+    // TIER 1: Gemini AI Engine (Exact chapter questions for literally ANY chapter!)
     if (cleanKey.isNotEmpty) {
+      String? aiError;
       try {
         final List<QuizQuestion> aiQuestions = await _generateWithGemini(
           apiKey: cleanKey,
           subject: subject,
           chapter: chapter,
           subtopicsInput: subtopicsInput,
+          studyNotesInput: studyNotesInput,
+          examLevel: examLevel,
           questionCount: safeCount,
           difficultyMode: difficultyMode,
         );
         if (aiQuestions.length >= 10) {
+          final List<QuizQuestion> shuffled =
+              aiQuestions.take(safeCount).map((q) => q.shuffled(rng)).toList();
           return GeneratedQuizResult(
-            questions: aiQuestions.take(safeCount).toList(),
+            questions: shuffled,
             usedAiEngine: true,
+            engineLabel: 'AI Custom Chapter Test',
           );
         }
       } catch (e) {
-        final List<QuizQuestion> fallback = _OfflineQuestionBank.buildQuestions(
-          subject: subject,
-          chapter: chapter,
-          subtopicsInput: subtopicsInput,
-          count: safeCount,
-          difficultyMode: difficultyMode,
-        );
+        aiError = e.toString().replaceAll('Exception: ', '');
+      }
+
+      // If AI failed, still try Offline Notes first, then Offline Bank
+      final GeneratedQuizResult fallback = _buildOfflineBestMatch(
+        subject: subject,
+        chapter: chapter,
+        subtopicsInput: subtopicsInput,
+        studyNotesInput: studyNotesInput,
+        count: safeCount,
+        difficultyMode: difficultyMode,
+        rng: rng,
+      );
+      return GeneratedQuizResult(
+        questions: fallback.questions,
+        usedAiEngine: false,
+        engineLabel: fallback.engineLabel,
+        noticeMessage:
+            'AI connection failed ($aiError). Using ${fallback.engineLabel}.',
+      );
+    }
+
+    // TIER 2 & 3: Offline Notes-to-Quiz OR Chapter-Filtered Offline Bank
+    return _buildOfflineBestMatch(
+      subject: subject,
+      chapter: chapter,
+      subtopicsInput: subtopicsInput,
+      studyNotesInput: studyNotesInput,
+      count: safeCount,
+      difficultyMode: difficultyMode,
+      rng: rng,
+    );
+  }
+
+  static GeneratedQuizResult _buildOfflineBestMatch({
+    required String subject,
+    required String chapter,
+    required String subtopicsInput,
+    required String studyNotesInput,
+    required int count,
+    required String difficultyMode,
+    required Random rng,
+  }) {
+    // TIER 2: If student pasted their own chapter notes, generate exact questions from those notes!
+    if (studyNotesInput.trim().length >= 60) {
+      final List<QuizQuestion> notesQs = _OfflineNotesQuizBuilder.fromNotes(
+        chapter: chapter,
+        subtopicsInput: subtopicsInput,
+        notes: studyNotesInput,
+        targetCount: count,
+        rng: rng,
+      );
+      if (notesQs.length >= 4) {
+        final List<QuizQuestion> combined = List<QuizQuestion>.from(notesQs);
+        if (combined.length < count) {
+          final _OfflineMatchResult extra = _OfflineQuestionBank.buildQuestions(
+            subject: subject,
+            chapter: chapter,
+            subtopicsInput: subtopicsInput,
+            count: count - combined.length,
+            difficultyMode: difficultyMode,
+            rng: rng,
+          );
+          combined.addAll(extra.questions);
+        }
         return GeneratedQuizResult(
-          questions: fallback,
+          questions: combined.take(count).toList(),
           usedAiEngine: false,
-          noticeMessage:
-              'AI request could not connect (${e.toString().replaceAll('Exception: ', '')}). Switched to Smart Offline Engine.',
+          engineLabel: 'Your Notes Quiz (${notesQs.length} from notes)',
+          noticeMessage: notesQs.length >= count
+              ? 'Generated all $count questions directly from your pasted "$chapter" notes!'
+              : 'Built ${notesQs.length} questions from your pasted notes + ${count - notesQs.length} related questions. Add a free Gemini API key for 100% AI-generated chapter tests.',
         );
       }
     }
 
-    final List<QuizQuestion> offlineQuestions =
-        _OfflineQuestionBank.buildQuestions(
+    // TIER 3: Strict Chapter-Matched Offline Bank
+    final _OfflineMatchResult match = _OfflineQuestionBank.buildQuestions(
       subject: subject,
       chapter: chapter,
       subtopicsInput: subtopicsInput,
-      count: safeCount,
+      count: count,
       difficultyMode: difficultyMode,
+      rng: rng,
     );
+
+    String notice;
+    if (match.chapterMatchedCount >= count) {
+      notice =
+          'Offline Chapter Bank matched "$chapter" (${match.chapterMatchedCount}/$count chapter-specific). Add a free Gemini API key for fresh, unlimited custom questions.';
+    } else if (match.chapterMatchedCount > 0) {
+      notice =
+          'Offline Bank found ${match.chapterMatchedCount} exact "$chapter" question(s) and filled the rest from $subject. For 100% exact questions on "$chapter", add a free Gemini API key or paste your chapter notes.';
+    } else {
+      notice =
+          'No built-in offline bank for "$chapter" yet—showing related $subject/study-diagnostic questions. Tap "Set Free AI Key" on the previous screen (or paste your chapter notes) to get 100% exact "$chapter" questions!';
+    }
+
     return GeneratedQuizResult(
-      questions: offlineQuestions,
+      questions: match.questions,
       usedAiEngine: false,
-      noticeMessage: cleanKey.isEmpty
-          ? 'Running Smart Offline Engine. Add a free Gemini API key in AI Settings for 100% custom chapter questions on any topic.'
-          : null,
+      engineLabel: match.chapterMatchedCount > 0
+          ? 'Offline Chapter Match'
+          : 'Offline Fallback Bank',
+      noticeMessage: notice,
     );
   }
 
@@ -637,197 +816,504 @@ class QuizGeneratorService {
     required String subject,
     required String chapter,
     required String subtopicsInput,
+    required String studyNotesInput,
+    required String examLevel,
     required int questionCount,
     required String difficultyMode,
   }) async {
-    final Uri uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey',
-    );
-
     final String subtopicLine = subtopicsInput.trim().isEmpty
-        ? 'Cover all major core concepts, formulas, applications, and common exam traps of this chapter.'
-        : 'Pay special attention to these subtopics: $subtopicsInput.';
+        ? 'Spread questions evenly across the core concepts, formulas, definitions, applications, and common exam traps strictly inside "$chapter".'
+        : 'Focus specifically on these subtopics inside "$chapter": $subtopicsInput.';
+
+    final String notesBlock = studyNotesInput.trim().isEmpty
+        ? ''
+        : '\nStudent Study Notes / Key Points (prioritize testing these concepts too):\n"""\n${studyNotesInput.trim().substring(0, min(studyNotesInput.trim().length, 2500))}\n"""\n';
 
     final String prompt = '''
-You are an expert exam coach creating a diagnostic test for a student who just finished studying.
-Subject: $subject
-Chapter / Topic: $chapter$subtopicLine
-Difficulty Mode: $difficultyMode
-Number of questions: EXACTLY $questionCount multiple-choice questions.
+You are an expert exam professor creating a diagnostic multiple-choice test for a student who JUST finished studying a specific chapter.
 
-Rules:
-1. Every question must be factually accurate, clear, and directly test "$chapter" in "$subject".
-2. Each question must have EXACTLY 4 distinct options and 1 unambiguously correct answer.
-3. Spread questions across 3 to 5 specific subtopics inside "$chapter" and across skill types: "Conceptual", "Application", "Recall", "Problem Solving".
-4. Provide a concise 1–2 sentence explanation for every answer.
-5. Return ONLY a valid JSON object matching this exact structure:
+Subject: $subject
+EXACT Chapter / Topic Studied: $chapter
+Student Level / Exam: $examLevel
+Difficulty Style: $difficultyMode
+Number of Questions: EXACTLY $questionCount
+$subtopicLine
+$notesBlock
+
+STRICT RELEVANCE RULES (MANDATORY):
+1. 100% of the $questionCount questions MUST belong STRICTLY to the chapter/topic "$chapter" (within "$subject"). NEVER include questions from unrelated chapters.
+2. Each question must have EXACTLY 4 clear, distinct options and 1 unambiguously correct answer.
+3. Vary "correctIndex" randomly across 0, 1, 2, and 3 (do NOT put every correct answer at index 0).
+4. Set "subtopic" to the specific subtopic inside "$chapter" being tested (3 to 5 distinct subtopics across the test so weak areas can be pinpointed accurately).
+5. Set "skillType" to one of: "Conceptual", "Application", "Recall", "Problem Solving".
+6. Set "difficulty" to 1 (Easy), 2 (Medium), or 3 (Hard) matching "$difficultyMode" and "$examLevel".
+7. Give a concise 1–2 sentence "explanation" proving why the correct option is right.
+8. Return ONLY valid JSON matching this exact schema (no markdown commentary):
 {
   "questions": [
     {
       "id": "q1",
-      "question": "Question text here?",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correctIndex": 0,
-      "subtopic": "Specific Subtopic Name",
+      "question": "Specific question strictly about $chapter?",
+      "options": ["Choice A", "Choice B", "Choice C", "Choice D"],
+      "correctIndex": 2,
+      "subtopic": "Specific Subtopic of $chapter",
       "skillType": "Conceptual",
       "difficulty": 2,
-      "explanation": "Why the correct option is right."
+      "explanation": "Clear explanation."
     }
   ]
 }
 ''';
 
-    final HttpClient client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 25);
+    String lastError = 'Unknown AI error';
+    for (final String model in _geminiModels) {
+      final HttpClient client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 25);
 
-    try {
-      final HttpClientRequest request = await client.postUrl(uri);
-      request.headers.contentType = ContentType.json;
-      request.write(
-        jsonEncode({
-          'contents': [
-            {
-              'parts': [
-                {'text': prompt}
-              ]
-            }
-          ],
-          'generationConfig': {
-            'temperature': 0.45,
-            'responseMimeType': 'application/json',
-          },
-        }),
-      );
+      try {
+        final Uri uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
+        );
 
-      final HttpClientResponse response =
-          await request.close().timeout(const Duration(seconds: 35));
-      final String body = await response.transform(utf8.decoder).join();
+        final HttpClientRequest request = await client.postUrl(uri);
+        request.headers.contentType = ContentType.json;
+        request.write(
+          jsonEncode({
+            'contents': [
+              {
+                'parts': [
+                  {'text': prompt}
+                ]
+              }
+            ],
+            'generationConfig': {
+              'temperature': 0.4,
+              'responseMimeType': 'application/json',
+            },
+          }),
+        );
 
-      if (response.statusCode != 200) {
-        throw Exception('HTTP ${response.statusCode}');
+        final HttpClientResponse response =
+            await request.close().timeout(const Duration(seconds: 40));
+        final String body = await response.transform(utf8.decoder).join();
+
+        if (response.statusCode != 200) {
+          lastError = _extractApiError(body, response.statusCode);
+          if (response.statusCode == 400 || response.statusCode == 403) {
+            throw Exception(lastError);
+          }
+          continue;
+        }
+
+        final Map<String, dynamic> outer =
+            jsonDecode(body) as Map<String, dynamic>;
+        final List<dynamic> candidates =
+            outer['candidates'] as List<dynamic>? ?? [];
+        if (candidates.isEmpty) {
+          lastError = 'Empty AI response';
+          continue;
+        }
+
+        final Map<String, dynamic> content =
+            candidates.first['content'] as Map<String, dynamic>;
+        final List<dynamic> parts = content['parts'] as List<dynamic>? ?? [];
+        String rawText =
+            parts.isNotEmpty ? (parts.first['text'] ?? '').toString() : '';
+
+        rawText = rawText.trim();
+        if (rawText.startsWith('```json')) {
+          rawText = rawText.substring(7);
+        } else if (rawText.startsWith('```')) {
+          rawText = rawText.substring(3);
+        }
+        if (rawText.endsWith('```')) {
+          rawText = rawText.substring(0, rawText.length - 3);
+        }
+        rawText = rawText.trim();
+
+        final dynamic parsed = jsonDecode(rawText);
+        final List<dynamic> qList = parsed is Map<String, dynamic>
+            ? (parsed['questions'] as List<dynamic>? ?? [])
+            : (parsed is List<dynamic> ? parsed : []);
+
+        final List<QuizQuestion> built = qList
+            .whereType<Map>()
+            .map((m) => QuizQuestion.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+
+        if (built.length >= 10) {
+          return built;
+        }
+        lastError = 'AI returned fewer than 10 questions';
+      } on SocketException {
+        throw Exception('No internet connection');
+      } catch (e) {
+        lastError = e.toString().replaceAll('Exception: ', '');
+      } finally {
+        client.close(force: true);
       }
-
-      final Map<String, dynamic> outer =
-          jsonDecode(body) as Map<String, dynamic>;
-      final List<dynamic> candidates =
-          outer['candidates'] as List<dynamic>? ?? [];
-      if (candidates.isEmpty) {
-        throw Exception('Empty AI response');
-      }
-
-      final Map<String, dynamic> content =
-          candidates.first['content'] as Map<String, dynamic>;
-      final List<dynamic> parts = content['parts'] as List<dynamic>? ?? [];
-      String rawText = parts.isNotEmpty ? (parts.first['text'] ?? '').toString() : '';
-
-      // Clean possible markdown fences
-      rawText = rawText.trim();
-      if (rawText.startsWith('```json')) {
-        rawText = rawText.substring(7);
-      } else if (rawText.startsWith('```')) {
-        rawText = rawText.substring(3);
-      }
-      if (rawText.endsWith('```')) {
-        rawText = rawText.substring(0, rawText.length - 3);
-      }
-      rawText = rawText.trim();
-
-      final dynamic parsed = jsonDecode(rawText);
-      final List<dynamic> qList = parsed is Map<String, dynamic>
-          ? (parsed['questions'] as List<dynamic>? ?? [])
-          : (parsed is List<dynamic> ? parsed : []);
-
-      return qList
-          .whereType<Map>()
-          .map((m) => QuizQuestion.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
-    } finally {
-      client.close(force: true);
     }
+
+    throw Exception(lastError);
+  }
+
+  static String _extractApiError(String body, int statusCode) {
+    try {
+      final dynamic decoded = jsonDecode(body);
+      if (decoded is Map && decoded['error'] is Map) {
+        final String msg = (decoded['error']['message'] ?? '').toString();
+        if (msg.isNotEmpty) return 'HTTP $statusCode: $msg';
+      }
+    } catch (_) {}
+    return 'HTTP $statusCode';
   }
 }
 
-/// Built-in Offline Question Engine with rich subject banks + adaptive topic questions.
+/// Offline Notes-to-MCQ Extractor:
+/// Turns a student's pasted definitions, formulas, and study bullets
+/// directly into chapter-specific MCQs without needing internet or an API key.
+class _OfflineNotesQuizBuilder {
+  static const Set<String> _stopWords = {
+    'the', 'and', 'for', 'that', 'this', 'with', 'from', 'into', 'when',
+    'where', 'which', 'what', 'have', 'been', 'were', 'being', 'about',
+    'between', 'through', 'during', 'before', 'after', 'above', 'below',
+    'under', 'over', 'again', 'further', 'then', 'once', 'here', 'there',
+    'their', 'they', 'them', 'these', 'those', 'because', 'while', 'also',
+    'only', 'very', 'more', 'most', 'some', 'such', 'than', 'each', 'other',
+    'called', 'known', 'used', 'using', 'occurs', 'means', 'refers', 'always',
+  };
+
+  static List<QuizQuestion> fromNotes({
+    required String chapter,
+    required String subtopicsInput,
+    required String notes,
+    required int targetCount,
+    required Random rng,
+  }) {
+    final List<String> rawChunks = notes
+        .split(RegExp(r'[\n\r]+|(?<=[.!?])\s+'))
+        .map((s) => s.replaceAll(RegExp(r'^[\-\*\u2022\d\.\)\s]+'), '').trim())
+        .where((s) => s.length >= 18)
+        .toList();
+
+    if (rawChunks.length < 3) return [];
+
+    // Extract term -> definition pairs (e.g., "Ohm's Law: V = IR" or "Mitosis is ...")
+    final List<MapEntry<String, String>> pairs = [];
+    for (final String line in rawChunks) {
+      final RegExpMatch? colonMatch =
+          RegExp(r'^([^:=\-]{3,45})\s*[:=\-]\s*(.{8,220})$').firstMatch(line);
+      if (colonMatch != null) {
+        final String term = colonMatch.group(1)!.trim();
+        final String def = colonMatch.group(2)!.trim();
+        pairs.add(MapEntry(term, def));
+        continue;
+      }
+      final RegExpMatch? isMatch = RegExp(
+        r'^([A-Za-z0-9\s\(\)]{3,40}?)\s+(?:is|are|means|refers to|states that)\s+(.{10,200})$',
+        caseSensitive: false,
+      ).firstMatch(line);
+      if (isMatch != null) {
+        pairs.add(MapEntry(isMatch.group(1)!.trim(), isMatch.group(2)!.trim()));
+      }
+    }
+
+    // Collect rich vocabulary words across the student's notes for distractors
+    final List<String> vocab = [];
+    for (final String chunk in rawChunks) {
+      for (final RegExpMatch m in RegExp(r'\b[A-Za-z][A-Za-z0-9\-]{4,24}\b')
+          .allMatches(chunk)) {
+        final String word = m.group(0)!;
+        if (!_stopWords.contains(word.toLowerCase()) &&
+            !vocab.any((v) => v.toLowerCase() == word.toLowerCase())) {
+          vocab.add(word);
+        }
+      }
+    }
+
+    final List<String> subs = subtopicsInput
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    final List<QuizQuestion> generated = [];
+    int qNum = 1;
+
+    // 1. Build Term/Definition matching questions from structured lines
+    if (pairs.length >= 4) {
+      for (int i = 0; i < pairs.length && generated.length < targetCount; i++) {
+        final MapEntry<String, String> item = pairs[i];
+        final List<String> distractorDefs = pairs
+            .where((p) => p.key != item.key)
+            .map((p) => p.value)
+            .toList()
+          ..shuffle(rng);
+
+        if (distractorDefs.length >= 3) {
+          final String sub = subs.isNotEmpty
+              ? subs[i % subs.length]
+              : item.key;
+          generated.add(
+            QuizQuestion(
+              id: 'note_def_${qNum++}',
+              question:
+                  'In "$chapter", which statement accurately describes "${item.key}"?',
+              options: [
+                item.value,
+                distractorDefs[0],
+                distractorDefs[1],
+                distractorDefs[2],
+              ],
+              correctIndex: 0,
+              subtopic: sub,
+              skillType: 'Recall',
+              difficulty: 2,
+              explanation: 'From your notes on "$chapter": ${item.key} — ${item.value}.',
+            ).shuffled(rng),
+          );
+        }
+
+        if (generated.length < targetCount && pairs.length >= 4) {
+          final List<String> distractorTerms = pairs
+              .where((p) => p.key != item.key)
+              .map((p) => p.key)
+              .toList()
+            ..shuffle(rng);
+          if (distractorTerms.length >= 3) {
+            generated.add(
+              QuizQuestion(
+                id: 'note_term_${qNum++}',
+                question:
+                    'Which concept in "$chapter" matches: "${item.value}"?',
+                options: [
+                  item.key,
+                  distractorTerms[0],
+                  distractorTerms[1],
+                  distractorTerms[2],
+                ],
+                correctIndex: 0,
+                subtopic: item.key,
+                skillType: 'Conceptual',
+                difficulty: 2,
+                explanation: '"${item.key}" corresponds directly to: ${item.value}.',
+              ).shuffled(rng),
+            );
+          }
+        }
+      }
+    }
+
+    // 2. Build Fill-in-the-Blank (Cloze) questions from remaining sentences
+    if (vocab.length >= 4) {
+      final List<String> shuffledChunks = List<String>.from(rawChunks)
+        ..shuffle(rng);
+      for (int i = 0;
+          i < shuffledChunks.length && generated.length < targetCount;
+          i++) {
+        final String sentence = shuffledChunks[i];
+        final List<String> candidates = RegExp(r'\b[A-Za-z][A-Za-z0-9\-]{4,24}\b')
+            .allMatches(sentence)
+            .map((m) => m.group(0)!)
+            .where((w) => !_stopWords.contains(w.toLowerCase()))
+            .toList();
+        if (candidates.isEmpty) continue;
+
+        // Pick a strong key term (prefer longer word)
+        candidates.sort((a, b) => b.length.compareTo(a.length));
+        final String targetWord = candidates.first;
+        final List<String> distractors = vocab
+            .where((v) => v.toLowerCase() != targetWord.toLowerCase())
+            .toList()
+          ..shuffle(rng);
+        if (distractors.length < 3) continue;
+
+        final String blanked = sentence.replaceFirst(
+          RegExp('\\b${RegExp.escape(targetWord)}\\b'),
+          '________',
+        );
+        final String sub =
+            subs.isNotEmpty ? subs[i % subs.length] : '$chapter Key Concepts';
+
+        generated.add(
+          QuizQuestion(
+            id: 'note_cloze_${qNum++}',
+            question: 'Complete this key fact from "$chapter":\n"$blanked"',
+            options: [
+              targetWord,
+              distractors[0],
+              distractors[1],
+              distractors[2],
+            ],
+            correctIndex: 0,
+            subtopic: sub,
+            skillType: 'Recall',
+            difficulty: 2,
+            explanation: 'Complete statement from your notes: "$sentence".',
+          ).shuffled(rng),
+        );
+      }
+    }
+
+    return generated;
+  }
+}
+
+class _OfflineMatchResult {
+  final List<QuizQuestion> questions;
+  final int chapterMatchedCount;
+
+  const _OfflineMatchResult({
+    required this.questions,
+    required this.chapterMatchedCount,
+  });
+}
+
+/// Chapter-Aware Offline Question Bank:
+/// Scores every question against the student's exact chapter + subtopics FIRST,
+/// shuffles A/B/C/D options, and reports exact chapter match count.
 class _OfflineQuestionBank {
-  static List<QuizQuestion> buildQuestions({
+  static _OfflineMatchResult buildQuestions({
     required String subject,
     required String chapter,
     required String subtopicsInput,
     required int count,
     required String difficultyMode,
+    required Random rng,
   }) {
-    final String combined = '${subject.toLowerCase()} ${chapter.toLowerCase()} ${subtopicsInput.toLowerCase()}';
-    final List<QuizQuestion> pool = [];
+    final String chapterQuery =
+        '${chapter.toLowerCase()} ${subtopicsInput.toLowerCase()}';
+    final List<String> chapterTokens = _tokenize(chapterQuery);
 
-    if (_matchesAny(combined, [
-      'physics', 'motion', 'force', 'newton', 'energy', 'work', 'power',
-      'optics', 'light', 'electric', 'electrostat', 'magnet', 'wave', 'thermo',
-      'gravitation', 'kinematics', 'rotational', 'current', 'circuit', 'quantum'
-    ])) {
-      pool.addAll(_physicsBank);
-    } else if (_matchesAny(combined, [
-      'chem', 'organic', 'inorganic', 'atom', 'mole', 'acid', 'base',
-      'bond', 'periodic', 'equilibrium', 'kinetics', 'alkane', 'alcohol',
-      'redox', 'solution', 'electrochem', 'hydrocarbon', 'polymer'
-    ])) {
-      pool.addAll(_chemistryBank);
-    } else if (_matchesAny(combined, [
-      'math', 'algebra', 'calculus', 'integral', 'derivative', 'matrix',
-      'matrices', 'vector', 'trig', 'geometry', 'probability', 'statistics',
-      'quadratic', 'function', 'limit', 'sequence', 'series', 'coordinate'
-    ])) {
-      pool.addAll(_mathBank);
-    } else if (_matchesAny(combined, [
-      'bio', 'cell', 'genetic', 'dna', 'rna', 'anatomy', 'plant', 'human',
-      'ecology', 'evolution', 'enzyme', 'photosynthesis', 'respiration',
-      'nervous', 'hormone', 'reproduction', 'microbe', 'immun'
-    ])) {
-      pool.addAll(_biologyBank);
-    } else if (_matchesAny(combined, [
-      'computer', 'coding', 'program', 'python', 'java', 'dart', 'flutter',
-      'algorithm', 'data structure', 'dsa', 'sql', 'database', 'network',
-      'os', 'operating system', 'array', 'tree', 'graph', 'oop'
-    ])) {
-      pool.addAll(_csBank);
-    } else if (_matchesAny(combined, [
-      'history', 'polity', 'civics', 'geography', 'economics', 'constitution',
-      'revolution', 'war', 'empire', 'gdp', 'inflation', 'parliament', 'social'
-    ])) {
-      pool.addAll(_humanitiesBank);
-    } else {
-      pool.addAll(_buildUniversalDiagnosticBank(
-        subject: subject,
-        chapter: chapter,
-        subtopicsInput: subtopicsInput,
-      ));
+    final List<QuizQuestion> subjectPool = _pickSubjectPool(subject, chapterQuery);
+
+    // Score each question by exact relevance to the student's typed chapter/subtopics
+    final List<MapEntry<QuizQuestion, int>> scored = [];
+    for (final QuizQuestion q in subjectPool) {
+      int score = 0;
+      final String qMeta =
+          '${q.subtopic.toLowerCase()} ${q.keywords.join(' ').toLowerCase()} ${q.question.toLowerCase()}';
+      for (final String token in chapterTokens) {
+        if (q.subtopic.toLowerCase().contains(token)) {
+          score += 5;
+        } else if (q.keywords.any((k) => k.toLowerCase().contains(token))) {
+          score += 4;
+        } else if (qMeta.contains(token)) {
+          score += 2;
+        }
+      }
+      scored.add(MapEntry(q, score));
     }
 
-    // Filter / prioritize difficulty if requested
-    final List<QuizQuestion> ordered = List<QuizQuestion>.from(pool);
-    ordered.shuffle(Random());
+    // Separate strictly chapter-matched questions from broader subject questions
+    final List<MapEntry<QuizQuestion, int>> matched =
+        scored.where((e) => e.value > 0).toList();
+    final List<MapEntry<QuizQuestion, int>> unmatched =
+        scored.where((e) => e.value == 0).toList();
+
+    matched.shuffle(rng);
+    matched.sort((a, b) => b.value.compareTo(a.value));
+    unmatched.shuffle(rng);
 
     if (difficultyMode == 'Exam-Level') {
-      ordered.sort((a, b) => b.difficulty.compareTo(a.difficulty));
+      unmatched.sort((a, b) => b.key.difficulty.compareTo(a.key.difficulty));
     } else if (difficultyMode == 'Conceptual') {
-      ordered.sort((a, b) =>
-          (a.skillType == 'Conceptual' ? 0 : 1)
-              .compareTo(b.skillType == 'Conceptual' ? 0 : 1));
+      unmatched.sort((a, b) => (a.key.skillType == 'Conceptual' ? 0 : 1)
+          .compareTo(b.key.skillType == 'Conceptual' ? 0 : 1));
     }
 
-    // Ensure exact requested count (10–15)
-    final List<QuizQuestion> selected = ordered.take(count).toList();
-    if (selected.length < count) {
-      final List<QuizQuestion> extra = _buildUniversalDiagnosticBank(
+    final List<QuizQuestion> finalList = [];
+    for (final MapEntry<QuizQuestion, int> e in matched) {
+      if (finalList.length >= count) break;
+      finalList.add(e.key.shuffled(rng));
+    }
+    final int chapterMatchedCount = finalList.length;
+
+    for (final MapEntry<QuizQuestion, int> e in unmatched) {
+      if (finalList.length >= count) break;
+      finalList.add(e.key.shuffled(rng));
+    }
+
+    if (finalList.length < count) {
+      final List<QuizQuestion> universal = _buildUniversalDiagnosticBank(
         subject: subject,
         chapter: chapter,
         subtopicsInput: subtopicsInput,
-      );
-      for (final QuizQuestion q in extra) {
-        if (selected.length >= count) break;
-        selected.add(q);
+      )..shuffle(rng);
+      for (final QuizQuestion q in universal) {
+        if (finalList.length >= count) break;
+        finalList.add(q.shuffled(rng));
       }
     }
-    return selected;
+
+    return _OfflineMatchResult(
+      questions: finalList.take(count).toList(),
+      chapterMatchedCount: chapterMatchedCount,
+    );
+  }
+
+  static List<String> _tokenize(String input) {
+    const Set<String> ignore = {
+      'chapter', 'topic', 'unit', 'part', 'class', 'the', 'and', 'of', 'in',
+      'to', 'for', 'on', 'with', 'basic', 'basics', 'introduction', 'intro',
+    };
+    return RegExp(r'[a-z0-9]{3,}')
+        .allMatches(input.toLowerCase())
+        .map((m) => m.group(0)!)
+        .where((t) => !ignore.contains(t))
+        .toSet()
+        .toList();
+  }
+
+  static List<QuizQuestion> _pickSubjectPool(String subject, String chapterQuery) {
+    final String combined = '${subject.toLowerCase()} $chapterQuery';
+    if (_matchesAny(combined, [
+      'physics', 'motion', 'force', 'newton', 'energy', 'work', 'power',
+      'optics', 'light', 'electric', 'electrostat', 'charge', 'coulomb', 'gauss',
+      'capacitor', 'magnet', 'wave', 'thermo', 'gravitation', 'kinematics',
+      'rotational', 'current', 'circuit', 'ohm', 'quantum', 'photoelectric'
+    ])) {
+      return _physicsBank;
+    }
+    if (_matchesAny(combined, [
+      'chem', 'organic', 'inorganic', 'atom', 'mole', 'acid', 'base', 'ph',
+      'bond', 'periodic', 'equilibrium', 'kinetics', 'alkane', 'alcohol',
+      'redox', 'solution', 'electrochem', 'hydrocarbon', 'polymer', 'carbocation'
+    ])) {
+      return _chemistryBank;
+    }
+    if (_matchesAny(combined, [
+      'math', 'algebra', 'calculus', 'integral', 'derivative', 'differentiation',
+      'matrix', 'matrices', 'determinant', 'vector', 'trig', 'geometry',
+      'probability', 'statistics', 'quadratic', 'function', 'limit', 'sequence',
+      'series', 'coordinate', 'logarithm', 'permutation', 'combination'
+    ])) {
+      return _mathBank;
+    }
+    if (_matchesAny(combined, [
+      'bio', 'cell', 'mitosis', 'meiosis', 'genetic', 'dna', 'rna', 'anatomy',
+      'plant', 'human', 'ecology', 'evolution', 'enzyme', 'photosynthesis',
+      'respiration', 'nervous', 'hormone', 'reproduction', 'microbe', 'immun',
+      'kidney', 'heart', 'blood'
+    ])) {
+      return _biologyBank;
+    }
+    if (_matchesAny(combined, [
+      'computer', 'coding', 'program', 'python', 'java', 'dart', 'flutter',
+      'algorithm', 'data structure', 'dsa', 'sql', 'database', 'network',
+      'os', 'operating system', 'array', 'tree', 'graph', 'oop', 'stack',
+      'queue', 'sorting', 'dynamic programming', 'tcp', 'http'
+    ])) {
+      return _csBank;
+    }
+    if (_matchesAny(combined, [
+      'history', 'polity', 'civics', 'geography', 'economics', 'constitution',
+      'revolution', 'war', 'empire', 'gdp', 'inflation', 'parliament', 'social',
+      'monsoon', 'fiscal', 'federal'
+    ])) {
+      return _humanitiesBank;
+    }
+    return [];
   }
 
   static bool _matchesAny(String text, List<String> keywords) {
@@ -842,7 +1328,8 @@ class _OfflineQuestionBank {
     required String chapter,
     required String subtopicsInput,
   }) {
-    final String topic = chapter.trim().isEmpty ? 'this chapter' : chapter.trim();
+    final String topic =
+        chapter.trim().isEmpty ? 'this chapter' : chapter.trim();
     final List<String> subs = subtopicsInput
         .split(',')
         .map((e) => e.trim())
@@ -877,7 +1364,7 @@ class _OfflineQuestionBank {
           'Identifying given conditions, constraints, and what is actually asked before solving',
           'Jumping directly to the longest formula you remember',
           'Skipping unit or condition checks to save 5 seconds',
-          'Picking the option that looks most mathematically complex',
+          'Picking the option that looks most complex',
         ],
         correctIndex: 0,
         subtopic: subAt(1, 'Problem Framing'),
@@ -986,7 +1473,7 @@ class _OfflineQuestionBank {
         skillType: 'Application',
         difficulty: 2,
         explanation:
-            'Recognizing common mistakes (sign flips, missing factors, swapped definitions) helps eliminate distractors.',
+            'Recognizing common mistakes helps eliminate distractors rapidly.',
       ),
       QuizQuestion(
         id: 'u9',
@@ -1025,7 +1512,7 @@ class _OfflineQuestionBank {
       QuizQuestion(
         id: 'u11',
         question:
-            'Which diagram or visual aid is most powerful when summarizing "$topic" onto a single revision sheet?',
+            'Which visual aid is most effective when condensing "$topic" onto a single revision sheet?',
         options: [
           'A structured cause-effect flowchart or comparison table highlighting exceptions',
           'A full-page block of copied textbook paragraphs',
@@ -1127,6 +1614,19 @@ class _OfflineQuestionBank {
       difficulty: 1,
       explanation:
           'By Newton\'s First Law, zero net force means zero acceleration, so velocity stays constant.',
+      keywords: ['newton', 'inertia', 'force', 'motion', 'laws'],
+    ),
+    const QuizQuestion(
+      id: 'p1b',
+      question:
+          'A block of mass 5 kg rests on a smooth horizontal floor. A horizontal force of 20 N is applied. What is its acceleration?',
+      options: ['4 m/s^2', '100 m/s^2', '0.25 m/s^2', '15 m/s^2'],
+      correctIndex: 0,
+      subtopic: 'Laws of Motion',
+      skillType: 'Problem Solving',
+      difficulty: 1,
+      explanation: 'Using Newton\'s Second Law F = m*a => a = 20 / 5 = 4 m/s^2.',
+      keywords: ['newton', 'force', 'mass', 'acceleration', 'motion', 'laws'],
     ),
     const QuizQuestion(
       id: 'p2',
@@ -1138,6 +1638,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 1,
       explanation: 'KE = 1/2 * m * v^2 = 0.5 * 2 * 16 = 16 J.',
+      keywords: ['work', 'energy', 'power', 'kinetic'],
     ),
     const QuizQuestion(
       id: 'p3',
@@ -1155,6 +1656,7 @@ class _OfflineQuestionBank {
       difficulty: 2,
       explanation:
           'Total linear momentum is always conserved in isolated systems, whereas kinetic energy is only conserved in elastic collisions.',
+      keywords: ['momentum', 'collision', 'impulse', 'motion', 'work', 'energy'],
     ),
     const QuizQuestion(
       id: 'p4',
@@ -1167,6 +1669,38 @@ class _OfflineQuestionBank {
       difficulty: 1,
       explanation:
           'Coulomb\'s Law follows an inverse-square relationship (F proportional to 1/r^2), so doubling r reduces F by 4.',
+      keywords: ['electrostatics', 'coulomb', 'charge', 'electric', 'field', 'gauss'],
+    ),
+    const QuizQuestion(
+      id: 'p4b',
+      question:
+          'According to Gauss\'s Law, the total electric flux through any closed surface depends ONLY on:',
+      options: [
+        'The net charge enclosed inside the surface',
+        'The shape and radius of the closed surface',
+        'Charges located strictly outside the surface',
+        'The surface area alone',
+      ],
+      correctIndex: 0,
+      subtopic: 'Electrostatics',
+      skillType: 'Conceptual',
+      difficulty: 2,
+      explanation:
+          'Gauss\'s Law states Phi = Q_enclosed / epsilon_0, independent of surface shape or external charges.',
+      keywords: ['electrostatics', 'gauss', 'flux', 'charge', 'electric'],
+    ),
+    const QuizQuestion(
+      id: 'p4c',
+      question:
+          'Inside a hollow charged conducting sphere in electrostatic equilibrium, the electric field is:',
+      options: ['Zero everywhere inside', 'Maximum at the center', 'Uniform and non-zero', 'Infinite'],
+      correctIndex: 0,
+      subtopic: 'Electrostatics',
+      skillType: 'Conceptual',
+      difficulty: 2,
+      explanation:
+          'All excess charge resides on the outer surface of a conductor, leaving zero electric field inside.',
+      keywords: ['electrostatics', 'conductor', 'electric', 'field', 'potential', 'charge'],
     ),
     const QuizQuestion(
       id: 'p5',
@@ -1178,6 +1712,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 1,
       explanation: 'For two equal resistors in parallel, R_eq = R/2 = 6/2 = 3 Ohm.',
+      keywords: ['current', 'electricity', 'circuit', 'resistor', 'ohm', 'parallel'],
     ),
     const QuizQuestion(
       id: 'p6',
@@ -1195,11 +1730,11 @@ class _OfflineQuestionBank {
       difficulty: 2,
       explanation:
           'Gravity acts continuously downward (a = g), while only the vertical component of velocity becomes zero at peak height.',
+      keywords: ['kinematics', 'projectile', 'motion', 'velocity', 'gravity'],
     ),
     const QuizQuestion(
       id: 'p7',
-      question:
-          'What is the SI unit of magnetic flux?',
+      question: 'What is the SI unit of magnetic flux?',
       options: ['Weber (Wb)', 'Tesla (T)', 'Henry (H)', 'Farad (F)'],
       correctIndex: 0,
       subtopic: 'Magnetism & EMI',
@@ -1207,6 +1742,7 @@ class _OfflineQuestionBank {
       difficulty: 1,
       explanation:
           'Magnetic flux is measured in Webers (Wb = T * m^2); Tesla is magnetic field strength.',
+      keywords: ['magnetism', 'magnetic', 'flux', 'emi', 'induction'],
     ),
     const QuizQuestion(
       id: 'p8',
@@ -1224,6 +1760,7 @@ class _OfflineQuestionBank {
       difficulty: 2,
       explanation:
           'Internal energy of an ideal gas depends only on temperature; constant T implies Delta U = 0.',
+      keywords: ['thermodynamics', 'heat', 'isothermal', 'gas', 'entropy'],
     ),
     const QuizQuestion(
       id: 'p9',
@@ -1236,17 +1773,18 @@ class _OfflineQuestionBank {
       difficulty: 2,
       explanation:
           'Frequency depends solely on the source; speed and wavelength decrease proportionally in a denser medium.',
+      keywords: ['optics', 'light', 'refraction', 'reflection', 'lens', 'mirror'],
     ),
     const QuizQuestion(
       id: 'p10',
-      question:
-          'The slope of a velocity-time graph at any instant represents:',
+      question: 'The slope of a velocity-time graph at any instant represents:',
       options: ['Instantaneous acceleration', 'Displacement', 'Instantaneous speed', 'Jerk'],
       correctIndex: 0,
       subtopic: 'Kinematics',
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'dv/dt is acceleration, whereas the area under the v-t graph gives displacement.',
+      keywords: ['kinematics', 'graph', 'velocity', 'acceleration', 'motion'],
     ),
     const QuizQuestion(
       id: 'p11',
@@ -1258,6 +1796,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 2,
       explanation: 'Using tau = I * alpha, alpha = 10 / 2 = 5 rad/s^2.',
+      keywords: ['rotational', 'torque', 'inertia', 'angular', 'motion'],
     ),
     const QuizQuestion(
       id: 'p12',
@@ -1270,6 +1809,7 @@ class _OfflineQuestionBank {
       difficulty: 2,
       explanation:
           'Induced current opposes the change causing it so mechanical work must be done to generate electrical energy.',
+      keywords: ['magnetism', 'emi', 'lenz', 'faraday', 'induction'],
     ),
     const QuizQuestion(
       id: 'p13',
@@ -1282,6 +1822,7 @@ class _OfflineQuestionBank {
       difficulty: 3,
       explanation:
           'Doubling L halves cross-sectional area A to keep volume constant; R = rho*L/A increases by 2 / (1/2) = 4 times.',
+      keywords: ['current', 'electricity', 'resistance', 'ohm', 'wire', 'circuit'],
     ),
     const QuizQuestion(
       id: 'p14',
@@ -1298,6 +1839,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'Since F = -k*x, force magnitude peaks where displacement x is maximum (extreme positions).',
+      keywords: ['shm', 'oscillations', 'waves', 'harmonic', 'pendulum'],
     ),
     const QuizQuestion(
       id: 'p15',
@@ -1315,6 +1857,7 @@ class _OfflineQuestionBank {
       difficulty: 3,
       explanation:
           'Intensity controls photon count (current), whereas frequency determines maximum kinetic energy.',
+      keywords: ['modern', 'quantum', 'photoelectric', 'photon', 'atom', 'nuclei'],
     ),
   ];
 
@@ -1333,6 +1876,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'n gives shell/size, l gives subshell shape (s, p, d, f), m gives orientation, and s gives spin.',
+      keywords: ['atomic', 'structure', 'quantum', 'orbital', 'bohr'],
     ),
     const QuizQuestion(
       id: 'c2',
@@ -1343,6 +1887,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 1,
       explanation: 'Effective nuclear charge increases and atomic radius decreases across a period, pulling bonding electrons more strongly.',
+      keywords: ['periodic', 'trends', 'electronegativity', 'classification', 'elements'],
     ),
     const QuizQuestion(
       id: 'c3',
@@ -1353,6 +1898,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Carbon forms 4 sigma bonds with no lone pairs, giving tetrahedral sp3 hybridization.',
+      keywords: ['bonding', 'chemical', 'hybridization', 'vsepr', 'molecular'],
     ),
     const QuizQuestion(
       id: 'c4',
@@ -1368,6 +1914,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'Endothermic reactions absorb heat; adding heat drives equilibrium forward to consume the added heat.',
+      keywords: ['equilibrium', 'chatelier', 'reversible', 'ionic'],
     ),
     const QuizQuestion(
       id: 'c5',
@@ -1378,6 +1925,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 1,
       explanation: '[H+] = 10^-3 M, so pH = -log10(10^-3) = 3.',
+      keywords: ['acid', 'base', 'ph', 'salt', 'ionic', 'equilibrium'],
     ),
     const QuizQuestion(
       id: 'c6',
@@ -1393,6 +1941,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'An oxidizing agent oxidizes another species by accepting electrons, thereby reducing itself.',
+      keywords: ['redox', 'oxidation', 'reduction', 'electrochemistry'],
     ),
     const QuizQuestion(
       id: 'c7',
@@ -1408,6 +1957,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Equilibrium constant K depends solely on temperature; catalysts only speed up reaching equilibrium.',
+      keywords: ['equilibrium', 'constant', 'kinetics'],
     ),
     const QuizQuestion(
       id: 'c8',
@@ -1423,6 +1973,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 1,
       explanation: 'Strong hydrogen bonds between H and highly electronegative O require extra energy to break.',
+      keywords: ['bonding', 'hydrogen', 'intermolecular', 'states'],
     ),
     const QuizQuestion(
       id: 'c9',
@@ -1438,6 +1989,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'For first-order kinetics, t_1/2 = 0.693 / k, which does not depend on [A]0.',
+      keywords: ['kinetics', 'rate', 'order', 'half-life'],
     ),
     const QuizQuestion(
       id: 'c10',
@@ -1448,6 +2000,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 1,
       explanation: 'Moles = mass / molar mass = 36 / 18 = 2 moles.',
+      keywords: ['mole', 'stoichiometry', 'basic', 'molar'],
     ),
     const QuizQuestion(
       id: 'c11',
@@ -1463,6 +2016,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Greater +I inductive effect and more hyperconjugation structures stabilize tertiary carbocations.',
+      keywords: ['organic', 'goc', 'carbocation', 'hydrocarbon', 'mechanism'],
     ),
     const QuizQuestion(
       id: 'c12',
@@ -1473,6 +2027,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Delta G < 0 indicates a thermodynamically spontaneous process.',
+      keywords: ['thermodynamics', 'gibbs', 'enthalpy', 'entropy'],
     ),
     const QuizQuestion(
       id: 'c13',
@@ -1483,6 +2038,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 3,
       explanation: 'SN2 involves backside nucleophilic attack in one step, causing Walden inversion.',
+      keywords: ['organic', 'haloalkane', 'sn1', 'sn2', 'substitution', 'mechanism'],
     ),
     const QuizQuestion(
       id: 'c14',
@@ -1493,6 +2049,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'Non-volatile solutes lower vapor pressure, requiring a higher temperature to reach atmospheric pressure.',
+      keywords: ['solution', 'colligative', 'raoult', 'boiling', 'osmosis'],
     ),
     const QuizQuestion(
       id: 'c15',
@@ -1503,6 +2060,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 3,
       explanation: '2(+1) + 2x + 7(-2) = 0 => 2x = 12 => x = +6.',
+      keywords: ['redox', 'oxidation', 'd-block', 'chromium', 'coordination'],
     ),
   ];
 
@@ -1516,6 +2074,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 1,
       explanation: 'By the power rule, d/dx(x^3) = 3x^2 and d/dx(5x) = 5.',
+      keywords: ['calculus', 'derivative', 'differentiation', 'differential'],
     ),
     const QuizQuestion(
       id: 'm2',
@@ -1526,6 +2085,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'D = 0 gives a single repeated real root x = -b / (2a).',
+      keywords: ['quadratic', 'algebra', 'roots', 'polynomial', 'equation'],
     ),
     const QuizQuestion(
       id: 'm3',
@@ -1536,6 +2096,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'This is the fundamental Pythagorean trigonometric identity.',
+      keywords: ['trigonometry', 'trig', 'sin', 'cos', 'identities'],
     ),
     const QuizQuestion(
       id: 'm4',
@@ -1546,6 +2107,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'A matrix inverse requires dividing by det(A); when det(A) = 0, no inverse exists.',
+      keywords: ['matrix', 'matrices', 'determinant', 'linear', 'algebra'],
     ),
     const QuizQuestion(
       id: 'm5',
@@ -1556,6 +2118,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Standard calculus limit: sin(x)/x approaches 1 as x approaches 0 in radians.',
+      keywords: ['limits', 'continuity', 'calculus'],
     ),
     const QuizQuestion(
       id: 'm6',
@@ -1566,6 +2129,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 2,
       explanation: '6 outcomes out of 36 sum to 7: (1,6), (2,5), (3,4), (4,3), (5,2), (6,1) => 6/36 = 1/6.',
+      keywords: ['probability', 'dice', 'statistics', 'random'],
     ),
     const QuizQuestion(
       id: 'm7',
@@ -1576,6 +2140,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 1,
       explanation: 'A . B = |A||B|cos(90°) = 0.',
+      keywords: ['vector', 'vectors', '3d', 'dot', 'cross'],
     ),
     const QuizQuestion(
       id: 'm8',
@@ -1586,6 +2151,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 2,
       explanation: 'Antiderivative of 2x is x^2; evaluated from 0 to 3 gives 3^2 - 0^2 = 9.',
+      keywords: ['integral', 'integrals', 'integration', 'calculus'],
     ),
     const QuizQuestion(
       id: 'm9',
@@ -1596,6 +2162,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'Positive second derivative means concave upward, indicating a local minimum.',
+      keywords: ['calculus', 'maxima', 'minima', 'derivative', 'application'],
     ),
     const QuizQuestion(
       id: 'm10',
@@ -1606,6 +2173,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 1,
       explanation: 'Using n(n+1)/2 = 10 * 11 / 2 = 55.',
+      keywords: ['sequence', 'series', 'ap', 'gp', 'progression'],
     ),
     const QuizQuestion(
       id: 'm11',
@@ -1616,6 +2184,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 1,
       explanation: 'log_10(x) = 2 translates to x = 10^2 = 100.',
+      keywords: ['logarithm', 'log', 'functions', 'algebra'],
     ),
     const QuizQuestion(
       id: 'm12',
@@ -1626,6 +2195,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Perpendicular lines have negative reciprocal slopes: m1 * m2 = -1.',
+      keywords: ['coordinate', 'geometry', 'straight', 'line', 'slope', 'circle'],
     ),
     const QuizQuestion(
       id: 'm13',
@@ -1636,6 +2206,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Independence means one event does not alter the probability of the other: P(A ∩ B) = P(A)P(B).',
+      keywords: ['probability', 'bayes', 'independent', 'statistics'],
     ),
     const QuizQuestion(
       id: 'm14',
@@ -1646,6 +2217,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 2,
       explanation: '4! = 4 * 3 * 2 * 1 = 24 arrangements.',
+      keywords: ['permutation', 'combination', 'pnc', 'factorial', 'counting'],
     ),
     const QuizQuestion(
       id: 'm15',
@@ -1661,6 +2233,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 3,
       explanation: 'MVT states instantaneous rate of change equals average rate of change at least once in (a, b).',
+      keywords: ['calculus', 'mean', 'value', 'differentiation', 'continuity'],
     ),
   ];
 
@@ -1674,6 +2247,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Mitochondria house the electron transport chain and ATP synthase on their inner membrane.',
+      keywords: ['cell', 'organelle', 'mitochondria', 'atp', 'respiration'],
     ),
     const QuizQuestion(
       id: 'b2',
@@ -1684,6 +2258,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'DNA polymerase adds complementary deoxyribonucleotides in the 5\' to 3\' direction.',
+      keywords: ['dna', 'rna', 'genetics', 'molecular', 'replication'],
     ),
     const QuizQuestion(
       id: 'b3',
@@ -1694,6 +2269,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 2,
       explanation: 'Genotypes are 1 TT : 2 Tt : 1 tt, yielding 3 dominant : 1 recessive phenotype.',
+      keywords: ['genetics', 'mendel', 'inheritance', 'heredity', 'cross'],
     ),
     const QuizQuestion(
       id: 'b4',
@@ -1704,6 +2280,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Light reactions occur on thylakoid membranes; the Calvin cycle fixes CO2 in the stroma.',
+      keywords: ['plant', 'photosynthesis', 'chloroplast', 'calvin', 'physiology'],
     ),
     const QuizQuestion(
       id: 'b5',
@@ -1719,6 +2296,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Enzymes stabilize the transition state to lower activation energy without altering thermodynamics.',
+      keywords: ['biomolecules', 'enzyme', 'protein', 'metabolism'],
     ),
     const QuizQuestion(
       id: 'b6',
@@ -1729,6 +2307,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Pulmonary veins are the exception among veins—they transport oxygen-rich blood to the heart.',
+      keywords: ['human', 'heart', 'circulation', 'blood', 'physiology'],
     ),
     const QuizQuestion(
       id: 'b7',
@@ -1739,6 +2318,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Genetic recombination occurs during pachytene of Prophase I.',
+      keywords: ['cell', 'cycle', 'division', 'mitosis', 'meiosis'],
     ),
     const QuizQuestion(
       id: 'b8',
@@ -1749,6 +2329,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 1,
       explanation: 'Beta cells of the pancreas secrete insulin to decrease blood sugar.',
+      keywords: ['endocrine', 'hormone', 'insulin', 'human', 'control'],
     ),
     const QuizQuestion(
       id: 'b9',
@@ -1759,6 +2340,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Lindeman\'s 10% law: ~90% is lost mostly as metabolic heat at each trophic transfer.',
+      keywords: ['ecology', 'ecosystem', 'environment', 'food', 'energy'],
     ),
     const QuizQuestion(
       id: 'b10',
@@ -1774,6 +2356,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'Water diffuses down its water potential gradient toward the higher solute concentration outside.',
+      keywords: ['cell', 'osmosis', 'membrane', 'transport'],
     ),
     const QuizQuestion(
       id: 'b11',
@@ -1784,6 +2367,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Transfer RNA (tRNA) matches its anticodon to mRNA codons while delivering the corresponding amino acid.',
+      keywords: ['rna', 'dna', 'genetics', 'translation', 'protein'],
     ),
     const QuizQuestion(
       id: 'b12',
@@ -1794,6 +2378,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'The cerebellum integrates sensory feedback for posture, balance, and precision motor control.',
+      keywords: ['nervous', 'brain', 'neural', 'human', 'control'],
     ),
     const QuizQuestion(
       id: 'b13',
@@ -1804,6 +2389,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 3,
       explanation: 'Environmental pressures select expressed traits (phenotype), which shifts underlying allele frequencies.',
+      keywords: ['evolution', 'darwin', 'selection', 'speciation'],
     ),
     const QuizQuestion(
       id: 'b14',
@@ -1814,6 +2400,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Activated B cells differentiate into plasma cells that secrete specific immunoglobulins.',
+      keywords: ['immunology', 'health', 'disease', 'antibody', 'immune'],
     ),
     const QuizQuestion(
       id: 'b15',
@@ -1824,6 +2411,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'High glomerular capillary pressure forces water and small solutes into Bowman\'s capsule.',
+      keywords: ['kidney', 'excretion', 'nephron', 'human', 'physiology'],
     ),
   ];
 
@@ -1837,6 +2425,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Binary search halves the remaining search space on every comparison, taking at most log2(n) steps.',
+      keywords: ['algorithm', 'search', 'binary', 'complexity', 'dsa', 'array'],
     ),
     const QuizQuestion(
       id: 'cs2',
@@ -1847,6 +2436,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Stacks push and pop from the same top end (LIFO); queues are FIFO.',
+      keywords: ['stack', 'queue', 'dsa', 'data', 'structures'],
     ),
     const QuizQuestion(
       id: 'cs3',
@@ -1857,6 +2447,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 1,
       explanation: 'Direct bucket indexing via a good hash function yields constant-time average lookup.',
+      keywords: ['hash', 'map', 'dsa', 'data', 'structures', 'complexity'],
     ),
     const QuizQuestion(
       id: 'cs4',
@@ -1867,6 +2458,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Visiting Left -> Root -> Right respects BST ordering and outputs sorted elements.',
+      keywords: ['tree', 'bst', 'binary', 'traversal', 'dsa'],
     ),
     const QuizQuestion(
       id: 'cs5',
@@ -1877,6 +2469,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'WHERE filters individual rows before GROUP BY; HAVING filters aggregated groups.',
+      keywords: ['sql', 'database', 'dbms', 'query'],
     ),
     const QuizQuestion(
       id: 'cs6',
@@ -1892,6 +2485,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Polymorphism enables dynamic method dispatch across derived classes sharing an interface.',
+      keywords: ['oop', 'java', 'python', 'dart', 'class', 'inheritance'],
     ),
     const QuizQuestion(
       id: 'cs7',
@@ -1902,6 +2496,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'BFS explores vertices level by level (minimum edge count first).',
+      keywords: ['graph', 'bfs', 'dfs', 'shortest', 'dsa', 'algorithm'],
     ),
     const QuizQuestion(
       id: 'cs8',
@@ -1917,6 +2512,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 3,
       explanation: 'All four Coffman conditions must hold simultaneously for a deadlock to occur.',
+      keywords: ['os', 'operating', 'deadlock', 'process', 'thread'],
     ),
     const QuizQuestion(
       id: 'cs9',
@@ -1927,6 +2523,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Merge Sort always splits evenly and merges in linear time, guaranteeing O(n log n) even in worst case.',
+      keywords: ['sorting', 'algorithm', 'merge', 'quick', 'dsa'],
     ),
     const QuizQuestion(
       id: 'cs10',
@@ -1937,6 +2534,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: '404 = Not Found, 200 = OK, 201 = Created, 500 = Internal Server Error.',
+      keywords: ['network', 'http', 'web', 'api', 'internet'],
     ),
     const QuizQuestion(
       id: 'cs11',
@@ -1952,6 +2550,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 3,
       explanation: 'DP avoids recomputing overlapping subproblems by caching results built from optimal substructures.',
+      keywords: ['dp', 'dynamic', 'programming', 'algorithm', 'dsa'],
     ),
     const QuizQuestion(
       id: 'cs12',
@@ -1967,6 +2566,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'Linked lists update pointers directly instead of shifting contiguous memory blocks.',
+      keywords: ['linked', 'list', 'array', 'dsa', 'data'],
     ),
     const QuizQuestion(
       id: 'cs13',
@@ -1977,6 +2577,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Atomicity ensures a transaction executes completely or rolls back completely—never halfway.',
+      keywords: ['dbms', 'database', 'sql', 'acid', 'transaction'],
     ),
     const QuizQuestion(
       id: 'cs14',
@@ -1987,6 +2588,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 1,
       explanation: 'StatefulWidget pairs with a persistent State object that triggers rebuilds via setState().',
+      keywords: ['flutter', 'dart', 'mobile', 'widget'],
     ),
     const QuizQuestion(
       id: 'cs15',
@@ -2002,6 +2604,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'TCP tracks ordered delivery and retransmits lost packets; UDP prioritizes minimal latency.',
+      keywords: ['network', 'tcp', 'udp', 'protocol', 'computer'],
     ),
   ];
 
@@ -2020,6 +2623,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 1,
       explanation: 'Primary sources are contemporaneous accounts/artifacts; secondary sources interpret primary evidence.',
+      keywords: ['history', 'source', 'historiography', 'modern'],
     ),
     const QuizQuestion(
       id: 'h2',
@@ -2035,6 +2639,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'Dividing law-making, execution, and judicial review prevents concentration of power.',
+      keywords: ['polity', 'constitution', 'civics', 'democracy', 'parliament'],
     ),
     const QuizQuestion(
       id: 'h3',
@@ -2045,6 +2650,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 1,
       explanation: 'A rightward shift in demand against fixed supply creates excess demand, driving price upward.',
+      keywords: ['economics', 'micro', 'demand', 'supply', 'market'],
     ),
     const QuizQuestion(
       id: 'h4',
@@ -2060,6 +2666,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 1,
       explanation: 'GDP counts final domestic output to avoid double-counting intermediate goods.',
+      keywords: ['economics', 'macro', 'gdp', 'national', 'income'],
     ),
     const QuizQuestion(
       id: 'h5',
@@ -2070,6 +2677,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 1,
       explanation: 'Latitude controls the angle of incoming sunlight and seasonal day length.',
+      keywords: ['geography', 'climate', 'latitude', 'earth'],
     ),
     const QuizQuestion(
       id: 'h6',
@@ -2085,6 +2693,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Inflation reflects economy-wide upward price pressure across a broad basket of goods.',
+      keywords: ['economics', 'inflation', 'macro', 'money', 'banking'],
     ),
     const QuizQuestion(
       id: 'h7',
@@ -2100,6 +2709,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'Judicial review safeguards constitutional supremacy and fundamental citizen rights.',
+      keywords: ['polity', 'judiciary', 'constitution', 'rights', 'court'],
     ),
     const QuizQuestion(
       id: 'h8',
@@ -2115,6 +2725,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Land heats and cools faster than sea, creating seasonal low/high pressure gradients that drive wind reversal.',
+      keywords: ['geography', 'monsoon', 'climate', 'winds', 'india'],
     ),
     const QuizQuestion(
       id: 'h9',
@@ -2130,6 +2741,7 @@ class _OfflineQuestionBank {
       skillType: 'Conceptual',
       difficulty: 2,
       explanation: 'Revolutions overturn foundational institutions or power structures rather than making incremental tweaks.',
+      keywords: ['history', 'revolution', 'french', 'russian', 'modern'],
     ),
     const QuizQuestion(
       id: 'h10',
@@ -2145,6 +2757,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 2,
       explanation: 'Every scarce resource allocation sacrifices the value of the best unchosen alternative.',
+      keywords: ['economics', 'opportunity', 'cost', 'micro'],
     ),
     const QuizQuestion(
       id: 'h11',
@@ -2160,6 +2773,7 @@ class _OfflineQuestionBank {
       skillType: 'Application',
       difficulty: 3,
       explanation: 'Higher interest rates reduce credit growth and aggregate demand, easing inflationary pressure.',
+      keywords: ['economics', 'rbi', 'monetary', 'inflation', 'banking'],
     ),
     const QuizQuestion(
       id: 'h12',
@@ -2175,6 +2789,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Federalism establishes dual levels of government with constitutionally demarcated jurisdictions.',
+      keywords: ['polity', 'federalism', 'constitution', 'civics'],
     ),
     const QuizQuestion(
       id: 'h13',
@@ -2190,6 +2805,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Colliding continental plates crumple and uplift crust into massive fold mountains.',
+      keywords: ['geography', 'plate', 'tectonic', 'himalaya', 'mountain'],
     ),
     const QuizQuestion(
       id: 'h14',
@@ -2205,6 +2821,7 @@ class _OfflineQuestionBank {
       skillType: 'Problem Solving',
       difficulty: 3,
       explanation: 'Chronological sequence alone does not prove causal mechanism without supporting evidence.',
+      keywords: ['history', 'causation', 'empire', 'war'],
     ),
     const QuizQuestion(
       id: 'h15',
@@ -2220,6 +2837,7 @@ class _OfflineQuestionBank {
       skillType: 'Recall',
       difficulty: 2,
       explanation: 'Fiscal deficit represents the government\'s total borrowing requirement for the fiscal year.',
+      keywords: ['economics', 'fiscal', 'budget', 'macro'],
     ),
   ];
 }
