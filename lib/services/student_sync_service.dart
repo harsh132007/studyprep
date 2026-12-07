@@ -15,8 +15,7 @@ class StudentSyncService {
   static const String webAppUrl = 'https://script.google.com/macros/s/AKfycbxbx2AK6hwfh3aD0D8FMIgV-oaqB2VuPQPsQ3Gfnh8IgHrWMAaRf2E_SawdjkqWIUNv/exec';
 
   static bool get isConfigured =>
-      webAppUrl.trim().startsWith('https://script.google.com/macros/s/') &&
-      !webAppUrl.contains('https://script.google.com/macros/s/AKfycbxbx2AK6hwfh3aD0D8FMIgV-oaqB2VuPQPsQ3Gfnh8IgHrWMAaRf2E_SawdjkqWIUNv/exec');
+      webAppUrl.trim().startsWith('https://script.google.com/macros/s/');
 
   static Future<bool> syncStudentProfile({
     required String studentId,
