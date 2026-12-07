@@ -41,9 +41,9 @@ class _RevisionQueueItem {
   final String subtitle;
   final String reasonBadge;
   final Color badgeColor;
-  final double urgencyScore; // Higher = revise sooner
+  final double urgencyScore;
   final int colorIndex;
-  final int revisionStep; // 0, 1, 2, 3+
+  final int revisionStep;
   final DateTime? lastRevisedAt;
 
   const _RevisionQueueItem({
@@ -130,9 +130,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   Map<String, _RevisionLogEntry> _revisionLog = {};
   bool _loading = true;
 
-  // Interactive controls
-  int _sectionIndex = 0; // 0 = Overview, 1 = Mastery & Tests, 2 = Revision Studio
-  int _rangeDays = 7; // 7, 14, 30
+  int _sectionIndex = 0;
+  int _rangeDays = 7;
   int _selectedBarIndex = 6;
   String? _selectedHeatmapKey;
 
@@ -263,10 +262,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     );
   }
 
-  // ==========================================================================
-  // LIVE DATA AGGREGATION (COMBINES PLANNER + FOCUS GUARD + SYLLABUS + TESTS)
-  // ==========================================================================
-
   Map<String, _DayActivity> _buildDailyActivityMap(int totalDaysBack) {
     final DateTime today = widget.planner.todayDate;
     final Map<String, int> focusMinsByDay = {};
@@ -291,7 +286,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       final int plannerDone = widget.planner.completedMinutesForDate(d);
       final int focusMins = focusMinsByDay[key] ?? 0;
 
-      // Combine real study minutes without double-counting if user did both
       final int actual = max(plannerDone, focusMins) +
           (plannerDone > 0 && focusMins > 0
               ? (min(plannerDone, focusMins) * 0.35).round()
@@ -329,14 +323,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       }
     }
 
-    // Current streak counts backwards from today (or yesterday if today not studied yet)
     int current = 0;
     for (int i = ordered.length - 1; i >= 0; i--) {
       final _DayActivity day = ordered[i];
       if (day.actualMinutes > 0) {
         current++;
       } else {
-        // Allow today to be 0 if yesterday had an active streak
         if (i == ordered.length - 1) continue;
         break;
       }
@@ -356,30 +348,48 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     PlanFeasibilityReport feasibility,
     Map<String, _DayActivity> activity84,
   ) {
+    final bool hasAnyData = widget.syllabus.totalTopics > 0 ||
+        _focusHistory.isNotEmpty ||
+        _assessments.reports.isNotEmpty ||
+        widget.planner.tasks.isNotEmpty;
+    if (!hasAnyData) {
+      return (
+        readinessScore: 0,
+        label: 'Just Starting',
+        syllabusScore: 0.0,
+        paceScore: 0.0,
+        testScore: 0.0,
+        disciplineScore: 0.0,
+      );
+    }
+
     final double syllabusScore = widget.syllabus.overallProgress.clamp(0.0, 1.0);
 
     final double paceScore;
-    switch (feasibility.statusLabel) {
-      case 'Ahead':
-        paceScore = 1.0;
-        break;
-      case 'On Track':
-        paceScore = 0.85;
-        break;
-      case 'Tight':
-        paceScore = 0.62;
-        break;
-      default:
-        paceScore = 0.35;
-        break;
+    if (widget.syllabus.totalTopics == 0 && widget.planner.tasks.isEmpty) {
+      paceScore = 0.0;
+    } else {
+      switch (feasibility.statusLabel) {
+        case 'Ahead':
+          paceScore = 1.0;
+          break;
+        case 'On Track':
+          paceScore = 0.85;
+          break;
+        case 'Tight':
+          paceScore = 0.62;
+          break;
+        default:
+          paceScore = 0.35;
+          break;
+      }
     }
 
     final double testScore = _assessments.reports.isNotEmpty
         ? (_assessments.averageRating / 10.0).clamp(0.0, 1.0)
         : syllabusScore;
 
-    // Discipline: blend of focus session completion rate & last 7-day consistency
-    double sessionCompletion = 0.75;
+    double sessionCompletion = 0.0;
     if (_focusHistory.isNotEmpty) {
       final int completed = _focusHistory.where((s) => s.completed).length;
       sessionCompletion = completed / _focusHistory.length;
@@ -425,7 +435,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     final List<_RevisionQueueItem> items = [];
     final Set<String> seenKeys = {};
 
-    // 1. Pull chapters rated below 7.5/10 from Post-Study Assessments
     final Map<String, AssessmentReport> latestByChapter = {};
     for (final AssessmentReport r in _assessments.reports) {
       final String normKey =
@@ -464,7 +473,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       }
     });
 
-    // 2. Pull Weak or Hard topics from Syllabus Manager
     for (final SubjectItem sub in widget.syllabus.subjects) {
       for (final ChapterItem ch in sub.chapters) {
         for (final TopicItem top in ch.topics) {
@@ -502,7 +510,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       }
     }
 
-    // Sort: Due now first, then highest urgency
     items.sort((a, b) {
       if (a.isDueNow != b.isDueNow) return a.isDueNow ? -1 : 1;
       return b.urgencyScore.compareTo(a.urgencyScore);
@@ -529,10 +536,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
 
   String _formatShortDate(DateTime d) =>
       '${d.day} ${_monthShorts[d.month - 1]}';
-
-  // ==========================================================================
-  // MAIN BUILD
-  // ==========================================================================
 
   @override
   Widget build(BuildContext context) {
@@ -581,7 +584,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // TOP HEADER + STUDIO SECTION TABS
                         _buildStudioHeader(
                           palette: palette,
                           primary: primary,
@@ -589,8 +591,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                           isWide: isWide,
                         ),
                         const SizedBox(height: 16),
-
-                        // SECTION 0: OVERVIEW & CONSISTENCY
                         if (_sectionIndex == 0) ...[
                           _buildReadinessHeroCard(
                             palette: palette,
@@ -655,8 +655,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                             ),
                           ],
                         ],
-
-                        // SECTION 1: SUBJECT MASTERY, 1-10 TEST TRENDS & DISTRACTIONS
                         if (_sectionIndex == 1) ...[
                           if (isWide)
                             Row(
@@ -726,8 +724,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                             ),
                           ],
                         ],
-
-                        // SECTION 2: SPACED-REPETITION REVISION STUDIO
                         if (_sectionIndex == 2) ...[
                           _buildRevisionStudioCard(
                             palette: palette,
@@ -736,7 +732,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                             dueCount: dueRevisionsCount,
                           ),
                         ],
-
                         const SizedBox(height: 28),
                       ],
                     ),
@@ -1129,7 +1124,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     for (final _DayActivity d in window) {
       totalActual += d.actualMinutes;
       totalPlanned += d.plannedMinutes;
-      if (d.actualMinutes >= target) goalHitDays++;
+      if (d.actualMinutes >= target && target > 0) goalHitDays++;
       if (d.actualMinutes > maxVal) maxVal = d.actualMinutes;
       if (d.plannedMinutes > maxVal) maxVal = d.plannedMinutes;
     }
@@ -1206,8 +1201,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
             ],
           ),
           const SizedBox(height: 16),
-
-          // Dual Bar Chart
           SizedBox(
             height: 170,
             child: SingleChildScrollView(
@@ -1221,7 +1214,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                       (item.plannedMinutes / maxVal).clamp(0.03, 1.0) * 112;
                   final double actualH =
                       (item.actualMinutes / maxVal).clamp(0.03, 1.0) * 112;
-                  final bool hitGoal = item.actualMinutes >= target;
+                  final bool hitGoal = target > 0 && item.actualMinutes >= target;
                   final double slotWidth = _rangeDays == 7 ? 56 : 36;
 
                   return GestureDetector(
@@ -1306,8 +1299,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
             ),
           ),
           const SizedBox(height: 12),
-
-          // Legend & Selected Inspector
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),
@@ -1358,7 +1349,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       return _alpha(primary, 0.24);
     }
 
-    // Group into 12 columns of 7 days
     final int colCount = (ordered.length / 7).ceil();
 
     return Container(
@@ -1484,7 +1474,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     required AppPalette palette,
     required Color primary,
   }) {
-    final List<({String label, String range, IconData icon, int mins})> buckets;
     int morning = 0;
     int afternoon = 0;
     int evening = 0;
@@ -1505,7 +1494,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       }
     }
 
-    // Also count assessment sessions if focus history is empty
     if (morning + afternoon + evening + night == 0) {
       for (final AssessmentReport r in _assessments.reports) {
         final int hr = r.completedAt.hour;
@@ -1521,7 +1509,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       }
     }
 
-    buckets = [
+    final List<({String label, String range, IconData icon, int mins})> buckets =
+        [
       (
         label: 'Morning',
         range: '5 AM – 12 PM',
@@ -1633,10 +1622,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     );
   }
 
-  // ==========================================================================
-  // SECTION 1: MASTERY & 1-10 TEST TRENDS
-  // ==========================================================================
-
   Widget _buildTestRatingTrendCard({
     required AppPalette palette,
     required Color primary,
@@ -1720,9 +1705,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
               width: double.infinity,
               child: CustomPaint(
                 painter: _RatingTrendLinePainter(
-                  ratings: chronological
-                      .map((r) => r.ratingOutOf10)
-                      .toList(),
+                  ratings: chronological.map((r) => r.ratingOutOf10).toList(),
                   lineColor: primary,
                   gridColor: palette.border,
                   labelColor: palette.textSecondary,
@@ -1820,7 +1803,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           ..sort((a, b) {
             final double accA = a.value.ok / max(1, a.value.total);
             final double accB = b.value.ok / max(1, b.value.total);
-            return accA.compareTo(accB); // Weakest skill first!
+            return accA.compareTo(accB);
           });
 
     return Container(
@@ -1908,7 +1891,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     required Color primary,
     required SyllabusController syl,
   }) {
-    // Average test rating per subject
     final Map<String, List<double>> ratingsBySubject = {};
     for (final AssessmentReport r in _assessments.reports) {
       ratingsBySubject
@@ -2037,7 +2019,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     final int totalSessions = _focusHistory.length;
     final int completed = _focusHistory.where((s) => s.completed).length;
     final int completionPct =
-        totalSessions == 0 ? 100 : ((completed / totalSessions) * 100).round();
+        totalSessions == 0 ? 0 : ((completed / totalSessions) * 100).round();
     final int totalBlocked =
         _focusHistory.fold<int>(0, (sum, s) => sum + s.blockedCount);
 
@@ -2169,10 +2151,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       ),
     );
   }
-
-  // ==========================================================================
-  // SECTION 2: SPACED-REPETITION REVISION STUDIO
-  // ==========================================================================
 
   Widget _buildRevisionStudioCard({
     required AppPalette palette,
@@ -2364,10 +2342,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   }
 }
 
-// ============================================================================
-// CUSTOM PAINTERS & COMPACT UI HELPERS
-// ============================================================================
-
 class _CircularScorePainter extends CustomPainter {
   final double progress;
   final Color color;
@@ -2441,7 +2415,6 @@ class _RatingTrendLinePainter extends CustomPainter {
       ..color = _alpha(gridColor, 0.7)
       ..strokeWidth = 1;
 
-    // Draw horizontal guide lines at 2, 5, 8, 10
     for (final double val in [2.0, 5.0, 8.0, 10.0]) {
       final double y = topPad + chartH * (1.0 - (val / 10.0));
       canvas.drawLine(
@@ -2469,7 +2442,6 @@ class _RatingTrendLinePainter extends CustomPainter {
       points.add(Offset(x, y));
     }
 
-    // Soft shaded area under line
     if (points.length >= 2) {
       final Path fillPath = Path()..moveTo(points.first.dx, topPad + chartH);
       for (final Offset p in points) {
@@ -2500,7 +2472,6 @@ class _RatingTrendLinePainter extends CustomPainter {
       canvas.drawPath(linePath, strokePaint);
     }
 
-    // Draw data dots + labels
     final Paint dotFill = Paint()..color = lineColor;
     final Paint dotBorder = Paint()
       ..color = Colors.white
