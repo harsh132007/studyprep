@@ -251,6 +251,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             studentName: s.studentName,
                             examName: s.examName,
                             daysUntilExam: s.daysUntilExam,
+                            hasSecondaryExam: s.hasSecondaryExam,
+                            secondaryExamName: s.secondaryExamName,
+                            daysUntilSecondaryExam: s.daysUntilSecondaryExam,
                             totalTodayCount: pl.todayTasks.length,
                             pendingCount: pl.pendingTodayCount,
                             isWide: isWide,
@@ -1026,6 +1029,9 @@ class _WelcomeHeroCard extends StatelessWidget {
   final String studentName;
   final String examName;
   final int daysUntilExam;
+  final bool hasSecondaryExam;
+  final String secondaryExamName;
+  final int daysUntilSecondaryExam;
   final int totalTodayCount;
   final int pendingCount;
   final bool isWide;
@@ -1039,6 +1045,9 @@ class _WelcomeHeroCard extends StatelessWidget {
     required this.studentName,
     required this.examName,
     required this.daysUntilExam,
+    required this.hasSecondaryExam,
+    required this.secondaryExamName,
+    required this.daysUntilSecondaryExam,
     required this.totalTodayCount,
     required this.pendingCount,
     required this.isWide,
@@ -1065,30 +1074,64 @@ class _WelcomeHeroCard extends StatelessWidget {
     final Widget textContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: Colors.white.withAlpha(38),
-            borderRadius: BorderRadius.circular(99),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.bolt_rounded, color: Colors.white, size: 15),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  '$examName • $daysUntilExam Days Left',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.white.withAlpha(38),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.bolt_rounded, color: Colors.white, size: 15),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      '$examName • $daysUntilExam Days Left',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
+                ],
+              ),
+            ),
+            if (hasSecondaryExam)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withAlpha(55),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.flag_rounded,
+                        color: Colors.amberAccent, size: 14),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        '$secondaryExamName • $daysUntilSecondaryExam Days Left',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+          ],
         ),
         const SizedBox(height: 12),
         Text(
