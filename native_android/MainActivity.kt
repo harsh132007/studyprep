@@ -21,6 +21,11 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -28,6 +33,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -43,6 +51,133 @@ import android.widget.TextView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Offline procedural audio synthesizer for Study Mode focus ambience:
+ * 1 = Soft Rain, 2 = Deep Brown Noise, 3 = Warm Library Hum
+ */
+object AmbientFocusPlayer {
+    @Volatile
+    private var isPlaying = false
+
+    @Volatile
+    private var currentMode = 0
+
+    private var audioThread: Thread? = null
+
+    fun start(mode: Int) {
+        if (mode <= 0) {
+            stop()
+            return
+        }
+        if (isPlaying && currentMode == mode) return
+        stop()
+
+        currentMode = mode
+        isPlaying = true
+
+        audioThread = Thread {
+            val sampleRate = 22050
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(2048)
+
+            var track: AudioTrack? = null
+            try {
+                track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(minBuf * 2)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build()
+                } else {
+                    @Suppress("DEPRECATION")
+                    AudioTrack(
+                        AudioManager.STREAM_MUSIC,
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minBuf * 2,
+                        AudioTrack.MODE_STREAM
+                    )
+                }
+
+                track.play()
+                val buffer = ShortArray(1024)
+                var brown = 0.0
+                var rainFilter = 0.0
+                var phase = 0.0
+                val rng = Random(System.currentTimeMillis())
+
+                while (isPlaying && currentMode == mode) {
+                    for (i in buffer.indices) {
+                        val white = rng.nextDouble(-1.0, 1.0)
+                        val sample: Double = when (mode) {
+                            1 -> {
+                                // Soft Rain: filtered pink/white noise with gentle droplet shimmer
+                                rainFilter = 0.86 * rainFilter + 0.14 * white
+                                val droplet = if (rng.nextInt(420) == 0) white * 0.45 else 0.0
+                                (rainFilter * 0.55 + white * 0.08 + droplet) * 0.45
+                            }
+                            2 -> {
+                                // Deep Brown Noise: smooth low-frequency focus blanket
+                                brown = (brown + 0.03 * white) / 1.03
+                                (brown * 2.4).coerceIn(-0.85, 0.85) * 0.55
+                            }
+                            else -> {
+                                // Warm Library Hum: soft 110Hz harmonic + gentle air tone
+                                phase += (2.0 * PI * 110.0) / sampleRate
+                                if (phase > 2.0 * PI) phase -= 2.0 * PI
+                                brown = (brown + 0.025 * white) / 1.025
+                                (sin(phase) * 0.06 + brown * 1.3) * 0.45
+                            }
+                        }
+                        buffer[i] = (sample.coerceIn(-1.0, 1.0) * 32767.0).toInt().toShort()
+                    }
+                    track.write(buffer, 0, buffer.size)
+                }
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    track?.stop()
+                    track?.release()
+                } catch (_: Exception) {
+                }
+            }
+        }.apply {
+            name = "StudyPrepAmbientAudio"
+            isDaemon = true
+            start()
+        }
+    }
+
+    fun stop() {
+        isPlaying = false
+        currentMode = 0
+        try {
+            audioThread?.interrupt()
+        } catch (_: Exception) {
+        }
+        audioThread = null
+    }
+}
 
 object FocusGuardManager {
     private const val PREFS_NAME = "studyprep_focus_guard"
@@ -259,10 +394,8 @@ object FocusGuardManager {
             editor.putInt(KEY_BLOCKED_COUNT, 0)
             editor.putString(KEY_BLOCKED_LOG, "")
         }
-        // Synchronous commit so Foreground Service & Accessibility see the fresh state immediately!
         editor.commit()
 
-        // Reset clean state for every new session
         clearAllowedAppSwitch()
         currentTrackedForegroundPkg = appCtx.packageName
         lastProcessedUsageEventTs = System.currentTimeMillis()
@@ -288,6 +421,7 @@ object FocusGuardManager {
             .putLong(KEY_END_TIME, 0L)
             .commit()
 
+        AmbientFocusPlayer.stop()
         clearAllowedAppSwitch()
         currentTrackedForegroundPkg = ""
         lastRecordedPkg = ""
@@ -557,11 +691,6 @@ object FocusGuardManager {
     }
 }
 
-/**
- * Unified, single-instance Full-Screen Lock Shield shared by BOTH engines:
- * - Uses TYPE_APPLICATION_OVERLAY when Display Over Other Apps is granted (works even if Accessibility dies!)
- * - Falls back to TYPE_ACCESSIBILITY_OVERLAY when Accessibility is connected.
- */
 object FocusShieldOverlay {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeWindowManager: WindowManager? = null
@@ -584,7 +713,6 @@ object FocusShieldOverlay {
                 return@post
             }
 
-            // Try 1: Display Over Other Apps Overlay (HyperOS-proof, works from Foreground Service!)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && FocusGuardManager.isOverlayGranted(appCtx)) {
                 val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
                 if (tryAttachShield(appCtx, wm, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, reason)) {
@@ -592,7 +720,6 @@ object FocusShieldOverlay {
                 }
             }
 
-            // Try 2: Accessibility Overlay fallback if Accessibility Service is connected
             val a11yService = FocusAccessibilityService.instance
             if (a11yService != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                 val wm = a11yService.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -742,7 +869,7 @@ object FocusShieldOverlay {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(14))
         }
-        timerTextView = timerTv
+        shieldTimerText = timerTv
         card.addView(timerTv)
 
         val reasonTv = TextView(ctx).apply {
@@ -841,11 +968,6 @@ object FocusShieldOverlay {
     }
 }
 
-/**
- * Engine 1 (Primary HyperOS-Proof Engine):
- * Runs every 250ms while Study Mode is active, reading UsageStatsManager events
- * and enforcing the full-screen Lock Shield even if Accessibility is killed by HyperOS!
- */
 class StudyGuardForegroundService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val notifId = 4211
@@ -920,7 +1042,6 @@ class StudyGuardForegroundService : Service() {
             return
         }
 
-        // Poll UsageStatsManager for the newest ACTIVITY_RESUMED event
         if (FocusGuardManager.isUsageStatsGranted(ctx)) {
             try {
                 val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
@@ -950,7 +1071,6 @@ class StudyGuardForegroundService : Service() {
             }
         }
 
-        // If StudyPrep is genuinely in foreground, keep shield hidden (unless Accessibility caught a split-screen app)
         if (FocusGuardManager.isStudyPrepInForeground) {
             val splitBlocked = FocusAccessibilityService.instance?.findBlockedWindowInStack()
             if (splitBlocked != null) {
@@ -961,20 +1081,17 @@ class StudyGuardForegroundService : Service() {
             return
         }
 
-        // Grace window while switching to a selected Allowed App
         if (FocusGuardManager.isInAllowedSwitchWindow()) {
             return
         }
 
         val currentPkg = FocusGuardManager.currentTrackedForegroundPkg
 
-        // If an explicitly Allowed App is currently active, let the student use it!
         if (currentPkg.isNotBlank() && FocusGuardManager.isExplicitlyAllowedApp(ctx, currentPkg)) {
             FocusShieldOverlay.hide(ctx)
             return
         }
 
-        // Otherwise StudyPrep is NOT in foreground and the active screen is Home, Recents, or a Blocked App!
         val offender = if (currentPkg.isNotBlank() && currentPkg != packageName) {
             currentPkg
         } else {
@@ -1042,10 +1159,6 @@ class StudyEndReceiver : BroadcastReceiver() {
     }
 }
 
-/**
- * Engine 2 (Instant Booster):
- * Catches window changes, Recents, split-screen, and floating windows in <20ms when connected.
- */
 class FocusAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
@@ -1063,7 +1176,6 @@ class FocusAccessibilityService : AccessibilityService() {
     }
 
     fun onGuardStarted() {
-        // Unified state managed by FocusGuardManager & StudyGuardForegroundService
     }
 
     fun onGuardStopped() {
@@ -1167,6 +1279,11 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         FocusGuardManager.isStudyPrepInForeground = false
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        AmbientFocusPlayer.stop()
+        super.onDestroy()
     }
 
     override fun onUserLeaveHint() {
@@ -1331,9 +1448,77 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    "setKeepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runOnUiThread {
+                            try {
+                                if (enabled) {
+                                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                } else {
+                                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                        result.success(true)
+                    }
+
+                    "playCompletionChime" -> {
+                        playChimeAndVibrate()
+                        result.success(true)
+                    }
+
+                    "startAmbientSound" -> {
+                        val mode = call.argument<Int>("mode") ?: 0
+                        AmbientFocusPlayer.start(mode)
+                        result.success(true)
+                    }
+
+                    "stopAmbientSound" -> {
+                        AmbientFocusPlayer.stop()
+                        result.success(true)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun playChimeAndVibrate() {
+        // Gentle vibration pulse
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(
+                    VibrationEffect.createOneShot(320L, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(320L)
+            }
+        } catch (_: Exception) {
+        }
+
+        // Pleasant 3-note ascending chime
+        Thread {
+            try {
+                val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 85)
+                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+                Thread.sleep(190)
+                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+                Thread.sleep(230)
+                toneGen.startTone(ToneGenerator.TONE_PROP_ACK, 260)
+                Thread.sleep(320)
+                toneGen.release()
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     private fun fetchLaunchableApps(): List<Map<String, String>> {
