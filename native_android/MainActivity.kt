@@ -524,10 +524,16 @@ object FocusGuardManager {
     var isStudyPrepInForeground: Boolean = false
 
     @Volatile
+    var isStudyPrepWindowFocused: Boolean = false
+
+    @Volatile
     var currentTrackedForegroundPkg: String = ""
 
     @Volatile
     var lastProcessedUsageEventTs: Long = 0L
+
+    @Volatile
+    private var guardStartGraceUntilMillis: Long = 0L
 
     @Volatile
     private var allowedSwitchUntilMillis: Long = 0L
@@ -538,8 +544,8 @@ object FocusGuardManager {
     @Volatile
     private var lastRecordedTime: Long = 0L
 
-    @Volatile
-    private var lastRedirectTime: Long = 0L
+    fun isInStartGraceWindow(): Boolean =
+        System.currentTimeMillis() <= guardStartGraceUntilMillis
 
     fun markAllowedAppSwitch(targetPkg: String) {
         currentTrackedForegroundPkg = targetPkg
@@ -626,7 +632,6 @@ object FocusGuardManager {
     fun isPasscodeLocked(context: Context): Boolean =
         prefs(context).getBoolean(KEY_PASSCODE_LOCKED, false)
 
-    /// Enforces anti-minimize & lock shield whenever App Blocker OR Passcode Lock is active.
     fun shouldEnforceLock(context: Context): Boolean =
         isActive(context) && (isBlockerEnabled(context) || isPasscodeLocked(context))
 
@@ -667,7 +672,7 @@ object FocusGuardManager {
 
     fun recordBlockedAttemptIfNeeded(context: Context, packageName: String, appName: String) {
         val now = System.currentTimeMillis()
-        if (packageName == lastRecordedPkg && now - lastRecordedTime < 2500L) {
+        if (packageName == lastRecordedPkg && now - lastRecordedTime < 3000L) {
             return
         }
         lastRecordedPkg = packageName
@@ -731,14 +736,17 @@ object FocusGuardManager {
         }
         editor.commit()
 
+        val now = System.currentTimeMillis()
+        // 2.5s calm grace window while Study Mode opens and passcode dialog closes (zero start flicker!)
+        guardStartGraceUntilMillis = now + 2500L
         clearAllowedAppSwitch()
+        isStudyPrepInForeground = true
         currentTrackedForegroundPkg = appCtx.packageName
-        lastProcessedUsageEventTs = System.currentTimeMillis()
+        lastProcessedUsageEventTs = now
         lastRecordedPkg = ""
         lastRecordedTime = 0L
-        lastRedirectTime = 0L
 
-        FocusShieldOverlay.hide(appCtx)
+        FocusShieldOverlay.hideImmediate(appCtx)
         scheduleEndAlarm(appCtx, endTimeMillis)
         startForegroundGuardService(appCtx)
         FocusAccessibilityService.instance?.onGuardStarted()
@@ -758,14 +766,14 @@ object FocusGuardManager {
             .commit()
 
         AmbientFocusPlayer.stop()
+        guardStartGraceUntilMillis = 0L
         clearAllowedAppSwitch()
         currentTrackedForegroundPkg = ""
         lastRecordedPkg = ""
         lastRecordedTime = 0L
-        lastRedirectTime = 0L
 
         cancelEndAlarm(appCtx)
-        FocusShieldOverlay.hide(appCtx)
+        FocusShieldOverlay.hideImmediate(appCtx)
         FocusAccessibilityService.instance?.onGuardStopped()
         stopForegroundGuardService(appCtx)
 
@@ -789,14 +797,22 @@ object FocusGuardManager {
         }
     }
 
+    /**
+     * Smooth, zero-flicker lock enforcement:
+     * Shows the steady Lock Shield once without fighting HyperOS by spamming startActivity() in a loop.
+     */
     fun enforceBlock(context: Context, offenderPkg: String, isLauncher: Boolean) {
         val appCtx = context.applicationContext
         if (!shouldEnforceLock(appCtx)) {
-            FocusShieldOverlay.hide(appCtx)
+            FocusShieldOverlay.hideImmediate(appCtx)
             return
         }
         if (isScreenOffOrLocked(appCtx)) {
-            FocusShieldOverlay.hide(appCtx)
+            FocusShieldOverlay.hideImmediate(appCtx)
+            return
+        }
+        // Never flash the shield while Study Mode is initializing and StudyPrep is on screen
+        if (isInStartGraceWindow() && (isStudyPrepInForeground || isLauncher)) {
             return
         }
 
@@ -805,7 +821,7 @@ object FocusGuardManager {
 
         val reason = if (isLauncher) {
             if (isPasscodeLocked(appCtx)) {
-                "Study Mode is passcode-locked!\nYou cannot minimize or exit without entering your session passcode inside StudyPrep (or waiting for the timer to finish)."
+                "Study Mode is passcode-locked!\nTap Return to StudyPrep and enter your session passcode to unlock (or wait for the timer to finish)."
             } else {
                 "StudyPrep cannot be minimized during Study Mode.\nTap Return to StudyPrep or open one of your Allowed Apps below."
             }
@@ -813,13 +829,8 @@ object FocusGuardManager {
             "\"$appLabel\" is locked by Study Mode Passcode.\nReturn to StudyPrep and enter your session passcode to unlock."
         }
 
+        // Steady, rock-solid overlay (no rapid startActivity tug-of-war!)
         FocusShieldOverlay.showOrUpdate(appCtx, reason)
-
-        val now = System.currentTimeMillis()
-        if (now - lastRedirectTime >= 650L) {
-            lastRedirectTime = now
-            bringStudyPrepToFront(appCtx)
-        }
     }
 
     fun bringStudyPrepToFront(context: Context) {
@@ -856,7 +867,7 @@ object FocusGuardManager {
                 )
             } ?: return false
 
-            FocusShieldOverlay.hide(appCtx)
+            FocusShieldOverlay.hideImmediate(appCtx)
             try {
                 appCtx.startActivity(launchIntent)
             } catch (_: Exception) {
@@ -1031,6 +1042,10 @@ object FocusGuardManager {
     }
 }
 
+/**
+ * Smooth, flicker-free Full-Screen Lock Shield Overlay.
+ * Uses debounced hiding & soft fade-in so transient HyperOS gestures never cause flashing.
+ */
 object FocusShieldOverlay {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeWindowManager: WindowManager? = null
@@ -1038,17 +1053,25 @@ object FocusShieldOverlay {
     private var reasonTextView: TextView? = null
     private var timerTextView: TextView? = null
     private var isShowing: Boolean = false
+    private var lastReasonText: String = ""
+    private var pendingHideRunnable: Runnable? = null
 
     fun showOrUpdate(context: Context, reason: String) {
         val appCtx = context.applicationContext
         mainHandler.post {
+            // Cancel any pending hide so we never flicker!
+            cancelPendingHideOnMain()
+
             if (!FocusGuardManager.shouldEnforceLock(appCtx)) {
                 hideOnMain()
                 return@post
             }
 
             if (isShowing && shieldView != null) {
-                reasonTextView?.text = reason
+                if (lastReasonText != reason) {
+                    lastReasonText = reason
+                    reasonTextView?.text = reason
+                }
                 updateCountdownOnMain(appCtx)
                 return@post
             }
@@ -1077,10 +1100,38 @@ object FocusShieldOverlay {
         }
     }
 
-    fun hide(context: Context) {
+    /**
+     * Debounced hide used when StudyPrep resumes, ensuring transient gesture bounces don't flash.
+     */
+    fun scheduleSmoothHide(context: Context, delayMs: Long = 160L) {
+        val appCtx = context.applicationContext
         mainHandler.post {
+            if (!isShowing) return@post
+            cancelPendingHideOnMain()
+            val task = Runnable {
+                pendingHideRunnable = null
+                if (!FocusGuardManager.shouldEnforceLock(appCtx) ||
+                    (FocusGuardManager.isStudyPrepInForeground && FocusGuardManager.isStudyPrepWindowFocused) ||
+                    FocusGuardManager.isInAllowedSwitchWindow()
+                ) {
+                    hideOnMain()
+                }
+            }
+            pendingHideRunnable = task
+            mainHandler.postDelayed(task, delayMs)
+        }
+    }
+
+    fun hideImmediate(context: Context) {
+        mainHandler.post {
+            cancelPendingHideOnMain()
             hideOnMain()
         }
+    }
+
+    private fun cancelPendingHideOnMain() {
+        pendingHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingHideRunnable = null
     }
 
     private fun tryAttachShield(
@@ -1090,7 +1141,9 @@ object FocusShieldOverlay {
         reason: String
     ): Boolean {
         return try {
-            val root = buildShieldView(uiContext, reason)
+            val root = buildShieldView(uiContext, reason).apply {
+                alpha = 0f
+            }
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -1106,8 +1159,10 @@ object FocusShieldOverlay {
             wm.addView(root, params)
             activeWindowManager = wm
             shieldView = root
+            lastReasonText = reason
             isShowing = true
             updateCountdownOnMain(uiContext.applicationContext)
+            root.animate().alpha(1f).setDuration(140L).start()
             true
         } catch (_: Exception) {
             false
@@ -1121,6 +1176,7 @@ object FocusShieldOverlay {
         }
         val wm = activeWindowManager
         try {
+            v.animate().cancel()
             wm?.removeViewImmediate(v)
         } catch (_: Exception) {
             try {
@@ -1132,6 +1188,7 @@ object FocusShieldOverlay {
         shieldView = null
         reasonTextView = null
         timerTextView = null
+        lastReasonText = ""
         isShowing = false
     }
 
@@ -1142,10 +1199,13 @@ object FocusShieldOverlay {
         val hrs = remainingSec / 3600L
         val mins = (remainingSec % 3600L) / 60L
         val secs = remainingSec % 60L
-        tv.text = if (hrs > 0) {
+        val formatted = if (hrs > 0) {
             String.format("%02d:%02d:%02d remaining", hrs, mins, secs)
         } else {
             String.format("%02d:%02d remaining", mins, secs)
+        }
+        if (tv.text != formatted) {
+            tv.text = formatted
         }
     }
 
@@ -1160,7 +1220,7 @@ object FocusShieldOverlay {
         val outer = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#F80B1120"))
+            setBackgroundColor(Color.parseColor("#FA0B1120"))
             setPadding(dp(28), dp(42), dp(28), dp(42))
             isClickable = true
             isFocusable = true
@@ -1225,7 +1285,7 @@ object FocusShieldOverlay {
         card.addView(reasonTv)
 
         val returnBtn = Button(ctx).apply {
-            text = if (isPassLocked) "Return to StudyPrep (Unlock with Passcode)" else "Return to StudyPrep"
+            text = if (isPassLocked) "Return to StudyPrep" else "Return to StudyPrep"
             isAllCaps = false
             setTextColor(Color.WHITE)
             textSize = 15f
@@ -1236,6 +1296,7 @@ object FocusShieldOverlay {
                 cornerRadius = dp(14).toFloat()
             }
             setOnClickListener {
+                hideImmediate(appCtx)
                 FocusGuardManager.bringStudyPrepToFront(appCtx)
             }
         }
@@ -1317,7 +1378,7 @@ class StudyGuardForegroundService : Service() {
     private val ticker = object : Runnable {
         override fun run() {
             if (!FocusGuardManager.isActive(this@StudyGuardForegroundService)) {
-                FocusShieldOverlay.hide(this@StudyGuardForegroundService)
+                FocusShieldOverlay.hideImmediate(this@StudyGuardForegroundService)
                 stopSelf()
                 return
             }
@@ -1326,15 +1387,15 @@ class StudyGuardForegroundService : Service() {
                 checkForegroundViaUsageStats()
                 FocusShieldOverlay.updateCountdown(this@StudyGuardForegroundService)
             } else {
-                FocusShieldOverlay.hide(this@StudyGuardForegroundService)
+                FocusShieldOverlay.hideImmediate(this@StudyGuardForegroundService)
             }
 
             tickCount++
-            if (tickCount % 4 == 0) {
+            if (tickCount % 3 == 0) {
                 updateOngoingNotification()
             }
 
-            handler.postDelayed(this, 250L)
+            handler.postDelayed(this, 380L)
         }
     }
 
@@ -1379,7 +1440,7 @@ class StudyGuardForegroundService : Service() {
         val ctx = applicationContext
 
         if (FocusGuardManager.isScreenOffOrLocked(ctx)) {
-            FocusShieldOverlay.hide(ctx)
+            FocusShieldOverlay.hideImmediate(ctx)
             return
         }
 
@@ -1416,8 +1477,8 @@ class StudyGuardForegroundService : Service() {
             val splitBlocked = FocusAccessibilityService.instance?.findBlockedWindowInStack()
             if (splitBlocked != null) {
                 FocusGuardManager.enforceBlock(ctx, splitBlocked, isLauncher = false)
-            } else {
-                FocusShieldOverlay.hide(ctx)
+            } else if (FocusGuardManager.isStudyPrepWindowFocused) {
+                FocusShieldOverlay.scheduleSmoothHide(ctx, 120L)
             }
             return
         }
@@ -1429,7 +1490,7 @@ class StudyGuardForegroundService : Service() {
         val currentPkg = FocusGuardManager.currentTrackedForegroundPkg
 
         if (currentPkg.isNotBlank() && FocusGuardManager.isExplicitlyAllowedApp(ctx, currentPkg)) {
-            FocusShieldOverlay.hide(ctx)
+            FocusShieldOverlay.hideImmediate(ctx)
             return
         }
 
@@ -1527,7 +1588,7 @@ class FocusAccessibilityService : AccessibilityService() {
     }
 
     fun onGuardStopped() {
-        FocusShieldOverlay.hide(this)
+        FocusShieldOverlay.hideImmediate(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -1544,7 +1605,7 @@ class FocusAccessibilityService : AccessibilityService() {
             eventCls.contains("Overview", ignoreCase = true) ||
             eventCls.contains("TaskStack", ignoreCase = true)
         ) {
-            if (!FocusGuardManager.isInAllowedSwitchWindow()) {
+            if (!FocusGuardManager.isInAllowedSwitchWindow() && !FocusGuardManager.isInStartGraceWindow()) {
                 FocusGuardManager.currentTrackedForegroundPkg = "recents"
                 FocusGuardManager.enforceBlock(this, "recents", isLauncher = true)
             }
@@ -1561,21 +1622,21 @@ class FocusAccessibilityService : AccessibilityService() {
         FocusGuardManager.currentTrackedForegroundPkg = eventPkg
 
         if (eventPkg == packageName) {
-            if (FocusGuardManager.isStudyPrepInForeground) {
-                FocusShieldOverlay.hide(this)
+            if (FocusGuardManager.isStudyPrepInForeground && FocusGuardManager.isStudyPrepWindowFocused) {
+                FocusShieldOverlay.scheduleSmoothHide(this, 120L)
             }
             return
         }
 
         if (FocusGuardManager.isHomeLauncher(this, eventPkg)) {
-            if (!FocusGuardManager.isInAllowedSwitchWindow()) {
+            if (!FocusGuardManager.isInAllowedSwitchWindow() && !FocusGuardManager.isInStartGraceWindow()) {
                 FocusGuardManager.enforceBlock(this, eventPkg, isLauncher = true)
             }
             return
         }
 
         if (FocusGuardManager.isExplicitlyAllowedApp(this, eventPkg)) {
-            FocusShieldOverlay.hide(this)
+            FocusShieldOverlay.hideImmediate(this)
             return
         }
 
@@ -1609,7 +1670,7 @@ class FocusAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        FocusShieldOverlay.hide(this)
+        FocusShieldOverlay.hideImmediate(this)
     }
 }
 
@@ -1622,13 +1683,24 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         FocusGuardManager.isStudyPrepInForeground = true
         FocusGuardManager.currentTrackedForegroundPkg = packageName
+        FocusGuardManager.lastProcessedUsageEventTs = System.currentTimeMillis()
         FocusGuardManager.clearAllowedAppSwitch()
-        FocusShieldOverlay.hide(this)
         StudyReminderManager.touchAppOpen(this)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        FocusGuardManager.isStudyPrepWindowFocused = hasFocus
+        if (hasFocus && FocusGuardManager.isStudyPrepInForeground) {
+            FocusGuardManager.currentTrackedForegroundPkg = packageName
+            FocusGuardManager.lastProcessedUsageEventTs = System.currentTimeMillis()
+            FocusShieldOverlay.scheduleSmoothHide(this, 100L)
+        }
     }
 
     override fun onPause() {
         FocusGuardManager.isStudyPrepInForeground = false
+        FocusGuardManager.isStudyPrepWindowFocused = false
         super.onPause()
     }
 
@@ -1657,9 +1729,11 @@ class MainActivity : FlutterActivity() {
         super.onUserLeaveHint()
         if (FocusGuardManager.shouldEnforceLock(this) &&
             !FocusGuardManager.isInAllowedSwitchWindow() &&
+            !FocusGuardManager.isInStartGraceWindow() &&
             !FocusGuardManager.isScreenOffOrLocked(this)
         ) {
             FocusGuardManager.isStudyPrepInForeground = false
+            FocusGuardManager.isStudyPrepWindowFocused = false
             FocusGuardManager.currentTrackedForegroundPkg = "com.miui.home"
             FocusGuardManager.enforceBlock(this, "com.miui.home", isLauncher = true)
         }
