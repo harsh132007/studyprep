@@ -182,7 +182,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
   void _openCustomizationStudio() {
     Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothPageRoute(
         builder: (_) => CustomizationScreen(settings: widget.settings),
       ),
     );
@@ -190,7 +190,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
   void _openDevelopersSpace() {
     Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothPageRoute(
         builder: (_) => DevelopersScreen(settings: widget.settings),
       ),
     );
@@ -283,9 +283,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             builder: (context, constraints) {
               final bool useTabletRail = constraints.maxWidth >= 720;
 
-              final Widget contentStack = AnimatedTabStack(
-                index: _currentIndex,
-                children: pages,
+              final Widget contentStack = AmbientAuraBackdrop(
+                primary: primary,
+                secondary: s.secondaryColor,
+                isDark: s.isDarkOrAmoled,
+                child: AnimatedTabStack(
+                  index: _currentIndex,
+                  children: pages,
+                ),
               );
 
               return Scaffold(
@@ -296,23 +301,26 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   ),
                   title: Row(
                     children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 280),
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: primary,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          child: Icon(
-                            isLocked
-                                ? Icons.lock_rounded
-                                : Icons.auto_stories_rounded,
-                            key: ValueKey<bool>(isLocked),
-                            color: Colors.white,
-                            size: 20,
+                      ShimmerSweep(
+                        borderRadius: BorderRadius.circular(10),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: primary,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 240),
+                            child: Icon(
+                              isLocked
+                                  ? Icons.lock_rounded
+                                  : Icons.auto_stories_rounded,
+                              key: ValueKey<bool>(isLocked),
+                              color: Colors.white,
+                              size: 20,
+                            ),
                           ),
                         ),
                       ),
