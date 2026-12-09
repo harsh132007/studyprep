@@ -2113,4 +2113,143 @@ class SyllabusAiBuilderService {
     }
 
     throw Exception(
-      'Could not fetch chapters over mobile internet. Check your connection or use the Board / Competitive / Bulk Paste tabs
+      'Could not fetch chapters over mobile internet. Check your connection or use the Board / Competitive / Bulk Paste tabs!',
+    );
+  }
+
+  static Future<SubjectItem?> _tryDirectGemini({
+    required String apiKey,
+    required SyllabusController syllabus,
+    required String courseOrSubjectName,
+    required String examLevel,
+    required String rawSyllabusOutline,
+    required int colorIndex,
+    required int iconIndex,
+    required PriorityLevel priority,
+    required int examWeightPercent,
+  }) async {
+    final String outlineBlock = rawSyllabusOutline.trim().isEmpty
+        ? 'Generate 5 to 10 logical chapters with 2 to 5 study topics each for "$courseOrSubjectName" ($examLevel).'
+        : 'Organize this syllabus outline into chapters and topics:\n${rawSyllabusOutline.trim()}';
+
+    final String prompt = '''
+Build a structured study syllabus JSON for "$courseOrSubjectName" ($examLevel).
+$outlineBlock
+Return ONLY valid JSON:
+{"subjectName":"$courseOrSubjectName","chapters":[{"title":"Chapter 1","topics":[{"title":"Topic 1","difficulty":"medium","estimatedMinutes":50,"notes":""}]}]}
+''';
+
+    for (final String model in _preferredGeminiModels) {
+      final HttpClient client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 20);
+      try {
+        final Uri uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
+        );
+        final HttpClientRequest request = await client.postUrl(uri);
+        request.headers.contentType = ContentType.json;
+        request.write(
+          jsonEncode({
+            'contents': [
+              {
+                'role': 'user',
+                'parts': [
+                  {'text': prompt}
+                ]
+              }
+            ],
+            'generationConfig': {
+              'temperature': 0.35,
+              'responseMimeType': 'application/json',
+            },
+          }),
+        );
+
+        final HttpClientResponse response =
+            await request.close().timeout(const Duration(seconds: 40));
+        if (response.statusCode != 200) continue;
+        final String body = await response.transform(utf8.decoder).join();
+        final Map<String, dynamic> outer =
+            jsonDecode(body) as Map<String, dynamic>;
+        final List<dynamic> candidates =
+            outer['candidates'] as List<dynamic>? ?? [];
+        if (candidates.isEmpty) continue;
+
+        final List<dynamic> parts =
+            (candidates.first['content']?['parts'] as List<dynamic>?) ?? [];
+        final StringBuffer buf = StringBuffer();
+        for (final dynamic p in parts) {
+          if (p is Map && p['thought'] != true && p['text'] != null) {
+            buf.write(p['text'].toString());
+          }
+        }
+        String rawText = buf.toString().trim();
+        if (rawText.startsWith('```json')) rawText = rawText.substring(7);
+        if (rawText.startsWith('```')) rawText = rawText.substring(3);
+        if (rawText.endsWith('```')) {
+          rawText = rawText.substring(0, rawText.length - 3);
+        }
+        final dynamic parsed = jsonDecode(rawText.trim());
+        if (parsed is! Map<String, dynamic>) continue;
+
+        final List<ChapterItem> chapters = [];
+        for (final dynamic rawCh in (parsed['chapters'] as List<dynamic>? ?? [])) {
+          if (rawCh is! Map) continue;
+          final String chTitle = (rawCh['title'] ?? '').toString().trim();
+          if (chTitle.isEmpty) continue;
+          final List<TopicItem> topics = [];
+          for (final dynamic rawTop in (rawCh['topics'] as List<dynamic>? ?? [])) {
+            if (rawTop is! Map) continue;
+            final String t = (rawTop['title'] ?? '').toString().trim();
+            if (t.isEmpty) continue;
+            final String d =
+                (rawTop['difficulty'] ?? 'medium').toString().toLowerCase();
+            topics.add(
+              TopicItem(
+                id: syllabus.nextId('top'),
+                title: t,
+                difficulty: d == 'easy'
+                    ? DifficultyLevel.easy
+                    : (d == 'hard'
+                        ? DifficultyLevel.hard
+                        : DifficultyLevel.medium),
+                estimatedMinutes:
+                    ((rawTop['estimatedMinutes'] as num?)?.toInt() ?? 45)
+                        .clamp(15, 240),
+                notes: (rawTop['notes'] ?? '').toString().trim(),
+              ),
+            );
+          }
+          if (topics.isNotEmpty) {
+            chapters.add(
+              ChapterItem(
+                id: syllabus.nextId('ch'),
+                title: chTitle,
+                topics: topics,
+              ),
+            );
+          }
+        }
+        if (chapters.isNotEmpty) {
+          return SubjectItem(
+            id: syllabus.nextId('sub'),
+            name: (parsed['subjectName'] ?? courseOrSubjectName)
+                .toString()
+                .trim(),
+            colorIndex: colorIndex,
+            iconIndex: iconIndex,
+            priority: priority,
+            examWeightPercent: examWeightPercent,
+            boardOrExam: examLevel,
+            chapters: chapters,
+          );
+        }
+      } catch (_) {
+        continue;
+      } finally {
+        client.close(force: true);
+      }
+    }
+    return null;
+  }
+}
