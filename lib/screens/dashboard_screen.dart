@@ -203,6 +203,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  void _syncRoadmapFromDashboard() {
+    final int added = widget.planner.syncFromSyllabusRoadmap(
+      syllabus: widget.syllabus,
+      keepManualTasks: true,
+    );
+    if (!mounted) return;
+    _celebration.burst();
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          added > 0
+              ? 'Synced $added Roadmap sessions into your Planner & Today\'s Schedule!'
+              : 'Build a Day-by-Day Roadmap in Syllabus first to sync.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return CelebrationOverlay(
@@ -445,50 +465,66 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required SyllabusController syl,
   }) {
     final List<Widget> cards = [
-      _ColorfulMetricCard(
-        title: 'Daily Target',
-        value: _formatMinutes(studiedTodayMinutes),
-        subtitle: 'of ${_formatMinutes(targetMinutes)} goal',
-        icon: Icons.track_changes_rounded,
-        accentColor: primary,
-        gradientEnd: AppStatusColors.violet,
-        palette: palette,
-        isDark: isDark,
-      ),
-      _ColorfulMetricCard(
-        title: 'Syllabus Done',
-        value: '${(syl.overallProgress * 100).round()}%',
-        subtitle:
-            '${syl.completedTopics} of ${syl.totalTopics} ${syl.labels.topicLabel.toLowerCase()}s',
-        icon: Icons.pie_chart_rounded,
-        accentColor: AppStatusColors.info,
-        gradientEnd: secondary,
-        palette: palette,
-        isDark: isDark,
-      ),
-      _ColorfulMetricCard(
-        title: 'Study Streak',
-        value: '$currentStreak ${currentStreak == 1 ? 'Day' : 'Days'}',
-        subtitle: 'Best: $bestStreak ${bestStreak == 1 ? 'day' : 'days'}',
-        icon: Icons.local_fire_department_rounded,
-        customIcon: const AnimatedFlameBadge(
-          color: Colors.white,
-          size: 21,
+      TiltPressCard(
+        onTap: widget.onStartStudyMode,
+        borderRadius: BorderRadius.circular(20),
+        child: _ColorfulMetricCard(
+          title: 'Daily Target',
+          value: _formatMinutes(studiedTodayMinutes),
+          subtitle: 'of ${_formatMinutes(targetMinutes)} goal',
+          icon: Icons.track_changes_rounded,
+          accentColor: primary,
+          gradientEnd: AppStatusColors.violet,
+          palette: palette,
+          isDark: isDark,
         ),
-        accentColor: AppStatusColors.warning,
-        gradientEnd: AppStatusColors.danger,
-        palette: palette,
-        isDark: isDark,
       ),
-      _ColorfulMetricCard(
-        title: 'Total Studied',
-        value: _formatMinutes(totalStudiedMinutes),
-        subtitle: '${_formatMinutes(syl.remainingMinutes)} syllabus left',
-        icon: Icons.schedule_rounded,
-        accentColor: AppStatusColors.success,
-        gradientEnd: const Color(0xFF06B6D4),
-        palette: palette,
-        isDark: isDark,
+      TiltPressCard(
+        onTap: widget.onOpenSyllabus,
+        borderRadius: BorderRadius.circular(20),
+        child: _ColorfulMetricCard(
+          title: 'Syllabus Done',
+          value: '${(syl.overallProgress * 100).round()}%',
+          subtitle:
+              '${syl.completedTopics} of ${syl.totalTopics} ${syl.labels.topicLabel.toLowerCase()}s',
+          icon: Icons.pie_chart_rounded,
+          accentColor: AppStatusColors.info,
+          gradientEnd: secondary,
+          palette: palette,
+          isDark: isDark,
+        ),
+      ),
+      TiltPressCard(
+        onTap: widget.onOpenAnalytics,
+        borderRadius: BorderRadius.circular(20),
+        child: _ColorfulMetricCard(
+          title: 'Study Streak',
+          value: '$currentStreak ${currentStreak == 1 ? 'Day' : 'Days'}',
+          subtitle: 'Best: $bestStreak ${bestStreak == 1 ? 'day' : 'days'}',
+          icon: Icons.local_fire_department_rounded,
+          customIcon: const AnimatedFlameBadge(
+            color: Colors.white,
+            size: 21,
+          ),
+          accentColor: AppStatusColors.warning,
+          gradientEnd: AppStatusColors.danger,
+          palette: palette,
+          isDark: isDark,
+        ),
+      ),
+      TiltPressCard(
+        onTap: widget.onOpenPlanner,
+        borderRadius: BorderRadius.circular(20),
+        child: _ColorfulMetricCard(
+          title: 'Total Studied',
+          value: _formatMinutes(totalStudiedMinutes),
+          subtitle: '${_formatMinutes(syl.remainingMinutes)} syllabus left',
+          icon: Icons.schedule_rounded,
+          accentColor: AppStatusColors.success,
+          gradientEnd: const Color(0xFF06B6D4),
+          palette: palette,
+          isDark: isDark,
+        ),
       ),
     ];
 
@@ -544,6 +580,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
     final SubjectItem? weakest = syl.lowestProgressSubject;
     final int overdueCount = pl.overdueTasks.length;
+    final int revDue = syl.needsRevisionCount;
 
     String insightMessage;
     if (overdueCount > 0) {
@@ -551,11 +588,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           'You have $overdueCount unfinished session(s) from earlier. Open Planner to Smart Reschedule them in 1 tap!';
     } else if (weakest == null) {
       insightMessage =
-          'Fresh start! Add your subjects in the Syllabus tab or start a Study Mode session to begin tracking your real progress.';
+          'Fresh start! Open Pro Syllabus Maker to build your Board or Competitive Roadmap, then sync it straight into Today\'s Schedule.';
     } else {
       final int weakestPct = (weakest.progress * 100).round();
       insightMessage =
-          'Plan Pace: ${feasibility.statusLabel} (need ${_formatMinutes(feasibility.requiredMinutesPerStudyDay)}/day). ${weakest.name} is at $weakestPct%—${remainingTodayMinutes == 0 ? 'great work hitting today\'s target!' : 'complete ${_formatMinutes(remainingTodayMinutes)} more today to stay ahead.'}';
+          'Plan Pace: ${feasibility.statusLabel} (need ${_formatMinutes(feasibility.requiredMinutesPerStudyDay)}/day). ${weakest.name} is at $weakestPct%${revDue > 0 ? ' • $revDue topic(s) due for revision.' : '—${remainingTodayMinutes == 0 ? 'great work hitting today\'s target!' : 'complete ${_formatMinutes(remainingTodayMinutes)} more today to stay ahead.'}'}';
     }
 
     return Container(
@@ -675,13 +712,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : ((selected.actualMinutes / targetMinutes) * 100).round();
 
     const List<Color> daySpectrum = [
-      Color(0xFF6366F1), // Indigo
-      Color(0xFF0EA5E9), // Sky
-      Color(0xFF10B981), // Emerald
-      Color(0xFFF59E0B), // Amber
-      Color(0xFFF97316), // Orange
-      Color(0xFFEC4899), // Pink
-      Color(0xFF8B5CF6), // Violet (Today)
+      Color(0xFF6366F1),
+      Color(0xFF0EA5E9),
+      Color(0xFF10B981),
+      Color(0xFFF59E0B),
+      Color(0xFFF97316),
+      Color(0xFFEC4899),
+      Color(0xFF8B5CF6),
     ];
 
     return Container(
@@ -806,7 +843,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             child: Stack(
                               alignment: Alignment.bottomCenter,
                               children: [
-                                // Soft pastel pill track so empty days look polished
                                 Container(
                                   width: isSelected ? 32 : 24,
                                   height: 110,
@@ -950,68 +986,49 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           Row(
             children: [
-              const Expanded(
-                child: Text(
-                  'Daily Focus Progress',
+              LiquidWaveProgress(
+                progress: dailyGoalProgress,
+                color: primary,
+                size: 74,
+                child: AnimatedCounterText(
+                  value: percent,
+                  formatter: (v) => '${v.round()}%',
                   style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: dailyGoalProgress > 0.55
+                        ? Colors.white
+                        : palette.textPrimary,
                   ),
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [primary, secondary]),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  '$percent%',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Daily Focus Progress',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      remainingTodayMinutes == 0 && targetMinutes > 0
+                          ? 'Amazing! You hit your daily target!'
+                          : '${_formatMinutes(remainingTodayMinutes)} left of ${_formatMinutes(targetMinutes)} goal.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: palette.textSecondary,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 14),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: Container(
-              height: 12,
-              color: primary.withAlpha(isDark ? 42 : 28),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(begin: 0, end: dailyGoalProgress),
-                duration: const Duration(milliseconds: 520),
-                curve: Curves.easeOutCubic,
-                builder: (_, val, __) => FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: val.clamp(0.0, 1.0),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [primary, AppStatusColors.pink, secondary],
-                      ),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            remainingTodayMinutes == 0 && targetMinutes > 0
-                ? 'Amazing work! You hit your daily study target!'
-                : '${_formatMinutes(remainingTodayMinutes)} left to reach your ${_formatMinutes(targetMinutes)} daily target.',
-            style: TextStyle(
-              fontSize: 13,
-              color: palette.textSecondary,
-              height: 1.4,
-            ),
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -1042,6 +1059,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required double cardPad,
   }) {
     final List<PlannedTask> todayList = pl.todayTasks;
+    final bool hasRoadmap = syl.roadmapByDay.isNotEmpty;
 
     return Container(
       padding: EdgeInsets.all(cardPad),
@@ -1102,17 +1120,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: Column(
                 children: [
                   Text(
-                    'No sessions scheduled for today yet.',
+                    hasRoadmap
+                        ? 'Your ${syl.planMeta.targetDays}-Day Syllabus Roadmap is ready to sync!'
+                        : 'No sessions scheduled for today yet.',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       color: palette.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    onPressed: widget.onOpenPlanner,
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                    label: const Text('Open Smart Planner'),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (hasRoadmap)
+                        FilledButton.icon(
+                          onPressed: _syncRoadmapFromDashboard,
+                          icon: const Icon(Icons.sync_rounded, size: 18),
+                          label: const Text('Sync Roadmap to Today'),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: widget.onOpenPlanner,
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                        label: const Text('Open Smart Planner'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1273,7 +1307,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
-/// Rich 3-Stop Vibrant Aurora Hero Card with Decorative Glow Orbs & Shimmer Sheen.
+/// Rich 3-Stop Vibrant Aurora Hero Card wrapped in NeonCometBorder + ShimmerSweep.
 class _WelcomeHeroCard extends StatelessWidget {
   final String greeting;
   final String studentName;
@@ -1318,7 +1352,7 @@ class _WelcomeHeroCard extends StatelessWidget {
     final String subtitleText;
     if (totalTodayCount == 0) {
       subtitleText =
-          'No sessions scheduled yet today. Add your syllabus, build a plan, or jump straight into Study Mode!';
+          'No sessions scheduled yet today. Sync your Syllabus Roadmap, build a plan, or jump straight into Study Mode!';
     } else if (pendingCount == 0) {
       subtitleText =
           'All $totalTodayCount scheduled session(s) for today are done. Outstanding discipline!';
@@ -1521,81 +1555,85 @@ class _WelcomeHeroCard extends StatelessWidget {
     final Color endVibrant =
         Color.lerp(AppStatusColors.pink, secondary, 0.45) ?? secondary;
 
-    return ShimmerSweep(
-      borderRadius: BorderRadius.circular(26),
-      duration: const Duration(milliseconds: 4600),
-      child: Container(
-        width: double.infinity,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [primary, midVibrant, endVibrant],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+    return NeonCometBorder(
+      primaryColor: Colors.white.withAlpha(210),
+      secondaryColor: Colors.amberAccent,
+      borderRadius: 26,
+      strokeWidth: 2.2,
+      child: ShimmerSweep(
+        borderRadius: BorderRadius.circular(26),
+        duration: const Duration(milliseconds: 4600),
+        child: Container(
+          width: double.infinity,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [primary, midVibrant, endVibrant],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: [
+              BoxShadow(
+                color: primary.withAlpha(78),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
           ),
-          borderRadius: BorderRadius.circular(26),
-          boxShadow: [
-            BoxShadow(
-              color: primary.withAlpha(78),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            // Decorative luminous rings inside Hero Banner
-            Positioned(
-              top: -45,
-              right: -30,
-              child: Container(
-                width: 170,
-                height: 170,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withAlpha(26),
+          child: Stack(
+            children: [
+              Positioned(
+                top: -45,
+                right: -30,
+                child: Container(
+                  width: 170,
+                  height: 170,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withAlpha(26),
+                  ),
                 ),
               ),
-            ),
-            Positioned(
-              bottom: -55,
-              left: -25,
-              child: Container(
-                width: 150,
-                height: 150,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.amberAccent.withAlpha(32),
+              Positioned(
+                bottom: -55,
+                left: -25,
+                child: Container(
+                  width: 150,
+                  height: 150,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.amberAccent.withAlpha(32),
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: isWide
-                  ? Row(
-                      children: [
-                        Expanded(child: textContent),
-                        const SizedBox(width: 24),
-                        actions,
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        textContent,
-                        const SizedBox(height: 18),
-                        actions,
-                      ],
-                    ),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: isWide
+                    ? Row(
+                        children: [
+                          Expanded(child: textContent),
+                          const SizedBox(width: 24),
+                          actions,
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          textContent,
+                          const SizedBox(height: 18),
+                          actions,
+                        ],
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Colour-Themed Bento Metric Card (unique pastel/vibrant gradient tint + glowing icon pill).
 class _ColorfulMetricCard extends StatelessWidget {
   final String title;
   final String value;
@@ -1652,7 +1690,6 @@ class _ColorfulMetricCard extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          // Soft decorative corner glow
           Positioned(
             right: -18,
             bottom: -18,
