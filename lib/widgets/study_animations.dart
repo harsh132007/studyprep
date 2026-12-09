@@ -41,11 +41,14 @@ class SmoothPageRoute<T> extends PageRouteBuilder<T> {
         );
 }
 
-/// 2. Living Ambient Aurora Backdrop (slowly drifting soft pastel/neon glow orbs).
+/// 2. Market-Level Vibrant Living Aurora Mesh Backdrop.
+/// Renders a colourful multi-stop gradient base + 4 slow-drifting colour orbs
+/// tailored to Light, Cosmic Dark, and Neon AMOLED modes.
 class AmbientAuraBackdrop extends StatefulWidget {
   final Color primary;
   final Color secondary;
   final bool isDark;
+  final bool isAmoled;
   final Widget child;
 
   const AmbientAuraBackdrop({
@@ -53,6 +56,7 @@ class AmbientAuraBackdrop extends StatefulWidget {
     required this.primary,
     required this.secondary,
     required this.isDark,
+    this.isAmoled = false,
     required this.child,
   });
 
@@ -69,7 +73,7 @@ class _AmbientAuraBackdropState extends State<AmbientAuraBackdrop>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 16),
+      duration: const Duration(seconds: 18),
     )..repeat();
   }
 
@@ -81,23 +85,52 @@ class _AmbientAuraBackdropState extends State<AmbientAuraBackdrop>
 
   @override
   Widget build(BuildContext context) {
+    final List<Color> baseGradient = widget.isAmoled
+        ? const [
+            Color(0xFF000000),
+            Color(0xFF050712),
+            Color(0xFF000000),
+          ]
+        : (widget.isDark
+            ? const [
+                Color(0xFF0B1026), // Deep sapphire
+                Color(0xFF131336), // Cosmic violet
+                Color(0xFF091B2C), // Deep ocean teal
+              ]
+            : const [
+                Color(0xFFECEBFF), // Soft iris lavender
+                Color(0xFFFFF0F6), // Blush rose cream
+                Color(0xFFE7F7FF), // Fresh sky pastel
+                Color(0xFFECFDF5), // Gentle mint whisper
+              ]);
+
     return Stack(
       children: [
         Positioned.fill(
           child: IgnorePointer(
-            child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _ctrl,
-                builder: (context, _) {
-                  return CustomPaint(
-                    painter: _AuroraPainter(
-                      t: _ctrl.value * 2 * pi,
-                      primary: widget.primary,
-                      secondary: widget.secondary,
-                      isDark: widget.isDark,
-                    ),
-                  );
-                },
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: baseGradient,
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _ctrl,
+                  builder: (context, _) {
+                    return CustomPaint(
+                      painter: _AuroraPainter(
+                        t: _ctrl.value * 2 * pi,
+                        primary: widget.primary,
+                        secondary: widget.secondary,
+                        isDark: widget.isDark,
+                        isAmoled: widget.isAmoled,
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -113,40 +146,83 @@ class _AuroraPainter extends CustomPainter {
   final Color primary;
   final Color secondary;
   final bool isDark;
+  final bool isAmoled;
 
   const _AuroraPainter({
     required this.t,
     required this.primary,
     required this.secondary,
     required this.isDark,
+    required this.isAmoled,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final int alphaA = isDark ? 22 : 16;
-    final int alphaB = isDark ? 18 : 14;
+    final double baseDim = max(size.width, size.height);
+    final Color warmPop = const Color(0xFFF472B6); // Vibrant pink-coral
+    final Color goldPop = const Color(0xFFFBBF24); // Warm sunlit amber
 
-    final Offset c1 = Offset(
-      size.width * (0.18 + 0.08 * sin(t)),
-      size.height * (0.16 + 0.07 * cos(t * 0.9)),
-    );
-    final double r1 = min(size.width, size.height) * 0.48;
-    final Paint p1 = Paint()
-      ..shader = RadialGradient(
-        colors: [primary.withAlpha(alphaA), primary.withAlpha(0)],
-      ).createShader(Rect.fromCircle(center: c1, radius: r1));
-    canvas.drawCircle(c1, r1, p1);
+    final int aPrimary = isAmoled ? 42 : (isDark ? 68 : 66);
+    final int aSecondary = isAmoled ? 34 : (isDark ? 58 : 62);
+    final int aWarm = isAmoled ? 30 : (isDark ? 48 : 58);
+    final int aGold = isAmoled ? 22 : (isDark ? 34 : 52);
 
-    final Offset c2 = Offset(
-      size.width * (0.84 + 0.07 * cos(t * 0.8)),
-      size.height * (0.78 + 0.08 * sin(t * 1.1)),
+    void drawOrb(Offset center, double radius, Color color, int alpha) {
+      final Paint paint = Paint()
+        ..shader = RadialGradient(
+          colors: [
+            color.withAlpha(alpha),
+            color.withAlpha((alpha * 0.42).round()),
+            color.withAlpha(0),
+          ],
+          stops: const [0.0, 0.52, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: radius));
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    // Orb 1: Brand Primary (Top-Left drift)
+    drawOrb(
+      Offset(
+        size.width * (0.14 + 0.08 * sin(t)),
+        size.height * (0.12 + 0.06 * cos(t * 0.9)),
+      ),
+      baseDim * 0.44,
+      primary,
+      aPrimary,
     );
-    final double r2 = min(size.width, size.height) * 0.52;
-    final Paint p2 = Paint()
-      ..shader = RadialGradient(
-        colors: [secondary.withAlpha(alphaB), secondary.withAlpha(0)],
-      ).createShader(Rect.fromCircle(center: c2, radius: r2));
-    canvas.drawCircle(c2, r2, p2);
+
+    // Orb 2: Warm Rose/Coral (Top-Right drift)
+    drawOrb(
+      Offset(
+        size.width * (0.88 + 0.06 * cos(t * 0.8)),
+        size.height * (0.20 + 0.08 * sin(t * 1.1)),
+      ),
+      baseDim * 0.38,
+      warmPop,
+      aWarm,
+    );
+
+    // Orb 3: Brand Secondary Teal/Cyan (Bottom-Right drift)
+    drawOrb(
+      Offset(
+        size.width * (0.80 + 0.08 * sin(t * 0.7 + 1.2)),
+        size.height * (0.82 + 0.07 * cos(t)),
+      ),
+      baseDim * 0.46,
+      secondary,
+      aSecondary,
+    );
+
+    // Orb 4: Soft Sunlit Amber (Bottom-Left drift)
+    drawOrb(
+      Offset(
+        size.width * (0.16 + 0.07 * cos(t * 1.1 + 2.0)),
+        size.height * (0.76 + 0.06 * sin(t * 0.85)),
+      ),
+      baseDim * 0.36,
+      goldPop,
+      aGold,
+    );
   }
 
   @override
@@ -154,7 +230,8 @@ class _AuroraPainter extends CustomPainter {
       old.t != t ||
       old.primary != primary ||
       old.secondary != secondary ||
-      old.isDark != isDark;
+      old.isDark != isDark ||
+      old.isAmoled != isAmoled;
 }
 
 /// 3. State-preserving animated tab container with directional parallax glide.
@@ -457,7 +534,6 @@ class _ShimmerSweepState extends State<ShimmerSweep>
               child: AnimatedBuilder(
                 animation: _ctrl,
                 builder: (context, _) {
-                  // Sweep smoothly during first 35% of cycle, then rest calmly
                   final double v = (_ctrl.value / 0.38).clamp(0.0, 1.0);
                   if (_ctrl.value > 0.38) return const SizedBox.shrink();
                   final double slide = -1.4 + (v * 2.8);
@@ -536,7 +612,7 @@ class _PulseGlowWrapperState extends State<PulseGlowWrapper>
             borderRadius: widget.borderRadius,
             boxShadow: [
               BoxShadow(
-                color: widget.glowColor.withAlpha((32 + v * 58).round()),
+                color: widget.glowColor.withAlpha((34 + v * 60).round()),
                 blurRadius: 12 + v * 12,
                 spreadRadius: v * 2.5,
               ),
@@ -623,7 +699,7 @@ class AnimatedFlameBadge extends StatefulWidget {
 
   const AnimatedFlameBadge({
     super.key,
-    this.color = const Color(0xFFF59E0B),
+    this.color = const Color(0xFFF97316),
     this.size = 20,
   });
 
@@ -799,7 +875,6 @@ class _BreathingRingPainter extends CustomPainter {
     final Offset center = Offset(size.width / 2, size.height / 2);
     final double baseRadius = (min(size.width, size.height) / 2) - 24;
 
-    // 1. Expanding calm focus radar wave
     final double waveRadius = baseRadius + (rippleValue * 24);
     final int waveAlpha = ((1.0 - rippleValue) * 65).round().clamp(0, 255);
     canvas.drawCircle(
@@ -811,7 +886,6 @@ class _BreathingRingPainter extends CustomPainter {
         ..strokeWidth = 1.6,
     );
 
-    // 2. Soft breathing glow aura
     final double outerAuraRadius = baseRadius + 9 + (breathValue * 10);
     canvas.drawCircle(
       center,
@@ -825,7 +899,6 @@ class _BreathingRingPainter extends CustomPainter {
         ).createShader(Rect.fromCircle(center: center, radius: outerAuraRadius)),
     );
 
-    // 3. Orbit guide rings
     final double outerTrackR = baseRadius + 11;
     canvas.drawCircle(
       center,
@@ -836,7 +909,6 @@ class _BreathingRingPainter extends CustomPainter {
         ..strokeWidth = 1.4,
     );
 
-    // 4. Main progress track
     canvas.drawCircle(
       center,
       baseRadius,
@@ -847,7 +919,6 @@ class _BreathingRingPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // 5. Progress arc + luminous leading bead
     if (progress > 0.002) {
       final Rect arcRect = Rect.fromCircle(center: center, radius: baseRadius);
       canvas.drawArc(
@@ -875,7 +946,6 @@ class _BreathingRingPainter extends CustomPainter {
       canvas.drawCircle(tip, 5.5, Paint()..color = Colors.white);
     }
 
-    // 6. Dual counter-rotating orbital sparks
     final Offset spark1 = Offset(
       center.dx + cos(orbitAngle) * outerTrackR,
       center.dy + sin(orbitAngle) * outerTrackR,
@@ -979,7 +1049,7 @@ class _CelebrationOverlayState extends State<CelebrationOverlay>
         size: 5 + _rng.nextDouble() * 6.5,
         color: _palette[i % _palette.length],
         rotationSpeed: (_rng.nextDouble() - 0.5) * 13,
-        shapeType: i % 3, // 0 = star, 1 = ribbon, 2 = dot
+        shapeType: i % 3,
       );
     });
     _anim.forward(from: 0.0);
@@ -1183,7 +1253,7 @@ class _StudySplashIntroState extends State<StudySplashIntro>
           decoration: BoxDecoration(
             gradient: RadialGradient(
               colors: [
-                widget.primaryColor.withAlpha(108),
+                widget.primaryColor.withAlpha(115),
                 deepBg,
               ],
               radius: 0.95,
@@ -1198,7 +1268,6 @@ class _StudySplashIntroState extends State<StudySplashIntro>
 
               return Stack(
                 children: [
-                  // Twinkling ambient stars
                   Positioned.fill(
                     child: CustomPaint(
                       painter: _SplashStarsPainter(t: _ctrl.value),
