@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/assessment_models.dart';
+import 'keyless_web_engine.dart';
 import 'student_sync_service.dart';
 
 /// Represents one chat bubble in the dedicated AI Doubt Solver.
@@ -157,12 +158,11 @@ class DoubtChatController extends ChangeNotifier {
       timestampMillis: now,
     );
 
-    // Grab recent conversation turns for natural follow-up context
     final List<Map<String, String>> recentHistory = _messages
         .where((m) => m.text.trim().isNotEmpty)
         .toList()
         .reversed
-        .take(6)
+        .take(8)
         .toList()
         .reversed
         .map((m) => {
@@ -232,7 +232,7 @@ class DoubtChatController extends ChangeNotifier {
 /// Multi-layer Doubt Solving Engine:
 /// 1) StudyPrep Cloud AI Relay (Google Apps Script — ZERO API key for students)
 /// 2) Optional Personal Gemini API Key (Gemini 3.5 / 3.8 / 4)
-/// 3) Built-in Math Evaluator + Live Mobile Internet Knowledge Tutor (DuckDuckGo + Wikipedia)
+/// 3) Built-in Math Solver + Context-Aware Live Mobile Internet Tutor (Wikipedia + DuckDuckGo + Live MCQs)
 class _DoubtAiEngine {
   static const List<String> _preferredModels = [
     'gemini-3.5-flash-lite',
@@ -244,6 +244,21 @@ class _DoubtAiEngine {
   static const String _wikiUserAgent =
       'StudyPrepAndroidApp/1.0 (https://github.com/studyprep; Student Doubt Tutor)';
 
+  static const Set<String> _skipSections = {
+    'see also',
+    'references',
+    'external links',
+    'notes',
+    'further reading',
+    'bibliography',
+    'citations',
+    'sources',
+    'footnotes',
+    'gallery',
+    'works cited',
+    'notes and references',
+  };
+
   static Future<_AiDoubtReply> resolveDoubt({
     required String question,
     required String subject,
@@ -254,7 +269,7 @@ class _DoubtAiEngine {
     required List<Map<String, String>> history,
     required String personalApiKey,
   }) async {
-    // LAYER 1: Cloud AI Relay (Zero API key needed on student devices!)
+    // LAYER 1: Cloud AI Relay (Full multi-turn Gemini AI — zero key needed for students)
     final String? relayAnswer = await _askViaCloudRelay(
       question: question,
       subject: subject,
@@ -291,7 +306,7 @@ class _DoubtAiEngine {
       }
     }
 
-    // LAYER 3: Built-in Math Solver + Keyless Live Mobile Internet Tutor
+    // LAYER 3: Built-in Instant Math Solver
     final String? mathSolution = _LocalMathSolver.trySolve(question);
     if (mathSolution != null) {
       return _AiDoubtReply(
@@ -300,6 +315,7 @@ class _DoubtAiEngine {
       );
     }
 
+    // Friendly greeting check
     final String? greetingReply = _tryFriendlyGreetingReply(
       question: question,
       studentName: studentName,
@@ -312,26 +328,38 @@ class _DoubtAiEngine {
       );
     }
 
-    final String? webAnswer = await _askLiveInternetKnowledgeTutor(
+    // LAYER 4: Context-Aware Key-Free Live Mobile Internet Tutor
+    final _WebTutorResult webResult = await _askLiveInternetKnowledgeTutor(
       question: question,
       subject: subject,
       mode: mode,
+      history: history,
     );
-    if (webAnswer != null && webAnswer.trim().isNotEmpty) {
+    if (webResult.answer != null && webResult.answer!.trim().isNotEmpty) {
       return _AiDoubtReply(
-        text: webAnswer.trim(),
+        text: webResult.answer!.trim(),
         engineLabel: 'Live Internet Tutor (Key-Free)',
       );
     }
 
-    return const _AiDoubtReply(
+    if (webResult.noInternet) {
+      return const _AiDoubtReply(
+        text:
+            'Your tablet appears to be offline right now.\n\n'
+            '**Quick checks:**\n'
+            '• Turn ON mobile data or Wi-Fi and try again.\n'
+            '• Offline Math Solver still works anytime (e.g., *"solve 3x + 7 = 22"*).',
+        engineLabel: 'Offline Helper',
+      );
+    }
+
+    return _AiDoubtReply(
       text:
-          'I could not reach the internet right now to look up this doubt.\n\n'
-          '**Quick checks:**\n'
-          '• Make sure mobile data or Wi-Fi is turned ON.\n'
-          '• Try phrasing your doubt with the main topic keyword (e.g., *"Gauss Law"*, *"Mitosis vs Meiosis"*, or *"solve 3x + 7 = 22"*).\n'
-          '• For full conversational AI tutoring on any complex numerical, deploy the `ask_doubt` update in your Google Apps Script.',
-      engineLabel: 'Offline Helper',
+          'I couldn\'t find an exact encyclopedia match for **"$question"**.\n\n'
+          '**Try one of these:**\n'
+          '• Include the main topic name (e.g., *"Gauss\'s Law applications"*, *"Photosynthesis steps"*, *"Newton\'s Second Law"*).\n'
+          '• To unlock full conversational AI answers for any open-ended question, make sure your Google Apps Script is deployed as a **New version** with `GEMINI_API_KEY` saved in Script Properties.',
+      engineLabel: 'Live Internet Tutor (Key-Free)',
     );
   }
 
@@ -520,109 +548,428 @@ Formatting Rules:
     }
   }
 
-  // ---- LAYER 3: KEYLESS LIVE MOBILE INTERNET TUTOR ----
+  // ---- LAYER 4: CONTEXT-AWARE KEY-FREE LIVE INTERNET TUTOR ----
 
-  static Future<String?> _askLiveInternetKnowledgeTutor({
+  static Future<_WebTutorResult> _askLiveInternetKnowledgeTutor({
     required String question,
     required String subject,
     required String mode,
+    required List<Map<String, String>> history,
   }) async {
-    final String coreQuery = _extractTopicQuery(question);
-    if (coreQuery.isEmpty) return null;
+    final String lower = question.trim().toLowerCase();
 
-    // 1. Try DuckDuckGo Instant Answer API (free, no key)
-    final Map<String, dynamic>? ddg = await _fetchDuckDuckGo(coreQuery);
-    final String ddgAbstract = (ddg?['AbstractText'] ?? '').toString().trim();
-    final String ddgHeading = (ddg?['Heading'] ?? '').toString().trim();
+    // Detect follow-up intent (long/detailed, simpler, example, quiz/MCQ, formula)
+    final bool wantsLong = RegExp(
+      r'\b(long|detail|detailed|deep|full|elaborate|more|briefly explain all|complete|expand|lengthy)\b',
+    ).hasMatch(lower);
+    final bool wantsSimple = RegExp(
+      r'\b(simple|simpler|easy|easier|short|shortly|brief|analogy|kid|basic)\b',
+    ).hasMatch(lower);
+    final bool wantsQuiz = mode == 'Practice MCQs' ||
+        RegExp(r'\b(quiz|mcq|mcqs|test me|practice question|questions)\b')
+            .hasMatch(lower);
+    final bool wantsExample =
+        RegExp(r'\b(example|examples|application|applications|worked)\b')
+            .hasMatch(lower);
+    final bool wantsFormula = mode == 'Formula & Trick' ||
+        RegExp(r'\b(formula|formulas|equation|equations|unit|units|trick)\b')
+            .hasMatch(lower);
 
-    // 2. Search Wikipedia for the exact academic concept
+    // Resolve actual topic: if user asked a follow-up ("explain in long", "quiz me", etc.),
+    // pull the topic automatically from the previous turn!
+    String topicQuery = _extractTopicQuery(question);
+    final bool looksLikeFollowUp = _isFollowUpQuery(question, topicQuery);
+
+    if (looksLikeFollowUp) {
+      final String? prevTopic = _extractPreviousTopicFromHistory(history);
+      if (prevTopic != null && prevTopic.isNotEmpty) {
+        topicQuery = prevTopic;
+      }
+    }
+
+    if (topicQuery.isEmpty) {
+      return const _WebTutorResult(answer: null, noInternet: false);
+    }
+
+    // If student requested Practice MCQs / "Quiz me", generate real live MCQs directly!
+    if (wantsQuiz) {
+      final List<QuizQuestion> mcqs =
+          await KeylessWebEngine.generateQuizFromLiveInternet(
+        subject: subject == 'General' ? '' : subject,
+        chapter: topicQuery,
+        subtopicsInput: '',
+        targetCount: 3,
+        rng: Random(),
+      );
+      if (mcqs.isNotEmpty) {
+        final StringBuffer quizBuf = StringBuffer();
+        quizBuf.writeln('**Practice MCQs on $topicQuery**');
+        quizBuf.writeln();
+        for (int i = 0; i < mcqs.length; i++) {
+          final QuizQuestion q = mcqs[i];
+          quizBuf.writeln('**Q${i + 1}.** ${q.question}');
+          for (int opt = 0; opt < q.options.length; opt++) {
+            final String letter = String.fromCharCode(65 + opt);
+            quizBuf.writeln('   $letter) ${q.options[opt]}');
+          }
+          quizBuf.writeln();
+        }
+        quizBuf.writeln('**Answer Key & Explanations:**');
+        for (int i = 0; i < mcqs.length; i++) {
+          final QuizQuestion q = mcqs[i];
+          final String ansLetter = String.fromCharCode(65 + q.correctIndex);
+          quizBuf.writeln(
+            '• **Q${i + 1} → $ansLetter (${q.options[q.correctIndex]}):** ${q.explanation}',
+          );
+        }
+        return _WebTutorResult(answer: quizBuf.toString(), noInternet: false);
+      }
+    }
+
+    // Search Wikipedia for the exact academic concept
     final List<String> searchQueries = [
       if (subject != 'General' &&
-          !coreQuery.toLowerCase().contains(subject.toLowerCase()))
-        '$coreQuery $subject',
-      coreQuery,
+          !topicQuery.toLowerCase().contains(subject.toLowerCase()))
+        '$topicQuery $subject',
+      topicQuery,
     ];
 
+    bool hadNetworkFailure = false;
     String? bestTitle;
     for (final String q in searchQueries) {
-      final List<String> titles = await _searchWikipedia(q);
+      final _JsonFetchResult res = await _searchWikipedia(q);
+      if (res.networkError) hadNetworkFailure = true;
+      final dynamic qObj = res.data?['query'];
+      final List<dynamic> list =
+          qObj is Map ? (qObj['search'] as List<dynamic>? ?? []) : [];
+      final List<String> titles = list
+          .whereType<Map>()
+          .map((m) => (m['title'] ?? '').toString().trim())
+          .where((t) => t.isNotEmpty)
+          .toList();
       if (titles.isNotEmpty) {
         bestTitle = titles.first;
         break;
       }
     }
 
-    String wikiIntro = '';
-    List<String> keyPoints = [];
+    // Fetch FULL multi-section plain-text extract (NO exintro flag!)
+    List<_ArticleSection> sections = [];
     if (bestTitle != null) {
-      final String? extract = await _fetchWikipediaExtract(bestTitle);
-      if (extract != null && extract.trim().isNotEmpty) {
-        final List<String> paragraphs = extract
-            .split('\n')
-            .map((p) => p.replaceAll(RegExp(r'\[[^\]]*\]'), '').trim())
-            .where((p) => p.length > 40 && !p.startsWith('=='))
-            .toList();
-        if (paragraphs.isNotEmpty) {
-          wikiIntro = paragraphs.first;
-          for (final String para in paragraphs.skip(1).take(4)) {
-            final List<String> sents = para.split(RegExp(r'(?<=[.!?])\s+'));
-            if (sents.isNotEmpty && sents.first.length >= 35) {
-              keyPoints.add(sents.first.trim());
-            }
+      final _JsonFetchResult extRes = await _fetchFullWikipediaExtract(bestTitle);
+      if (extRes.networkError) hadNetworkFailure = true;
+      final dynamic qObj = extRes.data?['query'];
+      final dynamic pages = qObj is Map ? qObj['pages'] : null;
+      if (pages is Map && pages.isNotEmpty) {
+        final dynamic firstPage = pages.values.first;
+        if (firstPage is Map) {
+          final String rawExtract = (firstPage['extract'] ?? '').toString();
+          if (rawExtract.trim().isNotEmpty) {
+            sections = _parseArticleSections(rawExtract);
           }
         }
       }
     }
 
-    if (ddgAbstract.isEmpty && wikiIntro.isEmpty) return null;
+    // Secondary fallback: DuckDuckGo Instant Answer
+    String ddgAbstract = '';
+    if (sections.isEmpty) {
+      final _JsonFetchResult ddgRes = await _fetchDuckDuckGo(topicQuery);
+      if (ddgRes.networkError) hadNetworkFailure = true;
+      ddgAbstract = (ddgRes.data?['AbstractText'] ?? '').toString().trim();
+    }
 
-    final String heading = bestTitle ?? (ddgHeading.isNotEmpty ? ddgHeading : coreQuery);
-    final String mainSummary = wikiIntro.isNotEmpty ? wikiIntro : ddgAbstract;
+    if (sections.isEmpty && ddgAbstract.isEmpty) {
+      return _WebTutorResult(
+        answer: null,
+        noInternet: hadNetworkFailure,
+      );
+    }
 
+    final String heading = bestTitle ?? topicQuery;
     final StringBuffer out = StringBuffer();
-    out.writeln('**$heading** ($subject • $mode)');
-    out.writeln();
-    out.writeln(mainSummary);
 
-    if (keyPoints.isNotEmpty) {
+    // Format answer cleanly based on student's requested depth & style!
+    if (sections.isEmpty) {
+      out.writeln('**$heading** ($subject • $mode)');
       out.writeln();
-      out.writeln('**Key Points to Remember:**');
-      for (final String pt in keyPoints.take(4)) {
-        out.writeln('• $pt');
+      out.writeln(ddgAbstract);
+      return _WebTutorResult(answer: out.toString(), noInternet: false);
+    }
+
+    final _ArticleSection intro = sections.first;
+    final List<_ArticleSection> bodySections = sections.length > 1
+        ? sections.sublist(1)
+        : <_ArticleSection>[];
+
+    if (wantsLong || mode == 'Exam Answer') {
+      // FULL LONG-FORM EXPLANATION (Multiple real sections!)
+      out.writeln('**$heading — Detailed Study Guide** ($subject)');
+      out.writeln();
+      out.writeln('**1. Overview & Definition**');
+      for (final String para in intro.paragraphs.take(2)) {
+        out.writeln(para);
+        out.writeln();
+      }
+
+      int secNum = 2;
+      for (final _ArticleSection sec in bodySections.take(5)) {
+        out.writeln('**${secNum++}. ${sec.heading}**');
+        for (final String para in sec.paragraphs.take(2)) {
+          out.writeln('• $para');
+        }
+        out.writeln();
+      }
+
+      out.writeln(
+        '**Exam Writing Tip:** For long-answer marks on **$heading**, structure your answer with the definition first, then key mathematical/conceptual laws, followed by 1–2 clear applications.',
+      );
+    } else if (wantsFormula) {
+      // FORMULA & MATHEMATICAL FORM FOCUS
+      out.writeln('**$heading — Key Equations & Principles** ($subject)');
+      out.writeln();
+      if (intro.paragraphs.isNotEmpty) {
+        out.writeln(intro.paragraphs.first);
+        out.writeln();
+      }
+      final List<_ArticleSection> mathSecs = bodySections.where((s) {
+        final String h = s.heading.toLowerCase();
+        return h.contains('form') ||
+            h.contains('equation') ||
+            h.contains('formula') ||
+            h.contains('law') ||
+            h.contains('math') ||
+            h.contains('relation') ||
+            h.contains('expression') ||
+            h.contains('definition') ||
+            h.contains('statement');
+      }).toList();
+
+      final List<_ArticleSection> chosen =
+          mathSecs.isNotEmpty ? mathSecs : bodySections;
+      for (final _ArticleSection sec in chosen.take(3)) {
+        out.writeln('**${sec.heading}:**');
+        for (final String p in sec.paragraphs.take(2)) {
+          out.writeln('• $p');
+        }
+        out.writeln();
+      }
+      out.writeln(
+        '**Memory Trick:** Note every symbol and its SI unit in **$heading** before solving numericals.',
+      );
+    } else if (wantsExample) {
+      // APPLICATIONS & EXAMPLES FOCUS
+      out.writeln('**$heading — Applications & Examples** ($subject)');
+      out.writeln();
+      final List<_ArticleSection> appSecs = bodySections.where((s) {
+        final String h = s.heading.toLowerCase();
+        return h.contains('application') ||
+            h.contains('example') ||
+            h.contains('use') ||
+            h.contains('symmetry') ||
+            h.contains('case') ||
+            h.contains('effect');
+      }).toList();
+
+      final List<_ArticleSection> chosen =
+          appSecs.isNotEmpty ? appSecs : bodySections;
+      for (final _ArticleSection sec in chosen.take(3)) {
+        out.writeln('**${sec.heading}:**');
+        for (final String p in sec.paragraphs.take(2)) {
+          out.writeln('• $p');
+        }
+        out.writeln();
+      }
+      if (chosen.isEmpty && intro.paragraphs.isNotEmpty) {
+        out.writeln(intro.paragraphs.first);
+        out.writeln();
+      }
+      out.writeln(
+        '**Exam Tip:** Examiners love asking real-world applications of **$heading**—memorize at least 2 cases above!',
+      );
+    } else if (wantsSimple || mode == 'Explain Simply') {
+      // CRISP & EASY EXPLANATION
+      out.writeln('**$heading — Simple Explanation** ($subject)');
+      out.writeln();
+      if (intro.paragraphs.isNotEmpty) {
+        out.writeln(intro.paragraphs.first);
+      }
+      if (bodySections.isNotEmpty) {
+        out.writeln();
+        out.writeln('**In Simple Points:**');
+        for (final _ArticleSection sec in bodySections.take(3)) {
+          if (sec.paragraphs.isNotEmpty) {
+            final String firstSent = sec.paragraphs.first
+                .split(RegExp(r'(?<=[.!?])\s+'))
+                .first
+                .trim();
+            out.writeln('• **${sec.heading}:** $firstSent');
+          }
+        }
+      }
+      out.writeln();
+      out.writeln(
+        '**Study Tip:** Ask *"explain in long"* for a full detailed breakdown, or tap **Quiz me** to test yourself!',
+      );
+    } else {
+      // BALANCED STEP-BY-STEP EXPLANATION
+      out.writeln('**$heading** ($subject • $mode)');
+      out.writeln();
+      if (intro.paragraphs.isNotEmpty) {
+        out.writeln(intro.paragraphs.first);
+      }
+      if (bodySections.isNotEmpty) {
+        out.writeln();
+        out.writeln('**Key Concepts Breakdown:**');
+        int step = 1;
+        for (final _ArticleSection sec in bodySections.take(3)) {
+          if (sec.paragraphs.isNotEmpty) {
+            final List<String> sents =
+                sec.paragraphs.first.split(RegExp(r'(?<=[.!?])\s+'));
+            final String snippet = sents.take(2).join(' ').trim();
+            out.writeln('${step++}. **${sec.heading}:** $snippet');
+          }
+        }
+      }
+      out.writeln();
+      out.writeln(
+        '**Next Step:** Type *"explain in long"* for full notes, or tap a quick follow-up below!',
+      );
+    }
+
+    return _WebTutorResult(answer: out.toString().trim(), noInternet: false);
+  }
+
+  static bool _isFollowUpQuery(String rawQuestion, String extractedTopic) {
+    final String lower = rawQuestion.trim().toLowerCase();
+    if (RegExp(
+      r'\b(previous answer|this concept|on this|this topic|about it|explain it|more about|in long|in detail|in short|in brief|elaborate|simpler|easier|worked example|quiz me)\b',
+    ).hasMatch(lower)) {
+      return true;
+    }
+    // Check if stripping filler words leaves almost no real topic word
+    final String stripped = extractedTopic
+        .toLowerCase()
+        .replaceAll(
+          RegExp(
+            r'\b(in|long|detail|detailed|short|brief|simple|simpler|words|easy|easier|more|full|complete|deep|deeply|elaborate|expand|please|me|it|this|that|previous|answer|concept|give|worked|example|examples|quiz|mcq|mcqs|quick|exam|level|formula|formulas|trick|tricks|1|2|3|one|two|three|with|an|everyday|analogy|even|step|by)\b',
+          ),
+          '',
+        )
+        .replaceAll(RegExp(r'[^a-z0-9]'), '')
+        .trim();
+    return stripped.length < 3;
+  }
+
+  static String? _extractPreviousTopicFromHistory(
+    List<Map<String, String>> history,
+  ) {
+    // 1. Prefer the heading of the most recent AI answer (e.g., "**Gauss's law** (...)")
+    for (int i = history.length - 1; i >= 0; i--) {
+      final Map<String, String> turn = history[i];
+      if (turn['role'] == 'assistant') {
+        final String text = turn['text'] ?? '';
+        final RegExpMatch? m = RegExp(r'^\*\*([^*]+)\*\*').firstMatch(text.trim());
+        if (m != null) {
+          String heading = m.group(1)!.trim();
+          heading = heading
+              .replaceAll(
+                RegExp(
+                  r'\s*[—\-]\s*(Detailed Study Guide|Simple Explanation|Key Equations.*|Applications.*)$',
+                  caseSensitive: false,
+                ),
+                '',
+              )
+              .replaceFirst(
+                RegExp(r'^Practice MCQs on\s+', caseSensitive: false),
+                '',
+              )
+              .trim();
+          if (heading.isNotEmpty &&
+              !heading.toLowerCase().contains('quick checks') &&
+              !heading.toLowerCase().contains('step-by-step')) {
+            return heading;
+          }
+        }
       }
     }
 
-    out.writeln();
-    if (mode == 'Exam Answer') {
-      out.writeln(
-        '**Exam Writing Tip:** Start with the clear 2-line definition above, then present the key points as numbered bullets with a labeled diagram or formula if applicable.',
-      );
-    } else if (mode == 'Formula & Trick') {
-      out.writeln(
-        '**Revision Tip:** Write down the core relationship and units from "$heading" on a flashcard and test yourself without looking after 10 minutes.',
-      );
-    } else {
-      out.writeln(
-        '**Study Tip:** Try explaining "$heading" aloud in 2 simple sentences—or tap **Quiz me** below to test your understanding!',
-      );
+    // 2. Fallback: look for the most recent user prompt that contained a real topic
+    for (int i = history.length - 1; i >= 0; i--) {
+      final Map<String, String> turn = history[i];
+      if (turn['role'] == 'user') {
+        final String raw = turn['text'] ?? '';
+        final String candidate = _extractTopicQuery(raw);
+        if (candidate.length >= 3 && !_isFollowUpQuery(raw, candidate)) {
+          return candidate;
+        }
+      }
     }
-
-    return out.toString().trim();
+    return null;
   }
 
   static String _extractTopicQuery(String raw) {
     String q = raw.trim();
     final List<RegExp> prefixes = [
-      RegExp(r'^(please\s+)?(can you\s+)?(explain|define|describe|tell me about|what is|what are|who is|who was|how does|how do|why does|why do|write a note on|short note on|notes on|summary of|difference between)\s+',
-          caseSensitive: false),
-      RegExp(r'^(in\s+simple\s+words|step\s+by\s+step|simply)\s*',
-          caseSensitive: false),
+      RegExp(
+        r'^(please\s+)?(can you\s+)?(explain|define|describe|tell me about|what is|what are|who is|who was|how does|how do|why does|why do|write a note on|short note on|notes on|summary of|difference between|give me|give)\s+',
+        caseSensitive: false,
+      ),
+      RegExp(
+        r'\s+(in simple words|in detail|in long|in short|in brief|step by step|simply|with example|with an example|for exam|for board exams)$',
+        caseSensitive: false,
+      ),
     ];
     for (final RegExp rx in prefixes) {
-      q = q.replaceFirst(rx, '');
+      q = q.replaceAll(rx, '').trim();
     }
     q = q.replaceAll(RegExp(r'[?!.]+$'), '').trim();
-    return q.isEmpty ? raw.trim() : q;
+    return q;
+  }
+
+  static List<_ArticleSection> _parseArticleSections(String raw) {
+    final List<_ArticleSection> sections = [];
+    String currentHeading = 'Overview';
+    final List<String> currentParas = [];
+
+    void flush() {
+      if (currentParas.isNotEmpty &&
+          !_skipSections.contains(currentHeading.toLowerCase())) {
+        sections.add(
+          _ArticleSection(
+            heading: currentHeading,
+            paragraphs: List<String>.from(currentParas),
+          ),
+        );
+      }
+      currentParas.clear();
+    }
+
+    for (final String rawLine in raw.split('\n')) {
+      final String line = rawLine.trim();
+      if (line.isEmpty) continue;
+
+      final RegExpMatch? headMatch =
+          RegExp(r'^={2,4}\s*(.+?)\s*={2,4}$').firstMatch(line);
+      if (headMatch != null) {
+        flush();
+        currentHeading = headMatch.group(1)!.trim();
+        continue;
+      }
+
+      if (_skipSections.contains(currentHeading.toLowerCase())) continue;
+
+      final String clean = line
+          .replaceAll(RegExp(r'\[[^\]]*\]'), '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+
+      if (clean.length >= 38 && !clean.contains('{\\displaystyle')) {
+        currentParas.add(clean);
+      }
+    }
+    flush();
+    return sections;
   }
 
   static String? _tryFriendlyGreetingReply({
@@ -636,15 +983,14 @@ Formatting Rules:
         lower.length <= 24) {
       return 'Hello **$studentName**! 👋\n\n'
           'I am your dedicated **StudyPrep Doubt AI**. Ask me any doubt in **$subject** or any other subject:\n'
-          '• **Concepts:** *"Explain Gauss\'s Law step by step"*\n'
-          '• **Comparisons:** *"Difference between Mitosis and Meiosis"*\n'
-          '• **Math:** *"Solve 3x + 7 = 22"* or *"Calculate (45 * 12) + 36 / 4"*\n'
-          '• **Exam Prep:** Switch modes above for **Exam Answers**, **Formulas**, or **Practice MCQs**!';
+          '• **Concepts:** *"Explain Gauss\'s Law in simple words"*\n'
+          '• **Follow-ups:** *"Explain in long"*, *"Give examples"*, *"Quiz me"*\n'
+          '• **Math:** *"Solve 3x + 7 = 22"* or *"Calculate (45 * 12) + 36 / 4"*';
     }
     return null;
   }
 
-  static Future<Map<String, dynamic>?> _getJson(Uri uri) async {
+  static Future<_JsonFetchResult> _getJson(Uri uri) async {
     final HttpClient client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 12);
     try {
@@ -653,18 +999,25 @@ Formatting Rules:
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final HttpClientResponse res =
           await req.close().timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) return null;
+      if (res.statusCode != 200) {
+        return const _JsonFetchResult(data: null, networkError: false);
+      }
       final String body = await res.transform(utf8.decoder).join();
       final dynamic decoded = jsonDecode(body);
-      return decoded is Map<String, dynamic> ? decoded : null;
+      return _JsonFetchResult(
+        data: decoded is Map<String, dynamic> ? decoded : null,
+        networkError: false,
+      );
+    } on SocketException {
+      return const _JsonFetchResult(data: null, networkError: true);
     } catch (_) {
-      return null;
+      return const _JsonFetchResult(data: null, networkError: false);
     } finally {
       client.close(force: true);
     }
   }
 
-  static Future<Map<String, dynamic>?> _fetchDuckDuckGo(String query) {
+  static Future<_JsonFetchResult> _fetchDuckDuckGo(String query) {
     final Uri uri = Uri.https('api.duckduckgo.com', '/', {
       'q': query,
       'format': 'json',
@@ -674,7 +1027,7 @@ Formatting Rules:
     return _getJson(uri);
   }
 
-  static Future<List<String>> _searchWikipedia(String query) async {
+  static Future<_JsonFetchResult> _searchWikipedia(String query) {
     final Uri uri = Uri.https('en.wikipedia.org', '/w/api.php', {
       'action': 'query',
       'list': 'search',
@@ -683,42 +1036,44 @@ Formatting Rules:
       'format': 'json',
       'utf8': '1',
     });
-    final Map<String, dynamic>? json = await _getJson(uri);
-    final dynamic qObj = json?['query'];
-    final List<dynamic> list =
-        qObj is Map ? (qObj['search'] as List<dynamic>? ?? []) : [];
-    return list
-        .whereType<Map>()
-        .map((m) => (m['title'] ?? '').toString().trim())
-        .where((t) => t.isNotEmpty)
-        .toList();
+    return _getJson(uri);
   }
 
-  static Future<String?> _fetchWikipediaExtract(String title) async {
+  /// Fetches the FULL multi-section Wikipedia article (omitting `exintro` so all sections arrive!).
+  static Future<_JsonFetchResult> _fetchFullWikipediaExtract(String title) {
     final Uri uri = Uri.https('en.wikipedia.org', '/w/api.php', {
       'action': 'query',
       'prop': 'extracts',
       'explaintext': '1',
-      'exintro': '0',
-      'exchars': '2400',
+      'exchars': '7000',
       'titles': title,
       'format': 'json',
       'utf8': '1',
       'redirects': '1',
     });
-    final Map<String, dynamic>? json = await _getJson(uri);
-    final dynamic qObj = json?['query'];
-    final dynamic pages = qObj is Map ? qObj['pages'] : null;
-    if (pages is! Map || pages.isEmpty) return null;
-    final dynamic firstPage = pages.values.first;
-    if (firstPage is Map) {
-      return (firstPage['extract'] ?? '').toString();
-    }
-    return null;
+    return _getJson(uri);
   }
 }
 
-/// Built-in Offline Math & Linear/Quadratic Equation Solver for instant step-by-step math answers.
+class _JsonFetchResult {
+  final Map<String, dynamic>? data;
+  final bool networkError;
+  const _JsonFetchResult({required this.data, required this.networkError});
+}
+
+class _WebTutorResult {
+  final String? answer;
+  final bool noInternet;
+  const _WebTutorResult({required this.answer, required this.noInternet});
+}
+
+class _ArticleSection {
+  final String heading;
+  final List<String> paragraphs;
+  const _ArticleSection({required this.heading, required this.paragraphs});
+}
+
+/// Built-in Offline Math & Linear Equation Solver.
 class _LocalMathSolver {
   static String? trySolve(String input) {
     final String cleaned = input
@@ -727,13 +1082,14 @@ class _LocalMathSolver {
         .replaceAll('−', '-')
         .trim();
 
-    // 1. Check simple linear equation: ax + b = c (e.g., "solve 3x + 7 = 22")
     final RegExpMatch? lin = RegExp(
       r'([+-]?\d*\.?\d*)\s*x\s*([+-]\s*\d+\.?\d*)?\s*=\s*([+-]?\d+\.?\d*)',
       caseSensitive: false,
     ).firstMatch(cleaned.replaceAll(' ', ''));
 
-    if (lin != null && !cleaned.toLowerCase().contains('x^2') && !cleaned.contains('x²')) {
+    if (lin != null &&
+        !cleaned.toLowerCase().contains('x^2') &&
+        !cleaned.contains('x²')) {
       final String aStr = lin.group(1) ?? '1';
       final double a = (aStr.isEmpty || aStr == '+')
           ? 1.0
@@ -745,12 +1101,12 @@ class _LocalMathSolver {
         final double x = rhs / a;
         return '**Step-by-Step Linear Equation Solution**\n\n'
             'Given: `${lin.group(0)}`\n'
-            '1. Move constant term to the right side: `${_fmt(a)}x =${_fmt(c)} - (${_fmt(b)}) =${_fmt(rhs)}`\n'
-            '2. Divide both sides by `${_fmt(a)}`: `x = ${_fmt(rhs)} / ${_fmt(a)}`\n\n' '**Final Answer:** `x = ${_fmt(x)}`';
+            '1. Move constant term to the right side: `${_fmt(a)}x = ${_fmt(c)} - (${_fmt(b)}) = ${_fmt(rhs)}`\n'
+            '2. Divide both sides by `${_fmt(a)}`: `x = ${_fmt(rhs)} / ${_fmt(a)}`\n\n'
+            '**Final Answer:** `x = ${_fmt(x)}`';
       }
     }
 
-    // 2. Check pure arithmetic expression (e.g., "(25 * 4) + 18 / 3" or "calculate 12^2 + 5")
     final String exprCandidate = cleaned
         .replaceFirst(
           RegExp(r'^(calculate|compute|evaluate|solve|what is)\s+',
@@ -766,7 +1122,9 @@ class _LocalMathSolver {
         final double val = _ExprParser(exprCandidate).parse();
         if (val.isFinite) {
           return '**Instant Calculation Result**\n\n'
-              'Expression: `$exprCandidate`\n' '• Follow **BODMAS / PEMDAS** order (Brackets → Powers → Division/Multiplication → Addition/Subtraction).\n\n' '**Final Answer:** `${_fmt(val)}`';
+              'Expression: `$exprCandidate`\n'
+              '• Follow **BODMAS / PEMDAS** order (Brackets → Powers → Division/Multiplication → Addition/Subtraction).\n\n'
+              '**Final Answer:** `${_fmt(val)}`';
         }
       } catch (_) {}
     }
@@ -844,8 +1202,7 @@ class _ExprParser {
       return v;
     }
     final int start = _pos;
-    while (_pos < _src.length &&
-        (RegExp(r'[\d\.]').hasMatch(_src[_pos]))) {
+    while (_pos < _src.length && RegExp(r'[\d\.]').hasMatch(_src[_pos])) {
       _pos++;
     }
     if (start == _pos) throw const FormatException('Expected number');
