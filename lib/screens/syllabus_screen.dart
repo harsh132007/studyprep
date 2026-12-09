@@ -141,7 +141,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   }
 
   // ==========================================================================
-  // AI 1-TAP SYLLABUS BUILDER DIALOG
+  // ZERO-API-KEY 1-TAP SMART SYLLABUS BUILDER DIALOG
   // ==========================================================================
 
   Future<void> _showAiSyllabusBuilderDialog() async {
@@ -151,12 +151,9 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
 
     final TextEditingController subjectCtrl = TextEditingController();
     final TextEditingController outlineCtrl = TextEditingController();
-    final TextEditingController keyCtrl =
-        TextEditingController(text: store.geminiApiKey);
 
     String examLevel = 'High School / Boards';
-    int colorIndex =
-        widget.syllabus.subjects.length % kSubjectColors.length;
+    int colorIndex = widget.syllabus.subjects.length % kSubjectColors.length;
     int iconIndex = widget.syllabus.subjects.length % kSubjectIcons.length;
     PriorityLevel priority = PriorityLevel.high;
     int examWeight = 25;
@@ -169,7 +166,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
       'Mathematics',
       'Biology',
       'Computer Science',
-      'History & Polity',
+      'History',
       'Economics',
     ];
 
@@ -190,7 +187,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               children: [
                 Icon(Icons.auto_awesome_rounded),
                 SizedBox(width: 8),
-                Expanded(child: Text('AI 1-Tap Syllabus Builder')),
+                Expanded(child: Text('Smart 1-Tap Syllabus Builder')),
               ],
             ),
             content: SizedBox(
@@ -201,7 +198,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Type any subject or exam course—Gemini AI will automatically generate all Chapters, Topics, Difficulty tags, and Time Estimates in seconds.',
+                      'Type any subject or paste your chapter list—StudyPrep builds your complete Syllabus tree automatically over mobile internet (no API key needed!).',
                       style: TextStyle(fontSize: 12.5),
                     ),
                     const SizedBox(height: 12),
@@ -229,7 +226,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Subject / Course Name *',
                         hintText:
-                            'e.g., Class 12 Physics, Organic Chemistry, DSA',
+                            'e.g., Physics, Organic Chemistry, Data Structures',
                         prefixIcon: Icon(Icons.menu_book_rounded),
                       ),
                     ),
@@ -262,23 +259,11 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                         labelText:
                             'Paste Chapter List / Custom Focus (Optional)',
                         hintText:
-                            'Optional: Paste your official syllabus text or list specific chapters you want included.',
+                            'Optional: Paste chapter names separated by commas or new lines.',
                         prefixIcon: Icon(Icons.notes_rounded),
                       ),
                     ),
                     const SizedBox(height: 12),
-                    if (!store.hasApiKey) ...[
-                      TextField(
-                        controller: keyCtrl,
-                        enabled: !generating,
-                        decoration: const InputDecoration(
-                          labelText: 'Free Gemini API Key (aistudio.google.com)',
-                          hintText: 'AIzaSy...',
-                          prefixIcon: Icon(Icons.key_rounded),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
                     const Text(
                       'Color Theme',
                       style:
@@ -356,31 +341,16 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                           });
                           return;
                         }
-                        final String activeKey = keyCtrl.text.trim().isNotEmpty
-                            ? keyCtrl.text.trim()
-                            : store.geminiApiKey;
-                        if (activeKey.isEmpty) {
-                          setDialogState(() {
-                            errorMsg =
-                                'Please paste your free Gemini API key above.';
-                          });
-                          return;
-                        }
 
                         setDialogState(() {
                           generating = true;
                           errorMsg = null;
                         });
 
-                        if (keyCtrl.text.trim().isNotEmpty &&
-                            keyCtrl.text.trim() != store.geminiApiKey) {
-                          await store.saveApiKey(keyCtrl.text.trim());
-                        }
-
                         try {
                           final SubjectItem generated =
                               await SyllabusAiBuilderService.generateSubject(
-                            apiKey: activeKey,
+                            apiKey: store.geminiApiKey,
                             syllabus: widget.syllabus,
                             courseOrSubjectName: subName,
                             examLevel: examLevel,
@@ -435,7 +405,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
 
     subjectCtrl.dispose();
     outlineCtrl.dispose();
-    keyCtrl.dispose();
   }
 
   // ==========================================================================
@@ -1108,10 +1077,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     }
   }
 
-  // ==========================================================================
-  // MAIN BUILD
-  // ==========================================================================
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -1309,7 +1274,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               FilledButton.tonalIcon(
                 onPressed: _showAiSyllabusBuilderDialog,
                 icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-                label: const Text('AI Build'),
+                label: const Text('Smart Build'),
               ),
               const SizedBox(width: 8),
               FilledButton.icon(
@@ -1449,7 +1414,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Generate an entire syllabus in 5 seconds with AI, or build your custom ${labels.subjectLabel.toLowerCase()}s manually.',
+                'Generate an entire syllabus in seconds over mobile internet (no API key needed), or build your custom ${labels.subjectLabel.toLowerCase()}s manually.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: palette.textSecondary, height: 1.4),
               ),
@@ -1462,12 +1427,12 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                   FilledButton.icon(
                     onPressed: _showAiSyllabusBuilderDialog,
                     icon: const Icon(Icons.auto_awesome_rounded),
-                    label: const Text('AI 1-Tap Syllabus Builder'),
+                    label: const Text('Smart 1-Tap Syllabus Builder'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () => _showSubjectDialog(),
                     icon: const Icon(Icons.add_rounded),
-                    label: Text('Add Manually'),
+                    label: const Text('Add Manually'),
                   ),
                 ],
               ),
