@@ -7,6 +7,7 @@ import '../services/focus_guard_service.dart';
 import '../services/reminder_service.dart';
 import '../services/student_sync_service.dart';
 import '../theme/app_theme.dart';
+import 'developers_screen.dart';
 
 class CustomizationScreen extends StatefulWidget {
   final AppSettingsController settings;
@@ -1196,6 +1197,31 @@ class _CustomizationScreenState extends State<CustomizationScreen>
                             label: const Text('Clear Focus & Test History'),
                           ),
                         ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // SECTION 6: DEVELOPERS SPACE
+                    _SectionCard(
+                      title: 'Developers Space',
+                      subtitle:
+                          'Crafted by Harsh Vardhan Patel & Saket Mishra • JNV Class 12th (Batch 2020–2027).',
+                      icon: Icons.code_rounded,
+                      accentColor: s.accentColor,
+                      palette: palette,
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => DevelopersScreen(settings: s),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                          label: const Text('Meet the Developers'),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 24),
