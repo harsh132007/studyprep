@@ -2,43 +2,146 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// 1. Luxury custom page route (smooth fade + gentle slide + micro-scale).
+/// Transition styles supported by [SmoothPageRoute].
+enum SmoothRouteStyle {
+  depth,
+  bloom,
+  sharedAxisHorizontal,
+}
+
+/// 1. Flagship custom page route with incoming + outgoing depth motion.
 class SmoothPageRoute<T> extends PageRouteBuilder<T> {
   final WidgetBuilder builder;
+  final SmoothRouteStyle style;
 
-  SmoothPageRoute({required this.builder})
-      : super(
-          transitionDuration: const Duration(milliseconds: 340),
-          reverseTransitionDuration: const Duration(milliseconds: 260),
+  SmoothPageRoute({
+    required this.builder,
+    this.style = SmoothRouteStyle.depth,
+  }) : super(
+          transitionDuration: const Duration(milliseconds: 380),
+          reverseTransitionDuration: const Duration(milliseconds: 280),
           pageBuilder: (context, animation, secondaryAnimation) =>
               builder(context),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            final CurvedAnimation curve = CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-              reverseCurve: Curves.easeInCubic,
-            );
-            final Animation<Offset> slide = Tween<Offset>(
-              begin: const Offset(0.0, 0.05),
-              end: Offset.zero,
-            ).animate(curve);
-            final Animation<double> scale = Tween<double>(
-              begin: 0.97,
-              end: 1.0,
-            ).animate(curve);
-
-            return FadeTransition(
-              opacity: curve,
-              child: SlideTransition(
-                position: slide,
-                child: ScaleTransition(
-                  scale: scale,
-                  child: child,
-                ),
-              ),
+            return _buildStudyPrepTransition(
+              animation: animation,
+              secondaryAnimation: secondaryAnimation,
+              style: style,
+              child: child,
             );
           },
         );
+}
+
+/// Global PageTransitionsBuilder so every MaterialPageRoute in the app
+/// automatically gets silky depth + parallax motion.
+class StudyPrepPageTransitionsBuilder extends PageTransitionsBuilder {
+  final SmoothRouteStyle style;
+
+  const StudyPrepPageTransitionsBuilder({
+    this.style = SmoothRouteStyle.depth,
+  });
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (route.isFirst) return child;
+    return _buildStudyPrepTransition(
+      animation: animation,
+      secondaryAnimation: secondaryAnimation,
+      style: style,
+      child: child,
+    );
+  }
+}
+
+Widget _buildStudyPrepTransition({
+  required Animation<double> animation,
+  required Animation<double> secondaryAnimation,
+  required SmoothRouteStyle style,
+  required Widget child,
+}) {
+  final CurvedAnimation enterCurve = CurvedAnimation(
+    parent: animation,
+    curve: Curves.easeOutExpo,
+    reverseCurve: Curves.easeInCubic,
+  );
+  final CurvedAnimation exitCurve = CurvedAnimation(
+    parent: secondaryAnimation,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
+
+  // Outgoing page subtly recedes backward when another route pushes above it.
+  final Animation<double> outgoingScale = Tween<double>(
+    begin: 1.0,
+    end: 0.945,
+  ).animate(exitCurve);
+  final Animation<double> outgoingFade = Tween<double>(
+    begin: 1.0,
+    end: 0.86,
+  ).animate(exitCurve);
+
+  Widget wrappedChild = FadeTransition(
+    opacity: outgoingFade,
+    child: ScaleTransition(
+      scale: outgoingScale,
+      child: child,
+    ),
+  );
+
+  switch (style) {
+    case SmoothRouteStyle.bloom:
+      final Animation<double> scale = Tween<double>(
+        begin: 0.90,
+        end: 1.0,
+      ).animate(enterCurve);
+      return FadeTransition(
+        opacity: enterCurve,
+        child: ScaleTransition(
+          scale: scale,
+          child: wrappedChild,
+        ),
+      );
+
+    case SmoothRouteStyle.sharedAxisHorizontal:
+      final Animation<Offset> slide = Tween<Offset>(
+        begin: const Offset(0.14, 0.0),
+        end: Offset.zero,
+      ).animate(enterCurve);
+      return FadeTransition(
+        opacity: enterCurve,
+        child: SlideTransition(
+          position: slide,
+          child: wrappedChild,
+        ),
+      );
+
+    case SmoothRouteStyle.depth:
+      final Animation<Offset> slide = Tween<Offset>(
+        begin: const Offset(0.0, 0.065),
+        end: Offset.zero,
+      ).animate(enterCurve);
+      final Animation<double> scale = Tween<double>(
+        begin: 0.96,
+        end: 1.0,
+      ).animate(enterCurve);
+      return FadeTransition(
+        opacity: enterCurve,
+        child: SlideTransition(
+          position: slide,
+          child: ScaleTransition(
+            scale: scale,
+            child: wrappedChild,
+          ),
+        ),
+      );
+  }
 }
 
 /// 2. Market-Level Vibrant Living Aurora Mesh Backdrop.
@@ -159,11 +262,11 @@ class _AuroraPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final double baseDim = max(size.width, size.height);
-    final Color warmPop = const Color(0xFFF472B6); // Vibrant pink-coral
-    final Color goldPop = const Color(0xFFFBBF24); // Warm sunlit amber
+    const Color warmPop = Color(0xFFF472B6); // Vibrant pink-coral
+    const Color goldPop = Color(0xFFFBBF24); // Warm sunlit amber
 
-    final int aPrimary = isAmoled ? 42 : (isDark ? 68 : 66);
-    final int aSecondary = isAmoled ? 34 : (isDark ? 58 : 62);
+    final int aPrimary = isAmoled ? 44 : (isDark ? 72 : 68);
+    final int aSecondary = isAmoled ? 36 : (isDark ? 60 : 62);
     final int aWarm = isAmoled ? 30 : (isDark ? 48 : 58);
     final int aGold = isAmoled ? 22 : (isDark ? 34 : 52);
 
@@ -234,7 +337,8 @@ class _AuroraPainter extends CustomPainter {
       old.isAmoled != isAmoled;
 }
 
-/// 3. State-preserving animated tab container with directional parallax glide.
+/// 3. State-preserving dual-layer animated tab container with directional
+/// parallax glide + depth zoom (zero state loss across all tabs).
 class AnimatedTabStack extends StatefulWidget {
   final int index;
   final List<Widget> children;
@@ -244,7 +348,7 @@ class AnimatedTabStack extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
-    this.duration = const Duration(milliseconds: 260),
+    this.duration = const Duration(milliseconds: 320),
   });
 
   @override
@@ -254,18 +358,25 @@ class AnimatedTabStack extends StatefulWidget {
 class _AnimatedTabStackState extends State<AnimatedTabStack>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _curve;
+  late final Animation<double> _enterCurve;
+  late final Animation<double> _exitCurve;
+  late int _previousIndex;
   double _direction = 1.0;
 
   @override
   void initState() {
     super.initState();
+    _previousIndex = widget.index;
     _controller = AnimationController(
       vsync: this,
       duration: widget.duration,
       value: 1.0,
     );
-    _curve = CurvedAnimation(
+    _enterCurve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutExpo,
+    );
+    _exitCurve = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeOutCubic,
     );
@@ -275,6 +386,7 @@ class _AnimatedTabStackState extends State<AnimatedTabStack>
   void didUpdateWidget(covariant AnimatedTabStack oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index != widget.index) {
+      _previousIndex = oldWidget.index;
       _direction = widget.index > oldWidget.index ? 1.0 : -1.0;
       _controller.forward(from: 0.0);
     }
@@ -289,23 +401,59 @@ class _AnimatedTabStackState extends State<AnimatedTabStack>
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _curve,
-      builder: (context, child) {
-        final double v = _curve.value;
-        final double dx = (1.0 - v) * 16.0 * _direction;
-        final double dy = (1.0 - v) * 8.0;
-        return Opacity(
-          opacity: (0.25 + 0.75 * v).clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(dx, dy),
-            child: child,
-          ),
+      animation: _controller,
+      builder: (context, _) {
+        final double enterV = _enterCurve.value;
+        final double exitV = _exitCurve.value;
+        final bool isTransitioning =
+            _controller.isAnimating && _previousIndex != widget.index;
+
+        return Stack(
+          fit: StackFit.expand,
+          children: List<Widget>.generate(widget.children.length, (int i) {
+            final bool isCurrent = i == widget.index;
+            final bool isLeaving = isTransitioning && i == _previousIndex;
+            final bool isVisible = isCurrent || isLeaving;
+
+            double dx = 0.0;
+            double dy = 0.0;
+            double scale = 1.0;
+            double opacity = 1.0;
+
+            if (isLeaving) {
+              dx = -24.0 * _direction * exitV;
+              scale = 1.0 - (0.038 * exitV);
+              opacity = (1.0 - exitV).clamp(0.0, 1.0);
+            } else if (isCurrent && isTransitioning) {
+              dx = 28.0 * _direction * (1.0 - enterV);
+              dy = 6.0 * (1.0 - enterV);
+              scale = 0.968 + (0.032 * enterV);
+              opacity = (0.12 + 0.88 * enterV).clamp(0.0, 1.0);
+            }
+
+            // Identical ancestor chain keeps every tab's State 100% preserved.
+            return Offstage(
+              offstage: !isVisible,
+              child: IgnorePointer(
+                ignoring: !isCurrent,
+                child: TickerMode(
+                  enabled: isCurrent,
+                  child: Opacity(
+                    opacity: opacity,
+                    child: Transform.translate(
+                      offset: Offset(dx, dy),
+                      child: Transform.scale(
+                        scale: scale,
+                        child: widget.children[i],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
         );
       },
-      child: IndexedStack(
-        index: widget.index,
-        children: widget.children,
-      ),
     );
   }
 }
@@ -450,7 +598,7 @@ class SpringTapScale extends StatefulWidget {
     super.key,
     required this.child,
     this.onTap,
-    this.pressedScale = 0.955,
+    this.pressedScale = 0.945,
     this.enableHaptic = true,
   });
 
@@ -478,7 +626,7 @@ class _SpringTapScaleState extends State<SpringTapScale> {
             },
       child: AnimatedScale(
         scale: _pressed ? widget.pressedScale : 1.0,
-        duration: const Duration(milliseconds: 130),
+        duration: const Duration(milliseconds: 140),
         curve: Curves.easeOutBack,
         child: widget.child,
       ),
@@ -1165,7 +1313,7 @@ class _ConfettiPainter extends CustomPainter {
   bool shouldRepaint(covariant _ConfettiPainter old) => old.t != t;
 }
 
-/// 14. Flagship Twinkling Starfield Splash Intro (1.5s, tap anywhere to skip).
+/// 14. Flagship Twinkling Starfield + Orbital Arc Splash Intro (1.55s, tap to skip).
 class StudySplashIntro extends StatefulWidget {
   final Color primaryColor;
   final Color secondaryColor;
@@ -1201,27 +1349,27 @@ class _StudySplashIntroState extends State<StudySplashIntro>
       duration: const Duration(milliseconds: 1550),
     );
 
-    _logoScale = Tween<double>(begin: 0.6, end: 1.0).animate(
+    _logoScale = Tween<double>(begin: 0.62, end: 1.0).animate(
       CurvedAnimation(
         parent: _ctrl,
-        curve: const Interval(0.0, 0.55, curve: Curves.easeOutBack),
+        curve: const Interval(0.0, 0.52, curve: Curves.easeOutBack),
       ),
     );
     _logoFade = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.0, 0.35, curve: Curves.easeOut),
+      curve: const Interval(0.0, 0.32, curve: Curves.easeOut),
     );
     _textFade = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.30, 0.72, curve: Curves.easeOutCubic),
+      curve: const Interval(0.28, 0.72, curve: Curves.easeOutExpo),
     );
     _ringPulse = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.12, 0.96, curve: Curves.easeOutQuart),
+      curve: const Interval(0.10, 0.96, curve: Curves.easeOutQuart),
     );
 
     _ctrl.forward().whenComplete(() {
-      Future<void>.delayed(const Duration(milliseconds: 220), _finish);
+      Future<void>.delayed(const Duration(milliseconds: 200), _finish);
     });
   }
 
@@ -1253,7 +1401,7 @@ class _StudySplashIntroState extends State<StudySplashIntro>
           decoration: BoxDecoration(
             gradient: RadialGradient(
               colors: [
-                widget.primaryColor.withAlpha(115),
+                widget.primaryColor.withAlpha(122),
                 deepBg,
               ],
               radius: 0.95,
@@ -1283,6 +1431,14 @@ class _StudySplashIntroState extends State<StudySplashIntro>
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
+                              CustomPaint(
+                                size: const Size(164, 164),
+                                painter: _SplashOrbitPainter(
+                                  t: _ctrl.value,
+                                  primary: widget.primaryColor,
+                                  secondary: widget.secondaryColor,
+                                ),
+                              ),
                               Container(
                                 width: ring1,
                                 height: ring1,
@@ -1331,8 +1487,8 @@ class _StudySplashIntroState extends State<StudySplashIntro>
                                         boxShadow: [
                                           BoxShadow(
                                             color: widget.primaryColor
-                                                .withAlpha(145),
-                                            blurRadius: 34,
+                                                .withAlpha(155),
+                                            blurRadius: 36,
                                             offset: const Offset(0, 14),
                                           ),
                                         ],
@@ -1368,10 +1524,36 @@ class _StudySplashIntroState extends State<StudySplashIntro>
                                 Text(
                                   widget.tagline,
                                   style: TextStyle(
-                                    color: Colors.white.withAlpha(200),
+                                    color: Colors.white.withAlpha(205),
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w500,
                                     letterSpacing: 0.4,
+                                  ),
+                                ),
+                                const SizedBox(height: 22),
+                                Container(
+                                  width: 120,
+                                  height: 3.5,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withAlpha(32),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  alignment: Alignment.centerLeft,
+                                  child: FractionallySizedBox(
+                                    widthFactor:
+                                        Curves.easeOutCubic.transform(_ctrl.value),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            widget.primaryColor,
+                                            widget.secondaryColor,
+                                            Colors.white,
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(99),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1389,6 +1571,50 @@ class _StudySplashIntroState extends State<StudySplashIntro>
       ),
     );
   }
+}
+
+class _SplashOrbitPainter extends CustomPainter {
+  final double t;
+  final Color primary;
+  final Color secondary;
+
+  const _SplashOrbitPainter({
+    required this.t,
+    required this.primary,
+    required this.secondary,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset center = Offset(size.width / 2, size.height / 2);
+    final double radius = size.width / 2 - 4;
+    final double startAngle = -pi / 2 + (t * 2.2 * pi);
+    final double sweep = (0.4 + 0.9 * sin(t * pi)) * pi;
+    final int alpha = ((1.0 - (t * 0.25)) * 180).round().clamp(0, 255);
+
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      startAngle,
+      sweep,
+      false,
+      Paint()
+        ..shader = SweepGradient(
+          startAngle: startAngle,
+          endAngle: startAngle + sweep,
+          colors: [
+            primary.withAlpha(0),
+            secondary.withAlpha(alpha),
+            Colors.white.withAlpha(alpha),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: radius))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SplashOrbitPainter old) => old.t != t;
 }
 
 class _SplashStarsPainter extends CustomPainter {
@@ -1427,4 +1653,226 @@ class _SplashStarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SplashStarsPainter old) => old.t != t;
+}
+
+/// 15. Flowing Neon Aurora Ribbon (great for AppBar bottom border).
+class AnimatedGradientBar extends StatefulWidget {
+  final List<Color> colors;
+  final double height;
+  final Duration duration;
+
+  const AnimatedGradientBar({
+    super.key,
+    required this.colors,
+    this.height = 2.5,
+    this.duration = const Duration(seconds: 4),
+  });
+
+  @override
+  State<AnimatedGradientBar> createState() => _AnimatedGradientBarState();
+}
+
+class _AnimatedGradientBarState extends State<AnimatedGradientBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: widget.duration)
+      ..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, _) {
+          final double shift = (_ctrl.value * 2.0) - 1.0;
+          return Container(
+            height: widget.height,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment(-1.4 + shift, 0),
+                end: Alignment(1.4 + shift, 0),
+                colors: [
+                  ...widget.colors,
+                  widget.colors.first,
+                ],
+                tileMode: TileMode.mirror,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 16. Elastic Pop + Soft Halo Icon for Navigation Bar & Tablet Rail.
+class BouncyNavIcon extends StatefulWidget {
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  const BouncyNavIcon({
+    super.key,
+    required this.icon,
+    required this.color,
+    this.size = 24,
+  });
+
+  @override
+  State<BouncyNavIcon> createState() => _BouncyNavIconState();
+}
+
+class _BouncyNavIconState extends State<BouncyNavIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+    );
+    _scale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.76, end: 1.18)
+            .chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 55,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.18, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeOutBack)),
+        weight: 45,
+      ),
+    ]).animate(_ctrl);
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _scale,
+      builder: (context, child) {
+        return Transform.scale(
+          scale: _scale.value,
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: widget.color.withAlpha(62),
+                  blurRadius: 12,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+            child: child,
+          ),
+        );
+      },
+      child: Icon(widget.icon, color: widget.color, size: widget.size),
+    );
+  }
+}
+
+/// 17. Interactive 3D Physical Tilt Card (scroll-safe, tilts toward finger on press).
+class TiltPressCard extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final BorderRadius borderRadius;
+  final double maxTilt;
+
+  const TiltPressCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.borderRadius = const BorderRadius.all(Radius.circular(22)),
+    this.maxTilt = 0.08,
+  });
+
+  @override
+  State<TiltPressCard> createState() => _TiltPressCardState();
+}
+
+class _TiltPressCardState extends State<TiltPressCard> {
+  double _tiltX = 0.0;
+  double _tiltY = 0.0;
+  bool _pressed = false;
+
+  void _updateTilt(Offset localPosition, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final double nx = ((localPosition.dx / size.width) - 0.5) * 2.0;
+    final double ny = ((localPosition.dy / size.height) - 0.5) * 2.0;
+    setState(() {
+      _pressed = true;
+      _tiltY = -nx * widget.maxTilt;
+      _tiltX = ny * widget.maxTilt;
+    });
+  }
+
+  void _resetTilt() {
+    if (!_pressed && _tiltX == 0 && _tiltY == 0) return;
+    setState(() {
+      _pressed = false;
+      _tiltX = 0.0;
+      _tiltY = 0.0;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Matrix4 matrix = Matrix4.identity()
+      ..setEntry(3, 2, 0.0014)
+      ..rotateX(_tiltX)
+      ..rotateY(_tiltY)
+      ..scale(_pressed ? 0.975 : 1.0);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTapDown: (TapDownDetails details) {
+        final RenderBox? box = context.findRenderObject() as RenderBox?;
+        if (box != null) {
+          _updateTilt(details.localPosition, box.size);
+        } else {
+          setState(() => _pressed = true);
+        }
+      },
+      onTapUp: (_) => _resetTilt(),
+      onTapCancel: _resetTilt,
+      onTap: widget.onTap == null
+          ? null
+          : () {
+              HapticFeedback.selectionClick();
+              widget.onTap!();
+            },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        transformAlignment: Alignment.center,
+        transform: matrix,
+        child: ClipRRect(
+          borderRadius: widget.borderRadius,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
 }
