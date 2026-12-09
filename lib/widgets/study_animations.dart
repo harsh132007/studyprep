@@ -2,9 +2,162 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// 1. State-preserving animated tab container.
-/// Keeps all tab pages alive in an IndexedStack while playing a smooth
-/// fade + subtle upward glide whenever the active tab changes.
+/// 1. Luxury custom page route (smooth fade + gentle slide + micro-scale).
+class SmoothPageRoute<T> extends PageRouteBuilder<T> {
+  final WidgetBuilder builder;
+
+  SmoothPageRoute({required this.builder})
+      : super(
+          transitionDuration: const Duration(milliseconds: 340),
+          reverseTransitionDuration: const Duration(milliseconds: 260),
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              builder(context),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            final CurvedAnimation curve = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeInCubic,
+            );
+            final Animation<Offset> slide = Tween<Offset>(
+              begin: const Offset(0.0, 0.05),
+              end: Offset.zero,
+            ).animate(curve);
+            final Animation<double> scale = Tween<double>(
+              begin: 0.97,
+              end: 1.0,
+            ).animate(curve);
+
+            return FadeTransition(
+              opacity: curve,
+              child: SlideTransition(
+                position: slide,
+                child: ScaleTransition(
+                  scale: scale,
+                  child: child,
+                ),
+              ),
+            );
+          },
+        );
+}
+
+/// 2. Living Ambient Aurora Backdrop (slowly drifting soft pastel/neon glow orbs).
+class AmbientAuraBackdrop extends StatefulWidget {
+  final Color primary;
+  final Color secondary;
+  final bool isDark;
+  final Widget child;
+
+  const AmbientAuraBackdrop({
+    super.key,
+    required this.primary,
+    required this.secondary,
+    required this.isDark,
+    required this.child,
+  });
+
+  @override
+  State<AmbientAuraBackdrop> createState() => _AmbientAuraBackdropState();
+}
+
+class _AmbientAuraBackdropState extends State<AmbientAuraBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 16),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _ctrl,
+                builder: (context, _) {
+                  return CustomPaint(
+                    painter: _AuroraPainter(
+                      t: _ctrl.value * 2 * pi,
+                      primary: widget.primary,
+                      secondary: widget.secondary,
+                      isDark: widget.isDark,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+        widget.child,
+      ],
+    );
+  }
+}
+
+class _AuroraPainter extends CustomPainter {
+  final double t;
+  final Color primary;
+  final Color secondary;
+  final bool isDark;
+
+  const _AuroraPainter({
+    required this.t,
+    required this.primary,
+    required this.secondary,
+    required this.isDark,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final int alphaA = isDark ? 22 : 16;
+    final int alphaB = isDark ? 18 : 14;
+
+    final Offset c1 = Offset(
+      size.width * (0.18 + 0.08 * sin(t)),
+      size.height * (0.16 + 0.07 * cos(t * 0.9)),
+    );
+    final double r1 = min(size.width, size.height) * 0.48;
+    final Paint p1 = Paint()
+      ..shader = RadialGradient(
+        colors: [primary.withAlpha(alphaA), primary.withAlpha(0)],
+      ).createShader(Rect.fromCircle(center: c1, radius: r1));
+    canvas.drawCircle(c1, r1, p1);
+
+    final Offset c2 = Offset(
+      size.width * (0.84 + 0.07 * cos(t * 0.8)),
+      size.height * (0.78 + 0.08 * sin(t * 1.1)),
+    );
+    final double r2 = min(size.width, size.height) * 0.52;
+    final Paint p2 = Paint()
+      ..shader = RadialGradient(
+        colors: [secondary.withAlpha(alphaB), secondary.withAlpha(0)],
+      ).createShader(Rect.fromCircle(center: c2, radius: r2));
+    canvas.drawCircle(c2, r2, p2);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AuroraPainter old) =>
+      old.t != t ||
+      old.primary != primary ||
+      old.secondary != secondary ||
+      old.isDark != isDark;
+}
+
+/// 3. State-preserving animated tab container with directional parallax glide.
 class AnimatedTabStack extends StatefulWidget {
   final int index;
   final List<Widget> children;
@@ -14,7 +167,7 @@ class AnimatedTabStack extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
-    this.duration = const Duration(milliseconds: 240),
+    this.duration = const Duration(milliseconds: 260),
   });
 
   @override
@@ -24,8 +177,8 @@ class AnimatedTabStack extends StatefulWidget {
 class _AnimatedTabStackState extends State<AnimatedTabStack>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _fade;
-  late final Animation<Offset> _slide;
+  late final Animation<double> _curve;
+  double _direction = 1.0;
 
   @override
   void initState() {
@@ -35,15 +188,9 @@ class _AnimatedTabStackState extends State<AnimatedTabStack>
       duration: widget.duration,
       value: 1.0,
     );
-    _fade = CurvedAnimation(
+    _curve = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeOutCubic,
-    );
-    _slide = Tween<Offset>(
-      begin: const Offset(0, 0.018),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
   }
 
@@ -51,6 +198,7 @@ class _AnimatedTabStackState extends State<AnimatedTabStack>
   void didUpdateWidget(covariant AnimatedTabStack oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index != widget.index) {
+      _direction = widget.index > oldWidget.index ? 1.0 : -1.0;
       _controller.forward(from: 0.0);
     }
   }
@@ -63,20 +211,29 @@ class _AnimatedTabStackState extends State<AnimatedTabStack>
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _fade,
-      child: SlideTransition(
-        position: _slide,
-        child: IndexedStack(
-          index: widget.index,
-          children: widget.children,
-        ),
+    return AnimatedBuilder(
+      animation: _curve,
+      builder: (context, child) {
+        final double v = _curve.value;
+        final double dx = (1.0 - v) * 16.0 * _direction;
+        final double dy = (1.0 - v) * 8.0;
+        return Opacity(
+          opacity: (0.25 + 0.75 * v).clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(dx, dy),
+            child: child,
+          ),
+        );
+      },
+      child: IndexedStack(
+        index: widget.index,
+        children: widget.children,
       ),
     );
   }
 }
 
-/// 2. Staggered fade + gentle rise entrance for dashboard cards and sections.
+/// 4. Staggered fade + gentle rise entrance for cards, bubbles, and sections.
 class StaggeredEntrance extends StatefulWidget {
   final Widget child;
   final int delayMs;
@@ -87,8 +244,8 @@ class StaggeredEntrance extends StatefulWidget {
     super.key,
     required this.child,
     this.delayMs = 0,
-    this.durationMs = 460,
-    this.slideOffsetY = 20,
+    this.durationMs = 440,
+    this.slideOffsetY = 18,
   });
 
   @override
@@ -141,7 +298,10 @@ class _StaggeredEntranceState extends State<StaggeredEntrance>
           opacity: v.clamp(0.0, 1.0),
           child: Transform.translate(
             offset: Offset(0, widget.slideOffsetY * (1.0 - v)),
-            child: child,
+            child: Transform.scale(
+              scale: 0.975 + 0.025 * v,
+              child: child,
+            ),
           ),
         );
       },
@@ -150,7 +310,7 @@ class _StaggeredEntranceState extends State<StaggeredEntrance>
   }
 }
 
-/// 3. Gentle continuous floating motion (great for Study Buddy avatars & badges).
+/// 5. Gentle continuous floating motion (great for Study Buddy avatars & emblems).
 class GentleFloat extends StatefulWidget {
   final Widget child;
   final double distance;
@@ -202,7 +362,7 @@ class _GentleFloatState extends State<GentleFloat>
   }
 }
 
-/// 4. Tactile spring press micro-interaction wrapper for buttons and cards.
+/// 6. Tactile spring press micro-interaction wrapper for buttons and cards.
 class SpringTapScale extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -213,7 +373,7 @@ class SpringTapScale extends StatefulWidget {
     super.key,
     required this.child,
     this.onTap,
-    this.pressedScale = 0.96,
+    this.pressedScale = 0.955,
     this.enableHaptic = true,
   });
 
@@ -249,7 +409,298 @@ class _SpringTapScaleState extends State<SpringTapScale> {
   }
 }
 
-/// 5. Calming Breathing Aura & Orbiting Spark Ring for Active Study Mode.
+/// 7. Metallic Shimmer Light-Sweep across Hero Cards, AI Badges & Featured Icons.
+class ShimmerSweep extends StatefulWidget {
+  final Widget child;
+  final BorderRadius borderRadius;
+  final Duration duration;
+  final Color sheenColor;
+
+  const ShimmerSweep({
+    super.key,
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(16)),
+    this.duration = const Duration(milliseconds: 3400),
+    this.sheenColor = Colors.white,
+  });
+
+  @override
+  State<ShimmerSweep> createState() => _ShimmerSweepState();
+}
+
+class _ShimmerSweepState extends State<ShimmerSweep>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: widget.duration)
+      ..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: widget.borderRadius,
+      child: Stack(
+        children: [
+          widget.child,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _ctrl,
+                builder: (context, _) {
+                  // Sweep smoothly during first 35% of cycle, then rest calmly
+                  final double v = (_ctrl.value / 0.38).clamp(0.0, 1.0);
+                  if (_ctrl.value > 0.38) return const SizedBox.shrink();
+                  final double slide = -1.4 + (v * 2.8);
+                  return FractionalTranslation(
+                    translation: Offset(slide, 0),
+                    child: Transform.rotate(
+                      angle: 0.28,
+                      child: Container(
+                        width: 68,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              widget.sheenColor.withAlpha(0),
+                              widget.sheenColor.withAlpha(58),
+                              widget.sheenColor.withAlpha(0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 8. Soft breathing neon glow wrapper for primary CTA buttons & active badges.
+class PulseGlowWrapper extends StatefulWidget {
+  final Widget child;
+  final Color glowColor;
+  final BorderRadius borderRadius;
+
+  const PulseGlowWrapper({
+    super.key,
+    required this.child,
+    required this.glowColor,
+    this.borderRadius = const BorderRadius.all(Radius.circular(18)),
+  });
+
+  @override
+  State<PulseGlowWrapper> createState() => _PulseGlowWrapperState();
+}
+
+class _PulseGlowWrapperState extends State<PulseGlowWrapper>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, child) {
+        final double v = Curves.easeInOutSine.transform(_ctrl.value);
+        return Container(
+          decoration: BoxDecoration(
+            borderRadius: widget.borderRadius,
+            boxShadow: [
+              BoxShadow(
+                color: widget.glowColor.withAlpha((32 + v * 58).round()),
+                blurRadius: 12 + v * 12,
+                spreadRadius: v * 2.5,
+              ),
+            ],
+          ),
+          child: child,
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
+/// 9. Smooth Bouncing 3-Dot Wave for Doubt AI Thinking Indicator.
+class TypingDotsWave extends StatefulWidget {
+  final Color color;
+  final double dotSize;
+
+  const TypingDotsWave({
+    super.key,
+    required this.color,
+    this.dotSize = 7.0,
+  });
+
+  @override
+  State<TypingDotsWave> createState() => _TypingDotsWaveState();
+}
+
+class _TypingDotsWaveState extends State<TypingDotsWave>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(3, (i) {
+            final double phase = (_ctrl.value * 2 * pi) - (i * 0.9);
+            final double bounce = (sin(phase) + 1) / 2;
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 2.5),
+              child: Transform.translate(
+                offset: Offset(0, -5.5 * bounce),
+                child: Container(
+                  width: widget.dotSize,
+                  height: widget.dotSize,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: widget.color
+                        .withAlpha((110 + (bounce * 145)).round()),
+                  ),
+                ),
+              ),
+            );
+          }),
+        );
+      },
+    );
+  }
+}
+
+/// 10. Animated Dancing Streak Flame Badge (Duolingo-style micro-motion).
+class AnimatedFlameBadge extends StatefulWidget {
+  final Color color;
+  final double size;
+
+  const AnimatedFlameBadge({
+    super.key,
+    this.color = const Color(0xFFF59E0B),
+    this.size = 20,
+  });
+
+  @override
+  State<AnimatedFlameBadge> createState() => _AnimatedFlameBadgeState();
+}
+
+class _AnimatedFlameBadgeState extends State<AnimatedFlameBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1300),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final double v = Curves.easeInOut.transform(_ctrl.value);
+        return Transform.scale(
+          scale: 0.94 + v * 0.14,
+          child: Transform.rotate(
+            angle: (v - 0.5) * 0.14,
+            child: Icon(
+              Icons.local_fire_department_rounded,
+              color: widget.color,
+              size: widget.size,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 11. Smooth Count-Up Odometer Number Text for Stats & Percentages.
+class AnimatedCounterText extends StatelessWidget {
+  final num value;
+  final String Function(num animatedVal) formatter;
+  final TextStyle? style;
+  final Duration duration;
+
+  const AnimatedCounterText({
+    super.key,
+    required this.value,
+    required this.formatter,
+    this.style,
+    this.duration = const Duration(milliseconds: 650),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: value.toDouble()),
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      builder: (context, val, _) {
+        return Text(formatter(val), style: style);
+      },
+    );
+  }
+}
+
+/// 12. Flagship Breathing Aura + Dual Counter-Rotating Orbital Sparks Ring (Study Mode 2.0).
 class BreathingFocusRing extends StatefulWidget {
   final double progress;
   final Color color;
@@ -261,7 +712,7 @@ class BreathingFocusRing extends StatefulWidget {
     required this.progress,
     required this.color,
     required this.child,
-    this.size = 278,
+    this.size = 282,
   });
 
   @override
@@ -272,18 +723,24 @@ class _BreathingFocusRingState extends State<BreathingFocusRing>
     with TickerProviderStateMixin {
   late final AnimationController _breathCtrl;
   late final AnimationController _orbitCtrl;
+  late final AnimationController _rippleCtrl;
 
   @override
   void initState() {
     super.initState();
     _breathCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3600),
+      duration: const Duration(milliseconds: 3400),
     )..repeat(reverse: true);
 
     _orbitCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 10),
+      duration: const Duration(seconds: 9),
+    )..repeat();
+
+    _rippleCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3000),
     )..repeat();
   }
 
@@ -291,6 +748,7 @@ class _BreathingFocusRingState extends State<BreathingFocusRing>
   void dispose() {
     _breathCtrl.dispose();
     _orbitCtrl.dispose();
+    _rippleCtrl.dispose();
     super.dispose();
   }
 
@@ -299,20 +757,23 @@ class _BreathingFocusRingState extends State<BreathingFocusRing>
     return SizedBox(
       width: widget.size,
       height: widget.size,
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_breathCtrl, _orbitCtrl]),
-        builder: (context, child) {
-          return CustomPaint(
-            painter: _BreathingRingPainter(
-              progress: widget.progress.clamp(0.0, 1.0),
-              breathValue: Curves.easeInOutSine.transform(_breathCtrl.value),
-              orbitAngle: _orbitCtrl.value * 2 * pi,
-              color: widget.color,
-            ),
-            child: Center(child: child),
-          );
-        },
-        child: widget.child,
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_breathCtrl, _orbitCtrl, _rippleCtrl]),
+          builder: (context, child) {
+            return CustomPaint(
+              painter: _BreathingRingPainter(
+                progress: widget.progress.clamp(0.0, 1.0),
+                breathValue: Curves.easeInOutSine.transform(_breathCtrl.value),
+                orbitAngle: _orbitCtrl.value * 2 * pi,
+                rippleValue: Curves.easeOut.transform(_rippleCtrl.value),
+                color: widget.color,
+              ),
+              child: Center(child: child),
+            );
+          },
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -322,59 +783,85 @@ class _BreathingRingPainter extends CustomPainter {
   final double progress;
   final double breathValue;
   final double orbitAngle;
+  final double rippleValue;
   final Color color;
 
   const _BreathingRingPainter({
     required this.progress,
     required this.breathValue,
     required this.orbitAngle,
+    required this.rippleValue,
     required this.color,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final Offset center = Offset(size.width / 2, size.height / 2);
-    final double baseRadius = (min(size.width, size.height) / 2) - 22;
+    final double baseRadius = (min(size.width, size.height) / 2) - 24;
 
-    // 1. Soft breathing outer aura rings
-    final double outerAuraRadius = baseRadius + 10 + (breathValue * 10);
-    final Paint outerAura = Paint()
-      ..color = color.withAlpha((18 + (breathValue * 22)).round())
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(center, outerAuraRadius, outerAura);
+    // 1. Expanding calm focus radar wave
+    final double waveRadius = baseRadius + (rippleValue * 24);
+    final int waveAlpha = ((1.0 - rippleValue) * 65).round().clamp(0, 255);
+    canvas.drawCircle(
+      center,
+      waveRadius,
+      Paint()
+        ..color = color.withAlpha(waveAlpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
 
-    final double innerAuraRadius = baseRadius + 2 + (breathValue * 6);
-    final Paint innerAura = Paint()
-      ..color = color.withAlpha((28 + (breathValue * 26)).round())
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-    canvas.drawCircle(center, innerAuraRadius, innerAura);
+    // 2. Soft breathing glow aura
+    final double outerAuraRadius = baseRadius + 9 + (breathValue * 10);
+    canvas.drawCircle(
+      center,
+      outerAuraRadius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            color.withAlpha((24 + (breathValue * 28)).round()),
+            color.withAlpha(0),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: outerAuraRadius)),
+    );
 
-    // 2. Track circle
-    final Paint trackPaint = Paint()
-      ..color = color.withAlpha(40)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 13
-      ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(center, baseRadius, trackPaint);
+    // 3. Orbit guide rings
+    final double outerTrackR = baseRadius + 11;
+    canvas.drawCircle(
+      center,
+      outerTrackR,
+      Paint()
+        ..color = color.withAlpha((24 + (breathValue * 24)).round())
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
 
-    // 3. Progress arc with gradient sweep
-    if (progress > 0.002) {
-      final Rect arcRect = Rect.fromCircle(center: center, radius: baseRadius);
-      final Paint arcPaint = Paint()
-        ..color = color
+    // 4. Main progress track
+    canvas.drawCircle(
+      center,
+      baseRadius,
+      Paint()
+        ..color = color.withAlpha(38)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 13
-        ..strokeCap = StrokeCap.round;
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // 5. Progress arc + luminous leading bead
+    if (progress > 0.002) {
+      final Rect arcRect = Rect.fromCircle(center: center, radius: baseRadius);
       canvas.drawArc(
         arcRect,
         -pi / 2,
         2 * pi * progress,
         false,
-        arcPaint,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 13
+          ..strokeCap = StrokeCap.round,
       );
 
-      // Glowing tip dot at the leading edge of progress
       final double tipAngle = -pi / 2 + (2 * pi * progress);
       final Offset tip = Offset(
         center.dx + cos(tipAngle) * baseRadius,
@@ -382,30 +869,34 @@ class _BreathingRingPainter extends CustomPainter {
       );
       canvas.drawCircle(
         tip,
-        10 + (breathValue * 2),
-        Paint()..color = color.withAlpha(80),
+        11 + (breathValue * 2.5),
+        Paint()..color = color.withAlpha(90),
       );
-      canvas.drawCircle(
-        tip,
-        5.5,
-        Paint()..color = Colors.white,
-      );
+      canvas.drawCircle(tip, 5.5, Paint()..color = Colors.white);
     }
 
-    // 4. Calming ambient orbiting spark on outer aura track
-    final Offset spark = Offset(
-      center.dx + cos(orbitAngle) * innerAuraRadius,
-      center.dy + sin(orbitAngle) * innerAuraRadius,
+    // 6. Dual counter-rotating orbital sparks
+    final Offset spark1 = Offset(
+      center.dx + cos(orbitAngle) * outerTrackR,
+      center.dy + sin(orbitAngle) * outerTrackR,
+    );
+    canvas.drawCircle(spark1, 7.0, Paint()..color = color.withAlpha(95));
+    canvas.drawCircle(spark1, 3.2, Paint()..color = Colors.white.withAlpha(240));
+
+    final double innerTrackR = baseRadius - 13;
+    final Offset spark2 = Offset(
+      center.dx + cos(-orbitAngle * 1.4 + pi) * innerTrackR,
+      center.dy + sin(-orbitAngle * 1.4 + pi) * innerTrackR,
     );
     canvas.drawCircle(
-      spark,
-      6.5,
-      Paint()..color = color.withAlpha(90),
+      spark2,
+      5.0,
+      Paint()..color = Colors.amberAccent.withAlpha(85),
     );
     canvas.drawCircle(
-      spark,
-      3.0,
-      Paint()..color = Colors.white.withAlpha(230),
+      spark2,
+      2.4,
+      Paint()..color = Colors.white.withAlpha(220),
     );
   }
 
@@ -414,10 +905,11 @@ class _BreathingRingPainter extends CustomPainter {
       old.progress != progress ||
       old.breathValue != breathValue ||
       old.orbitAngle != orbitAngle ||
+      old.rippleValue != rippleValue ||
       old.color != color;
 }
 
-/// 6. Lightweight pure-Flutter Confetti Celebration Overlay (Zero extra packages!).
+/// 13. Upgraded Star & Ribbon Confetti Celebration Overlay.
 class CelebrationController extends ChangeNotifier {
   int _triggerCount = 0;
   int get triggerCount => _triggerCount;
@@ -456,6 +948,7 @@ class _CelebrationOverlayState extends State<CelebrationOverlay>
     Color(0xFFEC4899),
     Color(0xFF06B6D4),
     Color(0xFF8B5CF6),
+    Color(0xFFFBBF24),
   ];
 
   @override
@@ -463,7 +956,7 @@ class _CelebrationOverlayState extends State<CelebrationOverlay>
     super.initState();
     _anim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1150),
+      duration: const Duration(milliseconds: 1250),
     );
     widget.controller.addListener(_onBurst);
   }
@@ -477,16 +970,16 @@ class _CelebrationOverlayState extends State<CelebrationOverlay>
 
   void _onBurst() {
     if (!mounted) return;
-    _particles = List.generate(36, (i) {
-      final double angle = -pi / 2 + (_rng.nextDouble() - 0.5) * 1.9;
-      final double speed = 260 + _rng.nextDouble() * 340;
+    _particles = List.generate(46, (i) {
+      final double angle = -pi / 2 + (_rng.nextDouble() - 0.5) * 2.15;
+      final double speed = 250 + _rng.nextDouble() * 380;
       return _ConfettiParticle(
         vx: cos(angle) * speed,
-        vy: sin(angle) * speed - 90,
-        size: 5 + _rng.nextDouble() * 6,
+        vy: sin(angle) * speed - 105,
+        size: 5 + _rng.nextDouble() * 6.5,
         color: _palette[i % _palette.length],
-        rotationSpeed: (_rng.nextDouble() - 0.5) * 12,
-        isCircle: i % 3 == 0,
+        rotationSpeed: (_rng.nextDouble() - 0.5) * 13,
+        shapeType: i % 3, // 0 = star, 1 = ribbon, 2 = dot
       );
     });
     _anim.forward(from: 0.0);
@@ -502,10 +995,7 @@ class _CelebrationOverlayState extends State<CelebrationOverlay>
             child: AnimatedBuilder(
               animation: _anim,
               builder: (context, _) {
-                if (!_anim.isAnimating && _anim.value == 0) {
-                  return const SizedBox.shrink();
-                }
-                if (_anim.isCompleted) {
+                if (!_anim.isAnimating || _anim.isCompleted) {
                   return const SizedBox.shrink();
                 }
                 return CustomPaint(
@@ -529,7 +1019,7 @@ class _ConfettiParticle {
   final double size;
   final Color color;
   final double rotationSpeed;
-  final bool isCircle;
+  final int shapeType;
 
   const _ConfettiParticle({
     required this.vx,
@@ -537,7 +1027,7 @@ class _ConfettiParticle {
     required this.size,
     required this.color,
     required this.rotationSpeed,
-    required this.isCircle,
+    required this.shapeType,
   });
 }
 
@@ -547,12 +1037,29 @@ class _ConfettiPainter extends CustomPainter {
 
   const _ConfettiPainter({required this.particles, required this.t});
 
+  void _drawStar(Canvas canvas, double radius, Paint paint) {
+    final Path path = Path();
+    for (int i = 0; i < 10; i++) {
+      final double r = i.isEven ? radius : radius * 0.45;
+      final double a = (i * pi / 5) - (pi / 2);
+      final double x = cos(a) * r;
+      final double y = sin(a) * r;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final double originX = size.width / 2;
     final double originY = size.height * 0.42;
     final double opacity = (1.0 - Curves.easeIn.transform(t)).clamp(0.0, 1.0);
-    const double gravity = 780.0;
+    const double gravity = 800.0;
 
     for (final _ConfettiParticle p in particles) {
       final double x = originX + p.vx * t;
@@ -563,15 +1070,17 @@ class _ConfettiPainter extends CustomPainter {
       canvas.save();
       canvas.translate(x, y);
       canvas.rotate(p.rotationSpeed * t);
-      if (p.isCircle) {
-        canvas.drawCircle(Offset.zero, p.size * 0.55, paint);
+      if (p.shapeType == 0) {
+        _drawStar(canvas, p.size * 0.85, paint);
+      } else if (p.shapeType == 2) {
+        canvas.drawCircle(Offset.zero, p.size * 0.5, paint);
       } else {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromCenter(
               center: Offset.zero,
-              width: p.size * 1.4,
-              height: p.size * 0.7,
+              width: p.size * 1.5,
+              height: p.size * 0.65,
             ),
             const Radius.circular(2),
           ),
@@ -586,7 +1095,7 @@ class _ConfettiPainter extends CustomPainter {
   bool shouldRepaint(covariant _ConfettiPainter old) => old.t != t;
 }
 
-/// 7. Branded Animated Splash Intro on App Launch (1.5s, tap anywhere to skip).
+/// 14. Flagship Twinkling Starfield Splash Intro (1.5s, tap anywhere to skip).
 class StudySplashIntro extends StatefulWidget {
   final Color primaryColor;
   final Color secondaryColor;
@@ -619,10 +1128,10 @@ class _StudySplashIntroState extends State<StudySplashIntro>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1450),
+      duration: const Duration(milliseconds: 1550),
     );
 
-    _logoScale = Tween<double>(begin: 0.65, end: 1.0).animate(
+    _logoScale = Tween<double>(begin: 0.6, end: 1.0).animate(
       CurvedAnimation(
         parent: _ctrl,
         curve: const Interval(0.0, 0.55, curve: Curves.easeOutBack),
@@ -634,11 +1143,11 @@ class _StudySplashIntroState extends State<StudySplashIntro>
     );
     _textFade = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.32, 0.72, curve: Curves.easeOutCubic),
+      curve: const Interval(0.30, 0.72, curve: Curves.easeOutCubic),
     );
     _ringPulse = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.15, 0.95, curve: Curves.easeOutQuart),
+      curve: const Interval(0.12, 0.96, curve: Curves.easeOutQuart),
     );
 
     _ctrl.forward().whenComplete(() {
@@ -661,7 +1170,7 @@ class _StudySplashIntroState extends State<StudySplashIntro>
   @override
   Widget build(BuildContext context) {
     final Color deepBg =
-        Color.lerp(widget.primaryColor, const Color(0xFF070B14), 0.82) ??
+        Color.lerp(widget.primaryColor, const Color(0xFF060913), 0.84) ??
             const Color(0xFF0B1120);
 
     return GestureDetector(
@@ -674,7 +1183,7 @@ class _StudySplashIntroState extends State<StudySplashIntro>
           decoration: BoxDecoration(
             gradient: RadialGradient(
               colors: [
-                widget.primaryColor.withAlpha(95),
+                widget.primaryColor.withAlpha(108),
                 deepBg,
               ],
               radius: 0.95,
@@ -683,101 +1192,127 @@ class _StudySplashIntroState extends State<StudySplashIntro>
           child: AnimatedBuilder(
             animation: _ctrl,
             builder: (context, _) {
-              final double ringSize = 110 + (_ringPulse.value * 135);
-              final double ringOpacity = (1.0 - _ringPulse.value).clamp(0.0, 1.0);
+              final double ring1 = 108 + (_ringPulse.value * 145);
+              final double ring2 = 88 + (_ringPulse.value * 95);
+              final double ringOp = (1.0 - _ringPulse.value).clamp(0.0, 1.0);
 
-              return Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 245,
-                      height: 245,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          // Expanding glowing ripple
-                          Container(
-                            width: ringSize,
-                            height: ringSize,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white.withAlpha(
-                                  (ringOpacity * 110).round(),
-                                ),
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                          // Animated StudyPrep emblem
-                          Opacity(
-                            opacity: _logoFade.value,
-                            child: Transform.scale(
-                              scale: _logoScale.value,
-                              child: Container(
-                                width: 102,
-                                height: 102,
+              return Stack(
+                children: [
+                  // Twinkling ambient stars
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _SplashStarsPainter(t: _ctrl.value),
+                    ),
+                  ),
+                  Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 260,
+                          height: 260,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                width: ring1,
+                                height: ring1,
                                 decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      widget.primaryColor,
-                                      widget.secondaryColor,
-                                    ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white
+                                        .withAlpha((ringOp * 115).round()),
+                                    width: 2,
                                   ),
-                                  borderRadius: BorderRadius.circular(30),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: widget.primaryColor.withAlpha(130),
-                                      blurRadius: 30,
-                                      offset: const Offset(0, 12),
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.auto_stories_rounded,
-                                  color: Colors.white,
-                                  size: 52,
                                 ),
                               ),
+                              Container(
+                                width: ring2,
+                                height: ring2,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.amberAccent
+                                        .withAlpha((ringOp * 90).round()),
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                              Opacity(
+                                opacity: _logoFade.value,
+                                child: Transform.scale(
+                                  scale: _logoScale.value,
+                                  child: ShimmerSweep(
+                                    borderRadius: BorderRadius.circular(30),
+                                    duration:
+                                        const Duration(milliseconds: 1400),
+                                    child: Container(
+                                      width: 106,
+                                      height: 106,
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            widget.primaryColor,
+                                            widget.secondaryColor,
+                                          ],
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                        ),
+                                        borderRadius: BorderRadius.circular(30),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: widget.primaryColor
+                                                .withAlpha(145),
+                                            blurRadius: 34,
+                                            offset: const Offset(0, 14),
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Icon(
+                                        Icons.auto_stories_rounded,
+                                        color: Colors.white,
+                                        size: 54,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Opacity(
+                          opacity: _textFade.value,
+                          child: Transform.translate(
+                            offset: Offset(0, 14 * (1.0 - _textFade.value)),
+                            child: Column(
+                              children: [
+                                const Text(
+                                  'StudyPrep',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 33,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.6,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  widget.tagline,
+                                  style: TextStyle(
+                                    color: Colors.white.withAlpha(200),
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    Opacity(
-                      opacity: _textFade.value,
-                      child: Transform.translate(
-                        offset: Offset(0, 14 * (1.0 - _textFade.value)),
-                        child: Column(
-                          children: [
-                            const Text(
-                              'StudyPrep',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 32,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.6,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              widget.tagline,
-                              style: TextStyle(
-                                color: Colors.white.withAlpha(190),
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                          ],
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               );
             },
           ),
@@ -785,4 +1320,42 @@ class _StudySplashIntroState extends State<StudySplashIntro>
       ),
     );
   }
+}
+
+class _SplashStarsPainter extends CustomPainter {
+  final double t;
+  const _SplashStarsPainter({required this.t});
+
+  static const List<Offset> _starCoords = [
+    Offset(0.14, 0.18),
+    Offset(0.84, 0.15),
+    Offset(0.24, 0.72),
+    Offset(0.78, 0.68),
+    Offset(0.12, 0.48),
+    Offset(0.89, 0.42),
+    Offset(0.38, 0.22),
+    Offset(0.66, 0.82),
+    Offset(0.52, 0.12),
+    Offset(0.30, 0.86),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (int i = 0; i < _starCoords.length; i++) {
+      final Offset frac = _starCoords[i];
+      final double twinkle = (sin((t * 2 * pi * 1.5) + i * 1.3) + 1) / 2;
+      final Offset pos = Offset(
+        size.width * frac.dx,
+        size.height * frac.dy - (t * 10),
+      );
+      canvas.drawCircle(
+        pos,
+        1.5 + (twinkle * 2.2),
+        Paint()..color = Colors.white.withAlpha((45 + twinkle * 175).round()),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SplashStarsPainter old) => old.t != t;
 }
