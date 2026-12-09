@@ -1,0 +1,977 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models/app_settings.dart';
+import '../models/syllabus_models.dart';
+import '../services/doubt_ai_service.dart';
+import '../services/focus_guard_service.dart';
+import '../theme/app_theme.dart';
+
+class DoubtAiScreen extends StatefulWidget {
+  final AppSettingsController settings;
+  final SyllabusController syllabus;
+
+  const DoubtAiScreen({
+    super.key,
+    required this.settings,
+    required this.syllabus,
+  });
+
+  @override
+  State<DoubtAiScreen> createState() => _DoubtAiScreenState();
+}
+
+class _DoubtAiScreenState extends State<DoubtAiScreen> {
+  final DoubtChatController _chat = DoubtChatController.instance;
+  final FocusSessionController _focusStore = FocusSessionController.instance;
+  final TextEditingController _inputCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
+
+  String _selectedSubject = 'General';
+  String _selectedMode = 'Step-by-Step';
+  bool _showSavedOnly = false;
+
+  static const List<String> _defaultSubjects = [
+    'General',
+    'Physics',
+    'Chemistry',
+    'Mathematics',
+    'Biology',
+    'Computer Science',
+    'History & Polity',
+    'Economics',
+    'English',
+  ];
+
+  static const List<({String label, IconData icon})> _answerModes = [
+    (label: 'Step-by-Step', icon: Icons.format_list_numbered_rounded),
+    (label: 'Explain Simply', icon: Icons.lightbulb_outline_rounded),
+    (label: 'Exam Answer', icon: Icons.edit_document),
+    (label: 'Formula & Trick', icon: Icons.functions_rounded),
+    (label: 'Practice MCQs', icon: Icons.quiz_outlined),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _chat.ensureLoaded();
+    _focusStore.ensureLoaded();
+    _chat.addListener(_onChatUpdated);
+  }
+
+  @override
+  void dispose() {
+    _chat.removeListener(_onChatUpdated);
+    _inputCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onChatUpdated() {
+    if (!mounted) return;
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollCtrl.hasClients && !_showSavedOnly) {
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  List<String> _buildSubjectOptions() {
+    final Set<String> merged = {'General'};
+    for (final SubjectItem s in widget.syllabus.subjects) {
+      if (s.name.trim().isNotEmpty) merged.add(s.name.trim());
+    }
+    merged.addAll(_defaultSubjects);
+    return merged.toList();
+  }
+
+  List<String> _starterPromptsFor(String subject) {
+    final String lower = subject.toLowerCase();
+    if (lower.contains('phys')) {
+      return const [
+        'Explain Gauss\'s Law with a simple example',
+        'Difference between conservative and non-conservative forces',
+        'Key formulas of Rotational Motion & tricks to remember',
+        'Why does internal energy stay constant in isothermal process?',
+      ];
+    }
+    if (lower.contains('chem')) {
+      return const [
+        'Compare SN1 vs SN2 reactions in a quick table',
+        'Explain Le Chatelier\'s Principle with exam examples',
+        'How to quickly find hybridization of any molecule?',
+        'What is the difference between molarity and molality?',
+      ];
+    }
+    if (lower.contains('math')) {
+      return const [
+        'Solve 3x + 7 = 22 step by step',
+        'Explain integration by parts (ILATE rule) with an example',
+        'When is a matrix singular and non-invertible?',
+        'Key shortcuts for Bayes Theorem in probability',
+      ];
+    }
+    if (lower.contains('bio')) {
+      return const [
+        'Difference between Mitosis and Meiosis for board exams',
+        'Explain the Calvin Cycle step by step',
+        'How does DNA replication work on leading vs lagging strand?',
+        'Explain insulin vs glucagon blood sugar regulation',
+      ];
+    }
+    return const [
+      'Explain Gauss\'s Law in simple words',
+      'Difference between Mitosis and Meiosis',
+      'Solve 4x - 9 = 23 step by step',
+      'Give me 3 high-yield exam questions on Chemical Bonding',
+    ];
+  }
+
+  Future<void> _sendQuestion(String text) async {
+    final String clean = text.trim();
+    if (clean.isEmpty || _chat.isThinking) return;
+    _inputCtrl.clear();
+    if (_showSavedOnly) {
+      setState(() => _showSavedOnly = false);
+    }
+
+    await _chat.sendDoubt(
+      question: clean,
+      subject: _selectedSubject,
+      mode: _selectedMode,
+      studentName: widget.settings.studentName,
+      studentClass: widget.settings.studentClass,
+      targetExam: widget.settings.examName,
+    );
+  }
+
+  Future<void> _openScratchpadDoubtsSheet() async {
+    final List<StudyDoubtNote> openDoubts =
+        _focusStore.doubts.where((d) => !d.isResolved).toList();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withAlpha(110),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Doubts Captured in Study Mode',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Tap any saved doubt to ask Doubt AI immediately!',
+                style: TextStyle(fontSize: 12.5, color: Theme.of(ctx).hintColor),
+              ),
+              const SizedBox(height: 12),
+              if (openDoubts.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: Text(
+                      'No open doubts in your Study Mode Scratchpad right now.',
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: openDoubts.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final StudyDoubtNote d = openDoubts[i];
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.auto_awesome_rounded),
+                        title: Text(
+                          d.text,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: d.contextTag.isEmpty
+                            ? null
+                            : Text(
+                                d.contextTag,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                        trailing: FilledButton.tonal(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _focusStore.toggleDoubtResolved(d.id);
+                            _sendQuestion(d.text);
+                          },
+                          child: const Text('Ask AI'),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmClearChat() async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Start a Fresh Chat?'),
+        content: const Text(
+          'This clears your current chat history while keeping your Bookmarked AI answers safe.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear Chat'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await _chat.clearConversation(keepBookmarks: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.settings,
+        widget.syllabus,
+        _chat,
+        _focusStore,
+      ]),
+      builder: (context, _) {
+        final AppSettingsController s = widget.settings;
+        final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
+        final Color primary = s.accentColor;
+        final List<String> subjectOptions = _buildSubjectOptions();
+        if (!subjectOptions.contains(_selectedSubject)) {
+          _selectedSubject = 'General';
+        }
+
+        final int openScratchpadCount = _focusStore.unresolvedDoubtsCount;
+        final List<DoubtMessage> visibleMessages = _showSavedOnly
+            ? _chat.bookmarkedMessages
+            : _chat.messages;
+
+        return Column(
+          children: [
+            // 1. TOP DOUBT AI CONTROL BAR
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border(bottom: BorderSide(color: palette.border)),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [primary, s.secondaryColor],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.auto_awesome_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'StudyPrep Doubt AI',
+                                  style: TextStyle(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  '24/7 Instant Doubt Solver • No API Key Needed',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (openScratchpadCount > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: FilledButton.tonalIcon(
+                                onPressed: _openScratchpadDoubtsSheet,
+                                icon: const Icon(
+                                  Icons.edit_note_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  'Scratchpad ($openScratchpadCount)',
+                                ),
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: _showSavedOnly
+                                ? 'Back to Live Chat'
+                                : 'Saved AI Answers (${_chat.bookmarkedMessages.length})',
+                            onPressed: () => setState(
+                                () => _showSavedOnly = !_showSavedOnly),
+                            icon: Icon(
+                              _showSavedOnly
+                                  ? Icons.chat_rounded
+                                  : Icons.bookmarks_rounded,
+                              color: _showSavedOnly ? primary : null,
+                            ),
+                          ),
+                          if (_chat.messages.isNotEmpty)
+                            IconButton(
+                              tooltip: 'New Chat',
+                              onPressed: _confirmClearChat,
+                              icon: const Icon(Icons.cleaning_services_rounded,
+                                  size: 20),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+
+                      // Subject Selector Chips
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: subjectOptions.map((subj) {
+                            final bool sel = _selectedSubject == subj;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                label: Text(subj),
+                                selected: sel,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (_) =>
+                                    setState(() => _selectedSubject = subj),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Answer Mode Chips
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: _answerModes.map((m) {
+                            final bool sel = _selectedMode == m.label;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: FilterChip(
+                                avatar: Icon(
+                                  m.icon,
+                                  size: 15,
+                                  color: sel ? primary : palette.textSecondary,
+                                ),
+                                label: Text(
+                                  m.label,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                selected: sel,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (_) =>
+                                    setState(() => _selectedMode = m.label),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            // 2. CHAT STREAM OR WELCOME EMPTY STATE
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: visibleMessages.isEmpty
+                      ? _buildEmptyState(palette, primary, s)
+                      : ListView.builder(
+                          controller: _scrollCtrl,
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                          itemCount:
+                              visibleMessages.length + (_chat.isThinking ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (index == visibleMessages.length) {
+                              return _buildThinkingBubble(palette, primary);
+                            }
+                            final DoubtMessage msg = visibleMessages[index];
+                            final bool isLastAi = !msg.isUser &&
+                                index == visibleMessages.length - 1 &&
+                                !_showSavedOnly;
+                            return _buildMessageBubble(
+                              msg: msg,
+                              palette: palette,
+                              primary: primary,
+                              showFollowUps: isLastAi,
+                            );
+                          },
+                        ),
+                ),
+              ),
+            ),
+
+            // 3. BOTTOM DOUBT COMPOSER BAR
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border(top: BorderSide(color: palette.border)),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _inputCtrl,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: _sendQuestion,
+                          decoration: InputDecoration(
+                            hintText:
+                                'Ask any $_selectedSubject doubt (e.g., concept, formula, equation)...',
+                            filled: true,
+                            fillColor: palette.surfaceAlt,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: BorderSide(color: palette.border),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: BorderSide(color: palette.border),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide:
+                                  BorderSide(color: primary, width: 1.8),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        height: 48,
+                        width: 48,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            backgroundColor: primary,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          onPressed: _chat.isThinking
+                              ? null
+                              : () => _sendQuestion(_inputCtrl.text),
+                          child: _chat.isThinking
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.send_rounded, size: 21),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildEmptyState(
+    AppPalette palette,
+    Color primary,
+    AppSettingsController s,
+  ) {
+    if (_showSavedOnly) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.bookmark_border_rounded,
+                size: 56,
+                color: primary.withAlpha(140),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'No Saved AI Explanations Yet',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Tap the Bookmark icon on any AI answer to save it here for quick pre-exam revision.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: palette.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.tonal(
+                onPressed: () => setState(() => _showSavedOnly = false),
+                child: const Text('Back to Chat'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final List<String> prompts = _starterPromptsFor(_selectedSubject);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 72,
+            height: 72,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [primary.withAlpha(42), s.secondaryColor.withAlpha(42)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: primary.withAlpha(80)),
+            ),
+            child: Icon(
+              Icons.auto_awesome_rounded,
+              color: primary,
+              size: 36,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Hi ${s.studentName}, what\'s your doubt?',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Ask anything in $_selectedSubject — get $_selectedMode explanations, solved equations, exam answers, or quick MCQs immediately.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 22),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'TRY ASKING',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.2,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...prompts.map(
+            (prompt) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: InkWell(
+                onTap: () => _sendQuestion(prompt),
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.tips_and_updates_outlined,
+                        size: 19,
+                        color: primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          prompt,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 14,
+                        color: palette.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildThinkingBubble(AppPalette palette, Color primary) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: primary.withAlpha(80)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: primary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              'Doubt AI is thinking ($_selectedMode)...',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: palette.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessageBubble({
+    required DoubtMessage msg,
+    required AppPalette palette,
+    required Color primary,
+    required bool showFollowUps,
+  }) {
+    if (msg.isUser) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 620),
+          margin: const EdgeInsets.only(bottom: 12, left: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: primary,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(4),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                msg.text,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14.5,
+                  height: 1.4,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${msg.subject} • ${msg.mode}',
+                style: TextStyle(
+                  color: Colors.white.withAlpha(190),
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 740),
+        margin: const EdgeInsets.only(bottom: 16, right: 20),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(18),
+            topRight: Radius.circular(18),
+            bottomRight: Radius.circular(18),
+            bottomLeft: Radius.circular(4),
+          ),
+          border: Border.all(
+            color: msg.isBookmarked
+                ? AppStatusColors.warning.withAlpha(140)
+                : palette.border,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded, size: 16, color: primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    msg.engineLabel.isEmpty ? 'Doubt AI' : msg.engineLabel,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: primary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Copy Answer',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: msg.text));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Answer copied to clipboard!'),
+                        duration: Duration(seconds: 2),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 17),
+                ),
+                IconButton(
+                  tooltip: msg.isBookmarked
+                      ? 'Remove Bookmark'
+                      : 'Save for Exam Revision',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _chat.toggleBookmark(msg.id),
+                  icon: Icon(
+                    msg.isBookmarked
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    size: 19,
+                    color: msg.isBookmarked ? AppStatusColors.warning : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            _FormattedAiText(
+              text: msg.text,
+              baseColor: palette.textPrimary,
+              accentColor: primary,
+            ),
+            if (showFollowUps && !_chat.isThinking) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text(
+                      'Explain simpler',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onPressed: () {
+                      setState(() => _selectedMode = 'Explain Simply');
+                      _sendQuestion(
+                        'Explain your previous answer even more simply with an everyday analogy.',
+                      );
+                    },
+                  ),
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text(
+                      'Give 1 worked example',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onPressed: () {
+                      setState(() => _selectedMode = 'Step-by-Step');
+                      _sendQuestion(
+                        'Give one clear step-by-step worked exam example for this concept.',
+                      );
+                    },
+                  ),
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text(
+                      'Quiz me (2 MCQs)',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onPressed: () {
+                      setState(() => _selectedMode = 'Practice MCQs');
+                      _sendQuestion(
+                        'Give me 2 quick exam-level MCQs with answers to test me on this.',
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Lightweight rich-text renderer supporting **bold** and `inline code` cleanly with zero packages.
+class _FormattedAiText extends StatelessWidget {
+  final String text;
+  final Color baseColor;
+  final Color accentColor;
+
+  const _FormattedAiText({
+    required this.text,
+    required this.baseColor,
+    required this.accentColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final List<TextSpan> spans = [];
+    final RegExp tokenRegex = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`');
+    int lastEnd = 0;
+
+    for (final RegExpMatch match in tokenRegex.allMatches(text)) {
+      if (match.start > lastEnd) {
+        spans.add(
+          TextSpan(text: text.substring(lastEnd, match.start)),
+        );
+      }
+      if (match.group(1) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(1),
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+        );
+      } else if (match.group(2) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(2),
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontWeight: FontWeight.w700,
+              color: accentColor,
+            ),
+          ),
+        );
+      }
+      lastEnd = match.end;
+    }
+
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(text: text.substring(lastEnd)));
+    }
+
+    return SelectableText.rich(
+      TextSpan(
+        style: TextStyle(
+          fontSize: 14.2,
+          height: 1.5,
+          color: baseColor,
+        ),
+        children: spans,
+      ),
+    );
+  }
+}
