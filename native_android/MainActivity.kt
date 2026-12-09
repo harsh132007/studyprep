@@ -57,11 +57,6 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
-/**
- * Native Smart Notification & 24-Hour Inactivity Reminder Engine.
- * Works completely offline, survives device reboots, and resets the 24h timer
- * every time the student enters StudyPrep.
- */
 object StudyReminderManager {
     private const val PREFS_NAME = "studyprep_reminders_v1"
     private const val KEY_DAILY_ENABLED = "daily_enabled"
@@ -129,10 +124,6 @@ object StudyReminderManager {
         rescheduleAll(appCtx)
     }
 
-    /**
-     * Called automatically in MainActivity.onResume() every time the student enters StudyPrep.
-     * Resets the 24-hour inactivity countdown cleanly from right now.
-     */
     fun touchAppOpen(context: Context) {
         val appCtx = context.applicationContext
         val p = prefs(appCtx)
@@ -151,7 +142,6 @@ object StudyReminderManager {
         val appCtx = context.applicationContext
         val p = prefs(appCtx)
 
-        // 1. Daily Study Reminder
         if (p.getBoolean(KEY_DAILY_ENABLED, true)) {
             val hour = p.getInt(KEY_DAILY_HOUR, 19).coerceIn(0, 23)
             val minute = p.getInt(KEY_DAILY_MINUTE, 0).coerceIn(0, 59)
@@ -161,7 +151,6 @@ object StudyReminderManager {
             cancelAlarm(appCtx, REQ_DAILY, ACTION_DAILY_REMINDER)
         }
 
-        // 2. 24-Hour Inactivity Reminder
         if (p.getBoolean(KEY_INACTIVITY_ENABLED, true)) {
             val hours = p.getInt(KEY_INACTIVITY_HOURS, 24).coerceIn(1, 168)
             val lastOpen = p.getLong(KEY_LAST_APP_OPEN, 0L)
@@ -360,7 +349,6 @@ class StudyReminderReceiver : BroadcastReceiver() {
             StudyReminderManager.ACTION_DAILY_REMINDER -> {
                 if (StudyReminderManager.isDailyEnabled(context)) {
                     StudyReminderManager.showDailyReminderNotification(context)
-                    // Schedule tomorrow's daily reminder automatically
                     StudyReminderManager.rescheduleAll(context)
                 }
             }
@@ -372,10 +360,8 @@ class StudyReminderReceiver : BroadcastReceiver() {
                     val requiredGapMs = hours * 3_600_000L - 60_000L
                     val elapsed = System.currentTimeMillis() - lastOpen
 
-                    // Only notify if the student truly hasn't entered the app during the inactivity window
                     if (lastOpen == 0L || elapsed >= requiredGapMs) {
                         StudyReminderManager.showInactivityReminderNotification(context)
-                        // Schedule another gentle check 24 hours later in case they still haven't opened it
                         StudyReminderManager.scheduleInactivityAlarm(
                             context,
                             System.currentTimeMillis() + 24 * 3_600_000L
@@ -401,10 +387,6 @@ class BootReminderReceiver : BroadcastReceiver() {
     }
 }
 
-/**
- * Offline procedural audio synthesizer for Study Mode focus ambience:
- * 1 = Soft Rain, 2 = Deep Brown Noise, 3 = Warm Library Hum
- */
 object AmbientFocusPlayer {
     @Volatile
     private var isPlaying = false
@@ -525,6 +507,7 @@ object AmbientFocusPlayer {
 object FocusGuardManager {
     private const val PREFS_NAME = "studyprep_focus_guard"
     private const val KEY_ACTIVE = "is_active"
+    private const val KEY_PASSCODE_LOCKED = "passcode_locked"
     private const val KEY_END_TIME = "end_time_millis"
     private const val KEY_ENABLE_DND = "enable_dnd"
     private const val KEY_ENABLE_BLOCKER = "enable_blocker"
@@ -640,6 +623,13 @@ object FocusGuardManager {
         return true
     }
 
+    fun isPasscodeLocked(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PASSCODE_LOCKED, false)
+
+    /// Enforces anti-minimize & lock shield whenever App Blocker OR Passcode Lock is active.
+    fun shouldEnforceLock(context: Context): Boolean =
+        isActive(context) && (isBlockerEnabled(context) || isPasscodeLocked(context))
+
     fun getEndTime(context: Context): Long = prefs(context).getLong(KEY_END_TIME, 0L)
 
     fun isDndEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLE_DND, true)
@@ -701,7 +691,8 @@ object FocusGuardManager {
         enableDnd: Boolean,
         dndLevel: Int,
         enableBlocker: Boolean,
-        allowedPackages: List<String>
+        allowedPackages: List<String>,
+        passcodeLocked: Boolean = true
     ) {
         val appCtx = context.applicationContext
         val p = prefs(appCtx)
@@ -727,10 +718,11 @@ object FocusGuardManager {
 
         val editor = p.edit()
             .putBoolean(KEY_ACTIVE, true)
+            .putBoolean(KEY_PASSCODE_LOCKED, passcodeLocked)
             .putLong(KEY_END_TIME, endTimeMillis)
             .putBoolean(KEY_ENABLE_DND, enableDnd)
             .putInt(KEY_DND_LEVEL, dndLevel)
-            .putBoolean(KEY_ENABLE_BLOCKER, enableBlocker)
+            .putBoolean(KEY_ENABLE_BLOCKER, enableBlocker || passcodeLocked)
             .putStringSet(KEY_ALLOWED_PKGS, allowedPackages.toSet())
 
         if (!wasAlreadyActive) {
@@ -761,6 +753,7 @@ object FocusGuardManager {
 
         p.edit()
             .putBoolean(KEY_ACTIVE, false)
+            .putBoolean(KEY_PASSCODE_LOCKED, false)
             .putLong(KEY_END_TIME, 0L)
             .commit()
 
@@ -798,7 +791,7 @@ object FocusGuardManager {
 
     fun enforceBlock(context: Context, offenderPkg: String, isLauncher: Boolean) {
         val appCtx = context.applicationContext
-        if (!isActive(appCtx) || !isBlockerEnabled(appCtx)) {
+        if (!shouldEnforceLock(appCtx)) {
             FocusShieldOverlay.hide(appCtx)
             return
         }
@@ -811,9 +804,13 @@ object FocusGuardManager {
         recordBlockedAttemptIfNeeded(appCtx, offenderPkg, appLabel)
 
         val reason = if (isLauncher) {
-            "StudyPrep cannot be minimized during Study Mode.\nTap Return to StudyPrep or open one of your Allowed Apps below."
+            if (isPasscodeLocked(appCtx)) {
+                "Study Mode is passcode-locked!\nYou cannot minimize or exit without entering your session passcode inside StudyPrep (or waiting for the timer to finish)."
+            } else {
+                "StudyPrep cannot be minimized during Study Mode.\nTap Return to StudyPrep or open one of your Allowed Apps below."
+            }
         } else {
-            "\"$appLabel\" is blocked during Study Mode.\nOnly your selected Allowed Apps can be opened until study time ends."
+            "\"$appLabel\" is locked by Study Mode Passcode.\nReturn to StudyPrep and enter your session passcode to unlock."
         }
 
         FocusShieldOverlay.showOrUpdate(appCtx, reason)
@@ -1021,7 +1018,7 @@ object FocusGuardManager {
 
             builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle("Study Session Complete!")
-                .setContentText("Do Not Disturb & App Blocker have been turned off automatically.")
+                .setContentText("Passcode Lock, Do Not Disturb & App Blocker have been turned off automatically.")
                 .setAutoCancel(true)
 
             if (contentIntent != null) {
@@ -1045,7 +1042,7 @@ object FocusShieldOverlay {
     fun showOrUpdate(context: Context, reason: String) {
         val appCtx = context.applicationContext
         mainHandler.post {
-            if (!FocusGuardManager.isActive(appCtx) || !FocusGuardManager.isBlockerEnabled(appCtx)) {
+            if (!FocusGuardManager.shouldEnforceLock(appCtx)) {
                 hideOnMain()
                 return@post
             }
@@ -1180,8 +1177,9 @@ object FocusShieldOverlay {
             }
         }
 
+        val isPassLocked = FocusGuardManager.isPasscodeLocked(appCtx)
         val badge = TextView(ctx).apply {
-            text = "STUDY MODE LOCKED"
+            text = if (isPassLocked) "PASSCODE LOCKED • STUDY MODE" else "STUDY MODE LOCKED"
             setTextColor(Color.parseColor("#F59E0B"))
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
@@ -1227,7 +1225,7 @@ object FocusShieldOverlay {
         card.addView(reasonTv)
 
         val returnBtn = Button(ctx).apply {
-            text = "Return to StudyPrep"
+            text = if (isPassLocked) "Return to StudyPrep (Unlock with Passcode)" else "Return to StudyPrep"
             isAllCaps = false
             setTextColor(Color.WHITE)
             textSize = 15f
@@ -1324,7 +1322,7 @@ class StudyGuardForegroundService : Service() {
                 return
             }
 
-            if (FocusGuardManager.isBlockerEnabled(this@StudyGuardForegroundService)) {
+            if (FocusGuardManager.shouldEnforceLock(this@StudyGuardForegroundService)) {
                 checkForegroundViaUsageStats()
                 FocusShieldOverlay.updateCountdown(this@StudyGuardForegroundService)
             } else {
@@ -1475,9 +1473,16 @@ class StudyGuardForegroundService : Service() {
             Notification.Builder(this)
         }
 
+        val isPassLocked = FocusGuardManager.isPasscodeLocked(this)
         builder.setSmallIcon(android.R.drawable.ic_lock_idle_lock)
-            .setContentTitle("StudyPrep Focus Guard Active ($timeText)")
-            .setContentText("Auto-DND & Strict App Blocker ON until study time ends.")
+            .setContentTitle("StudyPrep Passcode Lock Active ($timeText)")
+            .setContentText(
+                if (isPassLocked) {
+                    "Passcode required to unlock or minimize until study time ends."
+                } else {
+                    "Auto-DND & Strict App Blocker ON until study time ends."
+                }
+            )
             .setOngoing(true)
 
         if (contentIntent != null) {
@@ -1527,7 +1532,7 @@ class FocusAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (!FocusGuardManager.isActive(this) || !FocusGuardManager.isBlockerEnabled(this)) {
+        if (!FocusGuardManager.shouldEnforceLock(this)) {
             return
         }
         if (FocusGuardManager.isScreenOffOrLocked(this)) return
@@ -1619,7 +1624,6 @@ class MainActivity : FlutterActivity() {
         FocusGuardManager.currentTrackedForegroundPkg = packageName
         FocusGuardManager.clearAllowedAppSwitch()
         FocusShieldOverlay.hide(this)
-        // Automatically reset the 24-hour inactivity timer every time the student opens the app!
         StudyReminderManager.touchAppOpen(this)
     }
 
@@ -1651,8 +1655,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (FocusGuardManager.isActive(this) &&
-            FocusGuardManager.isBlockerEnabled(this) &&
+        if (FocusGuardManager.shouldEnforceLock(this) &&
             !FocusGuardManager.isInAllowedSwitchWindow() &&
             !FocusGuardManager.isScreenOffOrLocked(this)
         ) {
@@ -1683,6 +1686,7 @@ class MainActivity : FlutterActivity() {
                                 "accessibilityEnabled" to (a11yConnected || a11ySetting),
                                 "accessibilityConnected" to a11yConnected,
                                 "isActive" to active,
+                                "passcodeLocked" to FocusGuardManager.isPasscodeLocked(this),
                                 "endTimeMillis" to FocusGuardManager.getEndTime(this),
                                 "enableDnd" to FocusGuardManager.isDndEnabled(this),
                                 "enableBlocker" to FocusGuardManager.isBlockerEnabled(this),
@@ -1850,6 +1854,7 @@ class MainActivity : FlutterActivity() {
                         val enableDnd = call.argument<Boolean>("enableDnd") ?: true
                         val dndLevel = call.argument<Int>("dndLevel") ?: 0
                         val enableBlocker = call.argument<Boolean>("enableBlocker") ?: true
+                        val passcodeLocked = call.argument<Boolean>("passcodeLocked") ?: true
                         val allowedPackages =
                             call.argument<List<String>>("allowedPackages") ?: emptyList()
 
@@ -1859,7 +1864,8 @@ class MainActivity : FlutterActivity() {
                             enableDnd = enableDnd,
                             dndLevel = dndLevel,
                             enableBlocker = enableBlocker,
-                            allowedPackages = allowedPackages
+                            allowedPackages = allowedPackages,
+                            passcodeLocked = passcodeLocked
                         )
                         result.success(true)
                     }
