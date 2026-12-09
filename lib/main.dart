@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'models/app_settings.dart';
 import 'models/syllabus_models.dart';
 import 'models/planner_models.dart';
+import 'services/doubt_ai_service.dart';
 import 'services/focus_guard_service.dart';
 import 'theme/app_theme.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/customization_screen.dart';
 import 'screens/developers_screen.dart';
+import 'screens/doubt_ai_screen.dart';
 import 'screens/syllabus_screen.dart';
 import 'screens/planner_screen.dart';
 import 'screens/study_mode_screen.dart';
@@ -23,6 +25,7 @@ Future<void> main() async {
     settings.load(),
     syllabus.load(),
     FocusSessionController.instance.ensureLoaded(),
+    DoubtChatController.instance.ensureLoaded(),
   ]);
   await planner.load(
     syllabus: syllabus,
@@ -132,9 +135,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       selectedIcon: Icons.timer_rounded,
     ),
     _NavSection(
-      label: 'Analytics',
+      label: 'Stats',
       icon: Icons.bar_chart_outlined,
       selectedIcon: Icons.bar_chart_rounded,
+    ),
+    _NavSection(
+      label: 'Doubt AI',
+      icon: Icons.auto_awesome_outlined,
+      selectedIcon: Icons.auto_awesome_rounded,
     ),
   ];
 
@@ -218,6 +226,10 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         onOpenStudyMode: () => _goToTab(3),
         onOpenPlanner: () => _goToTab(1),
         onOpenSyllabus: () => _goToTab(2),
+      ),
+      DoubtAiScreen(
+        settings: s,
+        syllabus: widget.syllabus,
       ),
     ];
 
