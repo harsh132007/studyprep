@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
+import '../widgets/study_animations.dart';
 
 /// Vibrant semantic status colors used consistently across all themes.
 class AppStatusColors {
@@ -74,6 +75,16 @@ class AppTheme {
       useMaterial3: true,
       brightness: isDark ? Brightness.dark : Brightness.light,
       scaffoldBackgroundColor: palette.background,
+      splashFactory: InkSparkle.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: <TargetPlatform, PageTransitionsBuilder>{
+          TargetPlatform.android: StudyPrepPageTransitionsBuilder(),
+          TargetPlatform.iOS: StudyPrepPageTransitionsBuilder(),
+          TargetPlatform.linux: StudyPrepPageTransitionsBuilder(),
+          TargetPlatform.macOS: StudyPrepPageTransitionsBuilder(),
+          TargetPlatform.windows: StudyPrepPageTransitionsBuilder(),
+        },
+      ),
       visualDensity: settings.isCompactDensity
           ? VisualDensity.compact
           : VisualDensity.standard,
