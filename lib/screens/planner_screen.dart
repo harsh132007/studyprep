@@ -4,6 +4,7 @@ import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/study_animations.dart';
 
 class PlannerScreen extends StatefulWidget {
   final AppSettingsController settings;
@@ -176,8 +177,70 @@ class _PlannerScreenState extends State<PlannerScreen> {
   }
 
   // ==========================================================================
-  // DIALOGS: AUTO-PLAN, PLAN RULES, TEMPLATES STUDIO, TASK EDITOR, LIGHTEN DAY
+  // DIALOGS: SYNC ROADMAP, AUTO-PLAN, PLAN RULES, TEMPLATES, TASK EDITOR
   // ==========================================================================
+
+  Future<void> _handleSyncRoadmap() async {
+    if (widget.syllabus.roadmapByDay.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No Day-by-Day Roadmap found yet. Open Syllabus → Pro Maker to build one first!',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final SyllabusPlanMeta meta = widget.syllabus.planMeta;
+    final bool? keepManual = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.sync_rounded, color: AppStatusColors.violet),
+            SizedBox(width: 8),
+            Expanded(child: Text('Sync Syllabus Roadmap?')),
+          ],
+        ),
+        content: Text(
+          'Import your ${meta.targetDays}-day ${meta.boardOrExam.isNotEmpty ? meta.boardOrExam : 'Syllabus'} Roadmap (Phase 1 Coverage + Phase 2 Revision + Phase 3 Mocks) directly into your Planner calendar?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, null),
+            child: const Text('Cancel'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Replace Future'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keep Manual Tasks'),
+          ),
+        ],
+      ),
+    );
+
+    if (keepManual == null) return;
+
+    final int synced = widget.planner.syncFromSyllabusRoadmap(
+      syllabus: widget.syllabus,
+      keepManualTasks: keepManual,
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Synced $synced sessions from your ${meta.targetDays}-Day Roadmap!',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   Future<void> _handleAutoGenerate() async {
     final bool? keepManual = await showDialog<bool>(
@@ -795,38 +858,44 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. TOP PLANNER HEADER + ACTION BAR + FEASIBILITY METRICS
-                      _buildFeasibilityCard(
-                        palette: palette,
-                        primary: primary,
-                        s: s,
-                        pl: pl,
-                        report: report,
-                        isWide: isWide,
+                      StaggeredEntrance(
+                        delayMs: 0,
+                        child: _buildFeasibilityCard(
+                          palette: palette,
+                          primary: primary,
+                          s: s,
+                          syl: syl,
+                          pl: pl,
+                          report: report,
+                          isWide: isWide,
+                        ),
                       ),
                       const SizedBox(height: 16),
 
-                      // 2. OVERDUE SMART RESCHEDULE BANNER
                       if (overdue.isNotEmpty) ...[
-                        _buildOverdueBanner(
-                          palette: palette,
-                          overdueCount: overdue.length,
-                          pl: pl,
+                        StaggeredEntrance(
+                          delayMs: 60,
+                          child: _buildOverdueBanner(
+                            palette: palette,
+                            overdueCount: overdue.length,
+                            pl: pl,
+                          ),
                         ),
                         const SizedBox(height: 16),
                       ],
 
-                      // 3. SEARCH & VIEW MODE SWITCHER (AGENDA STRIP VS FULL MONTH CALENDAR)
-                      _buildToolbarRow(
-                        palette: palette,
-                        primary: primary,
-                        pl: pl,
-                        s: s,
-                        isWide: isWide,
+                      StaggeredEntrance(
+                        delayMs: 100,
+                        child: _buildToolbarRow(
+                          palette: palette,
+                          primary: primary,
+                          pl: pl,
+                          s: s,
+                          isWide: isWide,
+                        ),
                       ),
                       const SizedBox(height: 12),
 
-                      // OPTIONAL GLOBAL SEARCH RESULTS CARD
                       if (_searchQuery.trim().isNotEmpty) ...[
                         _buildSearchResultsCard(
                           palette: palette,
@@ -836,7 +905,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         const SizedBox(height: 16),
                       ],
 
-                      // 4. DATE STRIP OR FULL MONTH CALENDAR GRID
                       if (_showMonthCalendar)
                         _buildMonthCalendarCard(
                           palette: palette,
@@ -853,7 +921,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         ),
                       const SizedBox(height: 16),
 
-                      // 5. MAIN WORKSPACE: DAY SCHEDULE + CAPACITY & 7-DAY WORKLOAD FORECAST
                       if (isWide)
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -864,6 +931,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                 palette: palette,
                                 primary: primary,
                                 pl: pl,
+                                syl: syl,
                                 allDayTasks: allDayTasks,
                                 visibleDayTasks: visibleDayTasks,
                                 dayCapacity: dayCapacity,
@@ -907,6 +975,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           palette: palette,
                           primary: primary,
                           pl: pl,
+                          syl: syl,
                           allDayTasks: allDayTasks,
                           visibleDayTasks: visibleDayTasks,
                           dayCapacity: dayCapacity,
@@ -934,11 +1003,13 @@ class _PlannerScreenState extends State<PlannerScreen> {
     required AppPalette palette,
     required Color primary,
     required AppSettingsController s,
+    required SyllabusController syl,
     required PlannerController pl,
     required PlanFeasibilityReport report,
     required bool isWide,
   }) {
     final Color statusColor = _feasibilityColor(report.statusLabel);
+    final bool hasRoadmap = syl.roadmapByDay.isNotEmpty;
 
     final Widget titleCol = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -970,6 +1041,12 @@ class _PlannerScreenState extends State<PlannerScreen> {
       spacing: 8,
       runSpacing: 8,
       children: [
+        if (hasRoadmap)
+          FilledButton.tonalIcon(
+            onPressed: _handleSyncRoadmap,
+            icon: const Icon(Icons.sync_rounded, size: 17),
+            label: const Text('Sync Roadmap'),
+          ),
         OutlinedButton.icon(
           onPressed: _showTemplatesSheet,
           icon: const Icon(Icons.layers_rounded, size: 17),
@@ -992,7 +1069,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: palette.border),
       ),
       child: Column(
@@ -1205,7 +1282,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
         DateTime(_calendarMonth.year, _calendarMonth.month, 1);
     final int daysInMonth =
         DateTime(_calendarMonth.year, _calendarMonth.month + 1, 0).day;
-    final int leadingBlanks = firstOfMonth.weekday - 1; // 0=Mon..6=Sun
+    final int leadingBlanks = firstOfMonth.weekday - 1;
     final String selectedKey = dateToKey(_selectedDate);
     final String examKey = dateToKey(examDate);
 
@@ -1480,9 +1557,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
           final bool isRestDay = cap == 0;
           final bool overloaded = cap > 0 && plannedMins > cap;
 
-          return InkWell(
+          return SpringTapScale(
             onTap: () => _selectDate(date),
-            borderRadius: BorderRadius.circular(16),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               width: 74,
@@ -1580,24 +1656,51 @@ class _PlannerScreenState extends State<PlannerScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: palette.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Day Capacity & Energy Tools',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          Row(
+            children: [
+              LiquidWaveProgress(
+                progress: doneFraction,
+                color: AppStatusColors.success,
+                size: 62,
+                child: Text(
+                  '${(doneFraction * 100).round()}%',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: doneFraction > 0.55
+                        ? Colors.white
+                        : palette.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Day Capacity & Progress',
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      isRest
+                          ? 'Configured as a Rest / Buffer Day'
+                          : '${_formatMinutes(dayCompletedMins)} done of ${_formatMinutes(dayPlannedMins)} planned',
+                      style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            isRest
-                ? 'Configured as a Rest / Buffer Day'
-                : '${_formatMinutes(dayPlannedMins)} planned of ${_formatMinutes(dayCapacity)} usable capacity',
-            style: TextStyle(fontSize: 12, color: palette.textSecondary),
-          ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           LinearProgressIndicator(
             value: loadFraction,
             minHeight: 8,
@@ -1608,48 +1711,18 @@ class _PlannerScreenState extends State<PlannerScreen> {
               overloaded ? AppStatusColors.danger : primary,
             ),
           ),
-          if (overloaded) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Over capacity by ${_formatMinutes(dayPlannedMins - dayCapacity)}. Tap "Lighten Day" below to rebalance!',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppStatusColors.danger,
-              ),
-            ),
-          ],
-          const Divider(height: 24),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Day Completion',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ),
-              Text(
-                '${(doneFraction * 100).round()}%',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: AppStatusColors.success,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: doneFraction,
-            minHeight: 7,
-            borderRadius: BorderRadius.circular(99),
-            backgroundColor: AppStatusColors.success.withAlpha(28),
-            valueColor:
-                const AlwaysStoppedAnimation<Color>(AppStatusColors.success),
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
-            '${_formatMinutes(dayCompletedMins)} completed • ${_formatMinutes((dayPlannedMins - dayCompletedMins).clamp(0, dayPlannedMins))} left',
-            style: TextStyle(fontSize: 12, color: palette.textSecondary),
+            overloaded
+                ? 'Over capacity by ${_formatMinutes(dayPlannedMins - dayCapacity)} — tap Lighten Day!'
+                : (isRest
+                    ? 'Take it easy today or do light revision.'
+                    : 'Usable capacity: ${_formatMinutes(dayCapacity)}'),
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: overloaded ? FontWeight.w700 : FontWeight.w500,
+              color: overloaded ? AppStatusColors.danger : palette.textSecondary,
+            ),
           ),
           const SizedBox(height: 14),
           SizedBox(
@@ -1789,15 +1862,18 @@ class _PlannerScreenState extends State<PlannerScreen> {
     required AppPalette palette,
     required Color primary,
     required PlannerController pl,
+    required SyllabusController syl,
     required List<PlannedTask> allDayTasks,
     required List<PlannedTask> visibleDayTasks,
     required int dayCapacity,
   }) {
+    final bool hasRoadmap = syl.roadmapByDay.isNotEmpty;
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: palette.border),
       ),
       child: Column(
@@ -1887,7 +1963,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Session Type Filter Chips
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -1945,7 +2020,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   Text(
                     dayCapacity == 0
                         ? 'Scheduled rest days protect memory retention. You can still apply a light revision block anytime.'
-                        : 'Tap Auto-Plan, apply a 1-Tap Template, or pick a topic straight from your Syllabus!',
+                        : 'Sync your Syllabus Roadmap, tap Auto-Plan, apply a 1-Tap Template, or add a custom session!',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13,
@@ -1958,6 +2033,12 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     runSpacing: 8,
                     alignment: WrapAlignment.center,
                     children: [
+                      if (hasRoadmap)
+                        FilledButton.icon(
+                          onPressed: _handleSyncRoadmap,
+                          icon: const Icon(Icons.sync_rounded, size: 17),
+                          label: const Text('Sync Syllabus Roadmap'),
+                        ),
                       FilledButton.tonalIcon(
                         onPressed: _showTemplatesSheet,
                         icon: const Icon(Icons.layers_rounded, size: 17),
@@ -2205,7 +2286,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         ],
                       ),
 
-                      // Expandable Mini-Checklist Inside Session
                       if (isChecklistOpen) ...[
                         const Divider(height: 18),
                         if (task.checklist.isEmpty)
@@ -2266,7 +2346,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
   }
 }
 
-/// Lifecycle-safe Add / Edit Session Dialog with Direct "Pick From Syllabus" Selector
 class _PlannerTaskEditorDialog extends StatefulWidget {
   final PlannerController planner;
   final SyllabusController syllabus;
@@ -2315,9 +2394,11 @@ class _PlannerTaskEditorDialogState extends State<_PlannerTaskEditorDialog> {
     final List<SubjectItem> subs = widget.syllabus.subjects;
 
     _chosenDate = widget.initialDate;
-    _subjectName = ex?.subjectName ?? (subs.isNotEmpty ? subs.first.name : 'General');
+    _subjectName =
+        ex?.subjectName ?? (subs.isNotEmpty ? subs.first.name : 'General');
     _durationMins = ex?.durationMinutes ?? 60;
-    _colorIndex = ex?.colorIndex ?? (subs.isNotEmpty ? subs.first.colorIndex : 0);
+    _colorIndex =
+        ex?.colorIndex ?? (subs.isNotEmpty ? subs.first.colorIndex : 0);
     _taskType = ex?.taskType ?? PlanTaskType.study;
     _priority = ex?.priority ?? TaskPriority.medium;
     _linkedSubjectId = ex?.subjectId;
@@ -2608,7 +2689,7 @@ class _PlannerTaskEditorDialogState extends State<_PlannerTaskEditorDialog> {
                 ],
               ),
               Slider(
-                value: _durationMins.toDouble(),
+                value: _durationMins.toDouble().clamp(15.0, 240.0),
                 min: 15,
                 max: 240,
                 divisions: 15,
