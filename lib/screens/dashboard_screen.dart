@@ -5,6 +5,7 @@ import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/study_animations.dart';
 
 class _DailyAnalyticsPoint {
   final DateTime date;
@@ -50,6 +51,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final FocusSessionController _focusStore = FocusSessionController.instance;
+  final CelebrationController _celebration = CelebrationController();
   int _selectedChartDayIndex = 6;
 
   static const List<String> _weekdayShorts = [
@@ -60,6 +62,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _focusStore.ensureLoaded();
+  }
+
+  @override
+  void dispose() {
+    _celebration.dispose();
+    super.dispose();
   }
 
   Map<String, ({int minutes, int sessions})> _buildRealDailyTotals(
@@ -197,189 +205,213 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        widget.syllabus,
-        widget.planner,
-        _focusStore,
-      ]),
-      builder: (context, _) {
-        final AppSettingsController s = widget.settings;
-        final SyllabusController syl = widget.syllabus;
-        final PlannerController pl = widget.planner;
-        final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
-        final Color primary = s.accentColor;
-        final Color secondary = s.secondaryColor;
+    return CelebrationOverlay(
+      controller: _celebration,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          widget.syllabus,
+          widget.planner,
+          _focusStore,
+        ]),
+        builder: (context, _) {
+          final AppSettingsController s = widget.settings;
+          final SyllabusController syl = widget.syllabus;
+          final PlannerController pl = widget.planner;
+          final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
+          final Color primary = s.accentColor;
+          final Color secondary = s.secondaryColor;
 
-        final dailyTotals = _buildRealDailyTotals(pl, _focusStore.history);
-        final summary = _computeRealSummary(pl, dailyTotals);
-        final int studiedTodayMinutes =
-            dailyTotals[pl.todayKey]?.minutes ?? 0;
+          final dailyTotals = _buildRealDailyTotals(pl, _focusStore.history);
+          final summary = _computeRealSummary(pl, dailyTotals);
+          final int studiedTodayMinutes =
+              dailyTotals[pl.todayKey]?.minutes ?? 0;
 
-        final int targetMinutes = s.dailyTargetMinutes;
-        final double dailyGoalProgress = targetMinutes == 0
-            ? 0
-            : (studiedTodayMinutes / targetMinutes).clamp(0.0, 1.0);
-        final int remainingTodayMinutes =
-            (targetMinutes - studiedTodayMinutes).clamp(0, targetMinutes);
+          final int targetMinutes = s.dailyTargetMinutes;
+          final double dailyGoalProgress = targetMinutes == 0
+              ? 0
+              : (studiedTodayMinutes / targetMinutes).clamp(0.0, 1.0);
+          final int remainingTodayMinutes =
+              (targetMinutes - studiedTodayMinutes).clamp(0, targetMinutes);
 
-        final double sectionGap = s.isCompactDensity ? 14 : 20;
-        final double cardPad = s.isCompactDensity ? 16 : 20;
+          final double sectionGap = s.isCompactDensity ? 14 : 20;
+          final double cardPad = s.isCompactDensity ? 16 : 20;
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final bool isWide = constraints.maxWidth >= 820;
-            final double horizontalPadding = isWide ? 28 : 16;
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final bool isWide = constraints.maxWidth >= 820;
+              final double horizontalPadding = isWide ? 28 : 16;
 
-            return RefreshIndicator(
-              onRefresh: () => _focusStore.ensureLoaded(forceReload: true),
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.symmetric(
-                  horizontal: horizontalPadding,
-                  vertical: s.isCompactDensity ? 14 : 20,
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1160),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (s.showHeroCountdown) ...[
-                          _WelcomeHeroCard(
-                            greeting: _getTimeGreeting(),
-                            studentName: s.studentName,
-                            studentClass: s.studentClass,
-                            studentAmbition: s.studentAmbition,
-                            buddyEmoji: s.currentBuddy.emoji,
-                            examName: s.examName,
-                            daysUntilExam: s.daysUntilExam,
-                            hasSecondaryExam: s.hasSecondaryExam,
-                            secondaryExamName: s.secondaryExamName,
-                            daysUntilSecondaryExam: s.daysUntilSecondaryExam,
-                            totalTodayCount: pl.todayTasks.length,
-                            pendingCount: pl.pendingTodayCount,
-                            isWide: isWide,
-                            primary: primary,
-                            secondary: secondary,
-                            onStartStudyMode: widget.onStartStudyMode,
-                            onOpenCustomize: widget.onOpenCustomize,
-                          ),
-                          SizedBox(height: sectionGap),
-                        ],
-                        _buildStatsGrid(
-                          isWide: isWide,
-                          palette: palette,
-                          primary: primary,
-                          secondary: secondary,
-                          studiedTodayMinutes: studiedTodayMinutes,
-                          targetMinutes: targetMinutes,
-                          currentStreak: summary.currentStreak,
-                          bestStreak: summary.bestStreak,
-                          totalStudiedMinutes: summary.totalMinutes,
-                          syl: syl,
-                        ),
-                        SizedBox(height: sectionGap),
-                        if (s.showInsightsBanner) ...[
-                          _buildSmartInsightBanner(
-                            palette: palette,
-                            primary: primary,
-                            remainingTodayMinutes: remainingTodayMinutes,
-                            syl: syl,
-                            pl: pl,
-                            s: s,
-                            cardPad: cardPad,
-                          ),
-                          SizedBox(height: sectionGap),
-                        ],
-                        if (s.showWeeklyChart) ...[
-                          _buildWeeklyAnalyticsCard(
-                            palette: palette,
-                            primary: primary,
-                            targetMinutes: targetMinutes,
-                            pl: pl,
-                            dailyTotals: dailyTotals,
-                            cardPad: cardPad,
-                          ),
-                          SizedBox(height: sectionGap),
-                        ],
-                        if (isWide)
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 6,
-                                child: _buildTodayScheduleCard(
-                                  palette: palette,
-                                  pl: pl,
-                                  syl: syl,
-                                  cardPad: cardPad,
-                                ),
+              return RefreshIndicator(
+                onRefresh: () => _focusStore.ensureLoaded(forceReload: true),
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: horizontalPadding,
+                    vertical: s.isCompactDensity ? 14 : 20,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1160),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (s.showHeroCountdown) ...[
+                            StaggeredEntrance(
+                              delayMs: 0,
+                              child: _WelcomeHeroCard(
+                                greeting: _getTimeGreeting(),
+                                studentName: s.studentName,
+                                studentClass: s.studentClass,
+                                studentAmbition: s.studentAmbition,
+                                buddyEmoji: s.currentBuddy.emoji,
+                                examName: s.examName,
+                                daysUntilExam: s.daysUntilExam,
+                                hasSecondaryExam: s.hasSecondaryExam,
+                                secondaryExamName: s.secondaryExamName,
+                                daysUntilSecondaryExam:
+                                    s.daysUntilSecondaryExam,
+                                totalTodayCount: pl.todayTasks.length,
+                                pendingCount: pl.pendingTodayCount,
+                                isWide: isWide,
+                                primary: primary,
+                                secondary: secondary,
+                                onStartStudyMode: widget.onStartStudyMode,
+                                onOpenCustomize: widget.onOpenCustomize,
                               ),
-                              SizedBox(width: sectionGap),
-                              Expanded(
-                                flex: 4,
-                                child: Column(
-                                  children: [
-                                    _buildDailyTargetCard(
-                                      palette: palette,
-                                      primary: primary,
-                                      targetMinutes: targetMinutes,
-                                      dailyGoalProgress: dailyGoalProgress,
-                                      remainingTodayMinutes:
-                                          remainingTodayMinutes,
-                                      pl: pl,
-                                      cardPad: cardPad,
-                                    ),
-                                    if (s.showSubjectBreakdown) ...[
-                                      SizedBox(height: sectionGap),
-                                      _buildSubjectSnapshotCard(
+                            ),
+                            SizedBox(height: sectionGap),
+                          ],
+                          StaggeredEntrance(
+                            delayMs: 80,
+                            child: _buildStatsGrid(
+                              isWide: isWide,
+                              palette: palette,
+                              primary: primary,
+                              secondary: secondary,
+                              studiedTodayMinutes: studiedTodayMinutes,
+                              targetMinutes: targetMinutes,
+                              currentStreak: summary.currentStreak,
+                              bestStreak: summary.bestStreak,
+                              totalStudiedMinutes: summary.totalMinutes,
+                              syl: syl,
+                            ),
+                          ),
+                          SizedBox(height: sectionGap),
+                          if (s.showInsightsBanner) ...[
+                            StaggeredEntrance(
+                              delayMs: 140,
+                              child: _buildSmartInsightBanner(
+                                palette: palette,
+                                primary: primary,
+                                remainingTodayMinutes: remainingTodayMinutes,
+                                syl: syl,
+                                pl: pl,
+                                s: s,
+                                cardPad: cardPad,
+                              ),
+                            ),
+                            SizedBox(height: sectionGap),
+                          ],
+                          if (s.showWeeklyChart) ...[
+                            StaggeredEntrance(
+                              delayMs: 200,
+                              child: _buildWeeklyAnalyticsCard(
+                                palette: palette,
+                                primary: primary,
+                                targetMinutes: targetMinutes,
+                                pl: pl,
+                                dailyTotals: dailyTotals,
+                                cardPad: cardPad,
+                              ),
+                            ),
+                            SizedBox(height: sectionGap),
+                          ],
+                          StaggeredEntrance(
+                            delayMs: 260,
+                            child: isWide
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        flex: 6,
+                                        child: _buildTodayScheduleCard(
+                                          palette: palette,
+                                          pl: pl,
+                                          syl: syl,
+                                          cardPad: cardPad,
+                                        ),
+                                      ),
+                                      SizedBox(width: sectionGap),
+                                      Expanded(
+                                        flex: 4,
+                                        child: Column(
+                                          children: [
+                                            _buildDailyTargetCard(
+                                              palette: palette,
+                                              primary: primary,
+                                              targetMinutes: targetMinutes,
+                                              dailyGoalProgress:
+                                                  dailyGoalProgress,
+                                              remainingTodayMinutes:
+                                                  remainingTodayMinutes,
+                                              pl: pl,
+                                              cardPad: cardPad,
+                                            ),
+                                            if (s.showSubjectBreakdown) ...[
+                                              SizedBox(height: sectionGap),
+                                              _buildSubjectSnapshotCard(
+                                                palette: palette,
+                                                syl: syl,
+                                                cardPad: cardPad,
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    children: [
+                                      _buildDailyTargetCard(
                                         palette: palette,
+                                        primary: primary,
+                                        targetMinutes: targetMinutes,
+                                        dailyGoalProgress: dailyGoalProgress,
+                                        remainingTodayMinutes:
+                                            remainingTodayMinutes,
+                                        pl: pl,
+                                        cardPad: cardPad,
+                                      ),
+                                      SizedBox(height: sectionGap),
+                                      _buildTodayScheduleCard(
+                                        palette: palette,
+                                        pl: pl,
                                         syl: syl,
                                         cardPad: cardPad,
                                       ),
+                                      if (s.showSubjectBreakdown) ...[
+                                        SizedBox(height: sectionGap),
+                                        _buildSubjectSnapshotCard(
+                                          palette: palette,
+                                          syl: syl,
+                                          cardPad: cardPad,
+                                        ),
+                                      ],
                                     ],
-                                  ],
-                                ),
-                              ),
-                            ],
-                          )
-                        else ...[
-                          _buildDailyTargetCard(
-                            palette: palette,
-                            primary: primary,
-                            targetMinutes: targetMinutes,
-                            dailyGoalProgress: dailyGoalProgress,
-                            remainingTodayMinutes: remainingTodayMinutes,
-                            pl: pl,
-                            cardPad: cardPad,
+                                  ),
                           ),
-                          SizedBox(height: sectionGap),
-                          _buildTodayScheduleCard(
-                            palette: palette,
-                            pl: pl,
-                            syl: syl,
-                            cardPad: cardPad,
-                          ),
-                          if (s.showSubjectBreakdown) ...[
-                            SizedBox(height: sectionGap),
-                            _buildSubjectSnapshotCard(
-                              palette: palette,
-                              syl: syl,
-                              cardPad: cardPad,
-                            ),
-                          ],
+                          const SizedBox(height: 24),
                         ],
-                        const SizedBox(height: 24),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
-        );
-      },
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
@@ -682,7 +714,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           child: Align(
                             alignment: Alignment.bottomCenter,
                             child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 240),
+                              duration: const Duration(milliseconds: 280),
+                              curve: Curves.easeOutCubic,
                               width: isSelected ? 34 : 26,
                               height: barHeight,
                               decoration: BoxDecoration(
@@ -797,12 +830,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          LinearProgressIndicator(
-            value: dailyGoalProgress,
-            minHeight: 10,
-            borderRadius: BorderRadius.circular(99),
-            backgroundColor: primary.withAlpha(28),
-            valueColor: AlwaysStoppedAnimation<Color>(primary),
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: dailyGoalProgress),
+            duration: const Duration(milliseconds: 520),
+            curve: Curves.easeOutCubic,
+            builder: (_, val, __) => LinearProgressIndicator(
+              value: val,
+              minHeight: 10,
+              borderRadius: BorderRadius.circular(99),
+              backgroundColor: primary.withAlpha(28),
+              valueColor: AlwaysStoppedAnimation<Color>(primary),
+            ),
           ),
           const SizedBox(height: 12),
           Text(
@@ -868,7 +906,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Tap ▶ on any task to launch it directly in Study Mode',
+                      'Tap a session to celebrate completion • Tap ▶ for Study Mode',
                       style: TextStyle(
                         fontSize: 12,
                         color: palette.textSecondary,
@@ -921,10 +959,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: _ScheduleTaskTile(
                   task: task,
                   palette: palette,
-                  onToggle: () => pl.toggleTaskCompletion(
-                    task.id,
-                    syllabus: syl,
-                  ),
+                  onToggle: () {
+                    final bool completingNow = !task.isCompleted;
+                    pl.toggleTaskCompletion(task.id, syllabus: syl);
+                    if (completingNow) {
+                      _celebration.burst();
+                    }
+                  },
                   onStartFocus: () => _launchTaskInStudyMode(task),
                 ),
               );
@@ -1010,12 +1051,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    LinearProgressIndicator(
-                      value: subject.progress,
-                      minHeight: 7,
-                      borderRadius: BorderRadius.circular(99),
-                      backgroundColor: subject.color.withAlpha(28),
-                      valueColor: AlwaysStoppedAnimation<Color>(subject.color),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: subject.progress),
+                      duration: const Duration(milliseconds: 520),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, val, __) => LinearProgressIndicator(
+                        value: val,
+                        minHeight: 7,
+                        borderRadius: BorderRadius.circular(99),
+                        backgroundColor: subject.color.withAlpha(28),
+                        valueColor:
+                            AlwaysStoppedAnimation<Color>(subject.color),
+                      ),
                     ),
                   ],
                 ),
@@ -1162,15 +1209,19 @@ class _WelcomeHeroCard extends StatelessWidget {
         const SizedBox(height: 12),
         Row(
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Colors.white.withAlpha(38),
-                shape: BoxShape.circle,
+            GentleFloat(
+              distance: 4.5,
+              child: Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(42),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white.withAlpha(80)),
+                ),
+                child: Text(buddyEmoji, style: const TextStyle(fontSize: 24)),
               ),
-              child: Text(buddyEmoji, style: const TextStyle(fontSize: 24)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1218,37 +1269,41 @@ class _WelcomeHeroCard extends StatelessWidget {
       spacing: 10,
       runSpacing: 10,
       children: [
-        ElevatedButton.icon(
-          onPressed: onStartStudyMode,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.white,
-            foregroundColor: primary,
-            elevation: 0,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+        SpringTapScale(
+          child: ElevatedButton.icon(
+            onPressed: onStartStudyMode,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: primary,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
             ),
-          ),
-          icon: const Icon(Icons.play_arrow_rounded),
-          label: const Text(
-            'Start Study Mode',
-            style: TextStyle(fontWeight: FontWeight.w700),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text(
+              'Start Study Mode',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
         ),
-        OutlinedButton.icon(
-          onPressed: onOpenCustomize,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white,
-            side: BorderSide(color: Colors.white.withAlpha(140)),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+        SpringTapScale(
+          child: OutlinedButton.icon(
+            onPressed: onOpenCustomize,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: BorderSide(color: Colors.white.withAlpha(140)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
             ),
-          ),
-          icon: const Icon(Icons.tune_rounded, size: 18),
-          label: const Text(
-            'Customize',
-            style: TextStyle(fontWeight: FontWeight.w600),
+            icon: const Icon(Icons.tune_rounded, size: 18),
+            label: const Text(
+              'Customize',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ),
       ],
@@ -1264,6 +1319,13 @@ class _WelcomeHeroCard extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withAlpha(50),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: isWide
           ? Row(
@@ -1341,12 +1403,16 @@ class _MetricCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.4,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            child: Text(
+              value,
+              key: ValueKey<String>(value),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.4,
+              ),
             ),
           ),
           const SizedBox(height: 4),
@@ -1385,26 +1451,36 @@ class _ScheduleTaskTile extends StatelessWidget {
       child: InkWell(
         onTap: onToggle,
         borderRadius: BorderRadius.circular(16),
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
+            color: task.isCompleted
+                ? AppStatusColors.success.withAlpha(12)
+                : Colors.transparent,
             border: Border.all(
               color: task.isCompleted
-                  ? AppStatusColors.success.withAlpha(90)
+                  ? AppStatusColors.success.withAlpha(110)
                   : palette.border,
             ),
           ),
           child: Row(
             children: [
-              Icon(
-                task.isCompleted
-                    ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked_rounded,
-                color: task.isCompleted
-                    ? AppStatusColors.success
-                    : palette.textSecondary,
-                size: 24,
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (child, anim) =>
+                    ScaleTransition(scale: anim, child: child),
+                child: Icon(
+                  task.isCompleted
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  key: ValueKey<bool>(task.isCompleted),
+                  color: task.isCompleted
+                      ? AppStatusColors.success
+                      : palette.textSecondary,
+                  size: 24,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
