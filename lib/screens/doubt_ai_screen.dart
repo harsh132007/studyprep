@@ -6,6 +6,7 @@ import '../models/syllabus_models.dart';
 import '../services/doubt_ai_service.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/study_animations.dart';
 
 class DoubtAiScreen extends StatefulWidget {
   final AppSettingsController settings;
@@ -74,8 +75,8 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
       if (_scrollCtrl.hasClients && !_showSavedOnly) {
         _scrollCtrl.animateTo(
           _scrollCtrl.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOut,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
         );
       }
     });
@@ -303,21 +304,24 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                     children: [
                       Row(
                         children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [primary, s.secondaryColor],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
+                          ShimmerSweep(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [primary, s.secondaryColor],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.auto_awesome_rounded,
-                              color: Colors.white,
-                              size: 20,
+                              child: const Icon(
+                                Icons.auto_awesome_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -373,14 +377,14 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                             IconButton(
                               tooltip: 'New Chat',
                               onPressed: _confirmClearChat,
-                              icon: const Icon(Icons.cleaning_services_rounded,
-                                  size: 20),
+                              icon: const Icon(
+                                Icons.cleaning_services_rounded,
+                                size: 20,
+                              ),
                             ),
                         ],
                       ),
                       const SizedBox(height: 10),
-
-                      // Subject Selector Chips
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -400,8 +404,6 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-
-                      // Answer Mode Chips
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -434,7 +436,7 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
               ),
             ),
 
-            // 2. CHAT STREAM OR WELCOME EMPTY STATE
+            // 2. CHAT STREAM OR ANIMATED WELCOME EMPTY STATE
             Expanded(
               child: Center(
                 child: ConstrainedBox(
@@ -444,8 +446,8 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                       : ListView.builder(
                           controller: _scrollCtrl,
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                          itemCount:
-                              visibleMessages.length + (_chat.isThinking ? 1 : 0),
+                          itemCount: visibleMessages.length +
+                              (_chat.isThinking ? 1 : 0),
                           itemBuilder: (context, index) {
                             if (index == visibleMessages.length) {
                               return _buildThinkingBubble(palette, primary);
@@ -454,11 +456,16 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                             final bool isLastAi = !msg.isUser &&
                                 index == visibleMessages.length - 1 &&
                                 !_showSavedOnly;
-                            return _buildMessageBubble(
-                              msg: msg,
-                              palette: palette,
-                              primary: primary,
-                              showFollowUps: isLastAi,
+                            return StaggeredEntrance(
+                              key: ValueKey<String>(msg.id),
+                              durationMs: 320,
+                              slideOffsetY: 14,
+                              child: _buildMessageBubble(
+                                msg: msg,
+                                palette: palette,
+                                primary: primary,
+                                showFollowUps: isLastAi,
+                              ),
                             );
                           },
                         ),
@@ -512,30 +519,32 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      SizedBox(
-                        height: 48,
-                        width: 48,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            backgroundColor: primary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                      SpringTapScale(
+                        child: SizedBox(
+                          height: 48,
+                          width: 48,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              backgroundColor: primary,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
                             ),
+                            onPressed: _chat.isThinking
+                                ? null
+                                : () => _sendQuestion(_inputCtrl.text),
+                            child: _chat.isThinking
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.send_rounded, size: 21),
                           ),
-                          onPressed: _chat.isThinking
-                              ? null
-                              : () => _sendQuestion(_inputCtrl.text),
-                          child: _chat.isThinking
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.send_rounded, size: 21),
                         ),
                       ),
                     ],
@@ -595,43 +604,58 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
       child: Column(
         children: [
           const SizedBox(height: 10),
-          Container(
-            width: 72,
-            height: 72,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [primary.withAlpha(42), s.secondaryColor.withAlpha(42)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+          GentleFloat(
+            distance: 6.0,
+            child: PulseGlowWrapper(
+              glowColor: primary,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: primary.withAlpha(80)),
-            ),
-            child: Icon(
-              Icons.auto_awesome_rounded,
-              color: primary,
-              size: 36,
+              child: ShimmerSweep(
+                borderRadius: BorderRadius.circular(24),
+                child: Container(
+                  width: 76,
+                  height: 76,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [primary, s.secondaryColor],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: const Icon(
+                    Icons.auto_awesome_rounded,
+                    color: Colors.white,
+                    size: 38,
+                  ),
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 16),
-          Text(
-            'Hi ${s.studentName}, what\'s your doubt?',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
+          const SizedBox(height: 18),
+          StaggeredEntrance(
+            delayMs: 60,
+            child: Text(
+              'Hi ${s.studentName}, what\'s your doubt?',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            'Ask anything in $_selectedSubject — get $_selectedMode explanations, solved equations, exam answers, or quick MCQs immediately.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13.5,
-              height: 1.45,
-              color: palette.textSecondary,
+          StaggeredEntrance(
+            delayMs: 110,
+            child: Text(
+              'Ask anything in $_selectedSubject — get $_selectedMode explanations, solved equations, exam answers, or quick MCQs immediately.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: palette.textSecondary,
+              ),
             ),
           ),
           const SizedBox(height: 22),
@@ -648,51 +672,57 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          ...prompts.map(
-            (prompt) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: InkWell(
-                onTap: () => _sendQuestion(prompt),
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.surface,
+          ...List.generate(prompts.length, (i) {
+            final String prompt = prompts[i];
+            return StaggeredEntrance(
+              delayMs: 140 + (i * 65),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SpringTapScale(
+                  child: InkWell(
+                    onTap: () => _sendQuestion(prompt),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: palette.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.tips_and_updates_outlined,
-                        size: 19,
-                        color: primary,
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          prompt,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: palette.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.tips_and_updates_outlined,
+                            size: 19,
+                            color: primary,
                           ),
-                        ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              prompt,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            size: 14,
+                            color: palette.textSecondary,
+                          ),
+                        ],
                       ),
-                      Icon(
-                        Icons.arrow_forward_ios_rounded,
-                        size: 14,
-                        color: palette.textSecondary,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
         ],
       ),
     );
@@ -701,35 +731,31 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
   Widget _buildThinkingBubble(AppPalette palette, Color primary) {
     return Align(
       alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 14),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: palette.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: primary.withAlpha(80)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.2,
-                color: primary,
+      child: StaggeredEntrance(
+        durationMs: 240,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: primary.withAlpha(90)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TypingDotsWave(color: primary, dotSize: 7.5),
+              const SizedBox(width: 12),
+              Text(
+                'Doubt AI is thinking ($_selectedMode)...',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textSecondary,
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              'Doubt AI is thinking ($_selectedMode)...',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: palette.textSecondary,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -842,12 +868,18 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                       : 'Save for Exam Revision',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _chat.toggleBookmark(msg.id),
-                  icon: Icon(
-                    msg.isBookmarked
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    size: 19,
-                    color: msg.isBookmarked ? AppStatusColors.warning : null,
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    transitionBuilder: (child, anim) =>
+                        ScaleTransition(scale: anim, child: child),
+                    child: Icon(
+                      msg.isBookmarked
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      key: ValueKey<bool>(msg.isBookmarked),
+                      size: 19,
+                      color: msg.isBookmarked ? AppStatusColors.warning : null,
+                    ),
                   ),
                 ),
               ],
@@ -864,6 +896,17 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text(
+                      'Explain in long',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onPressed: () {
+                      setState(() => _selectedMode = 'Exam Answer');
+                      _sendQuestion('Explain this in long with full details.');
+                    },
+                  ),
                   ActionChip(
                     visualDensity: VisualDensity.compact,
                     label: const Text(
@@ -913,7 +956,6 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
   }
 }
 
-/// Lightweight rich-text renderer supporting **bold** and `inline code` cleanly with zero packages.
 class _FormattedAiText extends StatelessWidget {
   final String text;
   final Color baseColor;
@@ -933,9 +975,7 @@ class _FormattedAiText extends StatelessWidget {
 
     for (final RegExpMatch match in tokenRegex.allMatches(text)) {
       if (match.start > lastEnd) {
-        spans.add(
-          TextSpan(text: text.substring(lastEnd, match.start)),
-        );
+        spans.add(TextSpan(text: text.substring(lastEnd, match.start)));
       }
       if (match.group(1) != null) {
         spans.add(
