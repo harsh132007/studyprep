@@ -7,6 +7,7 @@ import 'theme/app_theme.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/customization_screen.dart';
+import 'screens/developers_screen.dart';
 import 'screens/syllabus_screen.dart';
 import 'screens/planner_screen.dart';
 import 'screens/study_mode_screen.dart';
@@ -156,6 +157,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     );
   }
 
+  void _openDevelopersSpace() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DevelopersScreen(settings: widget.settings),
+      ),
+    );
+  }
+
   IconData _themeIconForMode(int modeIndex) {
     switch (modeIndex) {
       case 1:
@@ -267,6 +276,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Meet the Developers',
+                onPressed: _openDevelopersSpace,
+                icon: const Icon(Icons.code_rounded),
+              ),
               IconButton(
                 tooltip: 'Theme: ${s.themeModeLabel} (tap to switch)',
                 onPressed: s.cycleThemeMode,
