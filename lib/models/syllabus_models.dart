@@ -79,8 +79,8 @@ class SyllabusLabels {
 /// Metadata for the active board/competitive duration blueprint.
 class SyllabusPlanMeta {
   final String trackType; // 'Board' | 'Competitive' | 'Custom'
-  final String boardOrExam; // e.g. 'CBSE', 'ICSE / ISC', 'JEE Main & Adv'
-  final String studentClass; // e.g. 'Class 12', 'Class 10', 'Target / Aspirant'
+  final String boardOrExam; // e.g. 'CBSE', 'ICSE / ISC', 'JEE Main & Advanced'
+  final String studentClass; // e.g. 'Class 12', 'Class 10', 'Target Aspirant'
   final int targetDays;
   final int dailyMinutesBudget;
   final int startDateMillis;
@@ -106,13 +106,15 @@ class SyllabusPlanMeta {
   int get coverageDays {
     if (targetDays <= 6) return max(1, targetDays);
     if (targetDays < 14) return max(1, (targetDays * 0.80).round());
-    return (targetDays * 0.78).round().clamp(1, targetDays - 3);
+    final int upper = max(1, targetDays - 3);
+    return (targetDays * 0.78).round().clamp(1, upper);
   }
 
   int get revisionDays {
     if (targetDays <= 6) return 0;
     if (targetDays < 14) return max(0, targetDays - coverageDays);
-    return (targetDays * 0.14).round().clamp(1, targetDays - coverageDays - 1);
+    final int upper = max(1, targetDays - coverageDays - 1);
+    return (targetDays * 0.14).round().clamp(1, upper);
   }
 
   int get mockDays => max(0, targetDays - coverageDays - revisionDays);
@@ -311,7 +313,7 @@ class TopicItem {
       lastRevisedMillis: (json['lastRevisedMillis'] as num?)?.toInt() ?? 0,
       plannedDay: (json['plannedDay'] as num?)?.toInt(),
       subtopics: rawSubs
-          .whereType>()
+          .whereType<Map<String, dynamic>>()
           .map(SubtopicItem.fromJson)
           .toList(),
     );
@@ -389,7 +391,7 @@ class ChapterItem {
       weightage: PriorityLevel
           .values[weightIdx.clamp(0, PriorityLevel.values.length - 1)],
       topics: rawTopics
-          .whereType>()
+          .whereType<Map<String, dynamic>>()
           .map(TopicItem.fromJson)
           .toList(),
     );
@@ -489,7 +491,7 @@ class SubjectItem {
       boardOrExam: (json['boardOrExam'] as String?) ?? '',
       studentClass: (json['studentClass'] as String?) ?? '',
       chapters: rawChapters
-          .whereType>()
+          .whereType<Map<String, dynamic>>()
           .map(ChapterItem.fromJson)
           .toList(),
     );
@@ -627,7 +629,7 @@ class SyllabusController extends ChangeNotifier {
         final List<dynamic> rawSubjects =
             decoded['subjects'] as List<dynamic>? ?? [];
         subjects = rawSubjects
-            .whereType>()
+            .whereType<Map<String, dynamic>>()
             .map(SubjectItem.fromJson)
             .toList();
       } else {
@@ -730,7 +732,6 @@ class SyllabusController extends ChangeNotifier {
   void _assignTopicsAcrossDays({required bool onlyPending}) {
     final int covDays = max(1, planMeta.coverageDays);
 
-    // Clear old day tags on topics being re-planned
     final List<List<TopicItem>> perSubjectQueues = [];
     for (final SubjectItem sub in subjects) {
       final List<TopicItem> q = [];
@@ -750,7 +751,6 @@ class SyllabusController extends ChangeNotifier {
 
     if (perSubjectQueues.isEmpty) return;
 
-    // Interleave 2 topics per subject at a time for smooth multi-subject daily study
     final List<TopicItem> ordered = [];
     final List<int> cursors = List<int>.filled(perSubjectQueues.length, 0);
     bool addedAny = true;
@@ -769,7 +769,9 @@ class SyllabusController extends ChangeNotifier {
 
     final int totalMins = ordered.fold(
       0,
-      (sum, t) => sum + max(15, t.remainingMinutes > 0 ? t.remainingMinutes : t.estimatedMinutes),
+      (sum, t) =>
+          sum +
+          max(15, t.remainingMinutes > 0 ? t.remainingMinutes : t.estimatedMinutes),
     );
     final double targetPerDay = max(25.0, totalMins / covDays);
 
@@ -793,7 +795,6 @@ class SyllabusController extends ChangeNotifier {
       t.plannedDay = currentDay;
       accumulated += mins;
 
-      // Ensure topics spread smoothly up to covDays when there are fewer topics than days
       if (ordered.length <= covDays) {
         final int spreadDay =
             (((i + 1) * covDays) / ordered.length).ceil().clamp(1, covDays);
@@ -1485,8 +1486,9 @@ class SyllabusCurriculumBank {
     ChapterItem? currentChapter;
 
     for (final String rawLine in lines) {
-      // Detect "Chapter Name: topic1, topic2, topic3" format
-      if (rawLine.contains(':') && !rawLine.startsWith('-') && !rawLine.startsWith('•')) {
+      if (rawLine.contains(':') &&
+          !rawLine.startsWith('-') &&
+          !rawLine.startsWith('•')) {
         final int idx = rawLine.indexOf(':');
         final String chTitle = _cleanPrefix(rawLine.substring(0, idx));
         final String rest = rawLine.substring(idx + 1).trim();
@@ -1522,7 +1524,6 @@ class SyllabusCurriculumBank {
         continue;
       }
 
-      // Detect sub-bullets belonging to current chapter
       final bool isSubBullet = rawLine.startsWith('-') ||
           rawLine.startsWith('•') ||
           rawLine.startsWith('*');
@@ -1538,7 +1539,6 @@ class SyllabusCurriculumBank {
           ),
         );
       } else {
-        // Standalone chapter line -> create chapter with 2 structured study topics
         currentChapter = ChapterItem(
           id: syllabus.nextId('ch'),
           title: cleaned,
@@ -1552,7 +1552,8 @@ class SyllabusCurriculumBank {
             TopicItem(
               id: syllabus.nextId('top'),
               title: '$cleaned — Questions & PYQs',
-              estimatedMinutes: (defaultTopicMinutes * 0.8).round().clamp(20, 120),
+              estimatedMinutes:
+                  (defaultTopicMinutes * 0.8).round().clamp(20, 120),
             ),
           ],
         );
@@ -1592,7 +1593,10 @@ class SyllabusCurriculumBank {
   static String _cleanPrefix(String s) {
     return s
         .replaceFirst(RegExp(r'^[\-\•\*\d]+[\.\)\:]?\s*'), '')
-        .replaceFirst(RegExp(r'^(chapter|unit|ch)\s*\d*[\.\:\-]\s*', caseSensitive: false), '')
+        .replaceFirst(
+          RegExp(r'^(chapter|unit|ch)\s*\d*[\.\:\-]\s*', caseSensitive: false),
+          '',
+        )
         .trim();
   }
 
@@ -1645,7 +1649,6 @@ class SyllabusCurriculumBank {
   }) {
     final String sub = subjectName.toLowerCase();
 
-    // ---------------- CLASS 12 ----------------
     if (studentClass == 'Class 12') {
       if (sub == 'physics') {
         return [
@@ -1750,7 +1753,6 @@ class SyllabusCurriculumBank {
       }
     }
 
-    // ---------------- CLASS 11 ----------------
     if (studentClass == 'Class 11') {
       if (sub == 'physics') {
         return const [
@@ -1791,7 +1793,6 @@ class SyllabusCurriculumBank {
       }
     }
 
-    // ---------------- CLASS 9 & 10 ----------------
     if (studentClass == 'Class 10' || studentClass == 'Class 9') {
       if (sub == 'mathematics') {
         return studentClass == 'Class 10'
@@ -1836,7 +1837,6 @@ class SyllabusCurriculumBank {
       }
     }
 
-    // Universal fallback for English, Hindi, or any additional Board subject
     return [
       _ChapterSpec(
         '$subjectName — Core Concepts & Reading',
@@ -1990,7 +1990,6 @@ class SyllabusCurriculumBank {
       ];
     }
 
-    // Fallback to Class 12 Board depth for Physics/Chem/Maths/Bio/Eco/Acc in CUET/NDA, or smart general pack
     final List<String> known12 = [
       'physics',
       'chemistry',
@@ -2056,7 +2055,6 @@ class SyllabusAiBuilderService {
     required PriorityLevel priority,
     required int examWeightPercent,
   }) async {
-    // LAYER 1: Keyless Cloud AI Relay
     final SubjectItem? relayBuilt =
         await KeylessWebEngine.generateSyllabusViaCloudRelay(
       syllabus: syllabus,
@@ -2070,7 +2068,6 @@ class SyllabusAiBuilderService {
     );
     if (relayBuilt != null) return relayBuilt;
 
-    // LAYER 2: Optional Personal Key
     final String cleanKey = apiKey.trim();
     if (cleanKey.isNotEmpty) {
       final SubjectItem? aiBuilt = await _tryDirectGemini(
@@ -2087,7 +2084,6 @@ class SyllabusAiBuilderService {
       if (aiBuilt != null) return aiBuilt;
     }
 
-    // LAYER 3: Direct Live Mobile Internet Builder (100% Zero API Key!)
     final SubjectItem? webBuilt =
         await KeylessWebEngine.buildSyllabusFromLiveInternet(
       syllabus: syllabus,
@@ -2100,7 +2096,6 @@ class SyllabusAiBuilderService {
     );
     if (webBuilt != null) return webBuilt;
 
-    // LAYER 4: Smart Bulk Fallback if outline was pasted
     if (rawSyllabusOutline.trim().isNotEmpty) {
       return SyllabusCurriculumBank.buildFromBulkText(
         syllabus: syllabus,
