@@ -35,6 +35,27 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   final Set<String> _expandedTopicIds = {};
   final Set<String> _collapsedChapterIds = {};
 
+  static const List<String> _aiLevels = [
+    'CBSE Class 12 / Boards',
+    'ICSE / State Board',
+    'JEE / NEET',
+    'B.Tech / University',
+    'UPSC / Govt Exam',
+  ];
+
+  static const List<int> _quickDays = [15, 30, 45, 60, 90, 120, 180];
+
+  static const List<Map<String, String>> _topicFilters = [
+    {'id': 'all', 'label': 'All'},
+    {'id': 'notStarted', 'label': 'Pending'},
+    {'id': 'inProgress', 'label': 'In Progress'},
+    {'id': 'completed', 'label': 'Completed'},
+    {'id': 'highWeight', 'label': 'High Weight'},
+    {'id': 'weak', 'label': 'Weak'},
+    {'id': 'needsRevision', 'label': 'Revise'},
+    {'id': 'hard', 'label': 'Hard'},
+  ];
+
   void _launchTopicInStudyMode({
     required SubjectItem subject,
     required ChapterItem chapter,
@@ -197,9 +218,8 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     await store.ensureLoaded();
     if (!mounted) return;
 
-    int mode = initialMode; // 0=Board, 1=Competitive, 2=Bulk Paste, 3=AI/Web
+    int mode = initialMode;
 
-    // Board State
     String selectedBoard = SyllabusCurriculumBank.schoolBoards.first;
     String selectedClass = 'Class 12';
     final Set<String> selectedBoardSubjects = {
@@ -208,7 +228,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
       'Mathematics',
     };
 
-    // Competitive State
     String selectedExam = SyllabusCurriculumBank.competitiveExams.first;
     final Set<String> selectedCompSubjects = {
       'Physics',
@@ -216,21 +235,17 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
       'Mathematics',
     };
 
-    // Shared Duration & Pace State
     int targetDays = 60;
     double dailyHours = 3.5;
     bool replaceExisting = widget.syllabus.subjects.isEmpty;
 
-    // Bulk Paste & AI/Web Controllers
     final TextEditingController customSubCtrl = TextEditingController();
     final TextEditingController bulkTextCtrl = TextEditingController();
     final TextEditingController aiSubCtrl = TextEditingController();
     final TextEditingController aiOutlineCtrl = TextEditingController();
-    String aiLevel = 'CBSE Class 12 / Boards';
+    String aiLevel = _aiLevels.first;
     bool building = false;
     String? errorMsg;
-
-    const List<int> quickDays = [15, 30, 45, 60, 90, 120, 180];
 
     await showDialog<void>(
       context: context,
@@ -249,13 +264,17 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
           final int covDays = targetDays <= 6
               ? targetDays
               : (targetDays < 14
-                  ? (targetDays * 0.8).round()
-                  : (targetDays * 0.78).round());
+                  ? max(1, (targetDays * 0.8).round())
+                  : (targetDays * 0.78)
+                      .round()
+                      .clamp(1, max(1, targetDays - 3)));
           final int revDays = targetDays <= 6
               ? 0
               : (targetDays < 14
-                  ? targetDays - covDays
-                  : (targetDays * 0.14).round().clamp(1, targetDays - covDays - 1));
+                  ? max(0, targetDays - covDays)
+                  : (targetDays * 0.14)
+                      .round()
+                      .clamp(1, max(1, targetDays - covDays - 1)));
           final int mockDays = max(0, targetDays - covDays - revDays);
 
           return AlertDialog(
@@ -313,7 +332,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 4-Mode Selector Pills
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
@@ -374,7 +392,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     ),
                     const SizedBox(height: 14),
 
-                    // ============ MODE 0: SCHOOL BOARD ============
                     if (mode == 0) ...[
                       const Text(
                         '1. Select Education Board',
@@ -393,7 +410,8 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                             selected: selectedBoard == b,
                             onSelected: building
                                 ? null
-                                : (_) => setDialogState(() => selectedBoard = b),
+                                : (_) =>
+                                    setDialogState(() => selectedBoard = b),
                           );
                         }).toList(),
                       ),
@@ -462,7 +480,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ),
                     ],
 
-                    // ============ MODE 1: COMPETITIVE EXAMS ============
                     if (mode == 1) ...[
                       const Text(
                         '1. Select Competitive Exam',
@@ -529,7 +546,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ),
                     ],
 
-                    // ============ MODE 2: BULK PASTE IMPORTER ============
                     if (mode == 2) ...[
                       TextField(
                         controller: customSubCtrl,
@@ -555,7 +571,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ),
                     ],
 
-                    // ============ MODE 3: LIVE AI / WEB CUSTOM ============
                     if (mode == 3) ...[
                       TextField(
                         controller: aiSubCtrl,
@@ -571,13 +586,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,
-                        children: const [
-                          'CBSE Class 12 / Boards',
-                          'ICSE / State Board',
-                          'JEE / NEET',
-                          'B.Tech / University',
-                          'UPSC / Govt Exam',
-                        ].map((lvl) {
+                        children: _aiLevels.map((lvl) {
                           return ChoiceChip(
                             label: Text(lvl),
                             selected: aiLevel == lvl,
@@ -599,7 +608,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ),
                     ],
 
-                    // ============ SHARED TIME DURATION & ROADMAP PLANNER ============
                     const Divider(height: 24),
                     Row(
                       children: [
@@ -636,7 +644,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: quickDays.map((d) {
+                      children: _quickDays.map((d) {
                         return ChoiceChip(
                           label: Text('${d}d'),
                           selected: targetDays == d,
@@ -647,10 +655,10 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       }).toList(),
                     ),
                     Slider(
-                      value: targetDays.toDouble(),
+                      value: targetDays.toDouble().clamp(7.0, 365.0),
                       min: 7,
-                      max: 240,
-                      divisions: 233,
+                      max: 365,
+                      divisions: 358,
                       label: '$targetDays days',
                       onChanged: building
                           ? null
@@ -678,7 +686,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ],
                     ),
                     Slider(
-                      value: dailyHours,
+                      value: dailyHours.clamp(1.0, 12.0),
                       min: 1.0,
                       max: 12.0,
                       divisions: 22,
@@ -687,7 +695,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                           : (v) => setDialogState(() => dailyHours = v),
                     ),
 
-                    // 3-Phase Roadmap Preview Card
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
@@ -839,7 +846,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                             if (mounted) {
                               setState(() {
                                 _selectedSubjectId = built.first.id;
-                                _workspaceTab = 1; // Jump directly to Roadmap!
+                                _workspaceTab = 1;
                               });
                               _showPlanToast(
                                 '$selectedBoard $selectedClass syllabus + $targetDays-day roadmap ready!',
@@ -1025,7 +1032,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   }
 
   Future<void> _showRecalculateDurationDialog() async {
-    int days = widget.syllabus.planMeta.targetDays;
+    int days = widget.syllabus.planMeta.targetDays.clamp(7, 365);
     double dailyHrs =
         (widget.syllabus.planMeta.dailyMinutesBudget / 60.0).clamp(1.0, 12.0);
     bool onlyPending = true;
@@ -1067,16 +1074,16 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     ],
                   ),
                   Slider(
-                    value: days.toDouble(),
+                    value: days.toDouble().clamp(7.0, 365.0),
                     min: 7,
-                    max: 240,
-                    divisions: 233,
+                    max: 365,
+                    divisions: 358,
                     onChanged: (v) => setDialogState(() => days = v.round()),
                   ),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: const [15, 30, 45, 60, 90, 120].map((d) {
+                    children: _quickDays.map((d) {
                       return ChoiceChip(
                         label: Text('${d}d'),
                         selected: days == d,
@@ -1103,7 +1110,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     ],
                   ),
                   Slider(
-                    value: dailyHrs,
+                    value: dailyHrs.clamp(1.0, 12.0),
                     min: 1.0,
                     max: 12.0,
                     divisions: 22,
@@ -1354,7 +1361,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ],
                     ),
                     Slider(
-                      value: examWeight.toDouble(),
+                      value: examWeight.toDouble().clamp(5.0, 100.0),
                       min: 5,
                       max: 100,
                       divisions: 19,
@@ -1495,7 +1502,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     TopicStatus status = existing?.status ?? TopicStatus.notStarted;
     DifficultyLevel difficulty = existing?.difficulty ?? DifficultyLevel.medium;
     PriorityLevel weightage = existing?.weightage ?? PriorityLevel.medium;
-    int estimatedMinutes = existing?.estimatedMinutes ?? 45;
+    int estimatedMinutes = (existing?.estimatedMinutes ?? 45).clamp(15, 240);
     int confidence = existing?.confidenceRating ?? 0;
     bool isWeak = existing?.isWeak ?? false;
     String notes = existing?.notes ?? '';
@@ -1597,7 +1604,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ],
                     ),
                     Slider(
-                      value: estimatedMinutes.toDouble(),
+                      value: estimatedMinutes.toDouble().clamp(15.0, 240.0),
                       min: 15,
                       max: 240,
                       divisions: 15,
@@ -2118,8 +2125,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                             color: primary,
                           ),
                           _MiniStatPill(
-                            label:
-                                'Pace: ${_formatMinutes(reqDaily)}/day',
+                            label: 'Pace: ${_formatMinutes(reqDaily)}/day',
                             color: paceOk
                                 ? AppStatusColors.success
                                 : AppStatusColors.warning,
@@ -2220,8 +2226,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                 const SizedBox(width: 4),
                 Expanded(
                   child: _segmentTabButton(
-                    label:
-                        '${syl.planMeta.targetDays}-Day Roadmap',
+                    label: '${syl.planMeta.targetDays}-Day Roadmap',
                     icon: Icons.route_rounded,
                     selected: _workspaceTab == 1,
                     color: AppStatusColors.violet,
@@ -2236,7 +2241,11 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
         OutlinedButton.icon(
           onPressed: _showRecalculateDurationDialog,
           icon: const Icon(Icons.schedule_rounded, size: 17),
-          label: Text(isWide ? 'Change Days (${syl.planMeta.targetDays}d)' : '${syl.planMeta.targetDays}d'),
+          label: Text(
+            isWide
+                ? 'Change Days (${syl.planMeta.targetDays}d)'
+                : '${syl.planMeta.targetDays}d',
+          ),
         ),
       ],
     );
@@ -2587,7 +2596,8 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                                     child: Icon(
                                       done
                                           ? Icons.check_circle_rounded
-                                          : Icons.radio_button_unchecked_rounded,
+                                          : Icons
+                                              .radio_button_unchecked_rounded,
                                       color: done
                                           ? AppStatusColors.success
                                           : sl.subject.color,
@@ -2662,17 +2672,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     required SyllabusController syl,
     required bool isWide,
   }) {
-    final List> filters = [
-      {'id': 'all', 'label': 'All'},
-      {'id': 'notStarted', 'label': 'Pending'},
-      {'id': 'inProgress', 'label': 'In Progress'},
-      {'id': 'completed', 'label': 'Completed'},
-      {'id': 'highWeight', 'label': 'High Weight'},
-      {'id': 'weak', 'label': 'Weak'},
-      {'id': 'needsRevision', 'label': 'Revise'},
-      {'id': 'hard', 'label': 'Hard'},
-    ];
-
     final Widget searchBox = TextField(
       decoration: InputDecoration(
         hintText: 'Search ${syl.labels.topicLabel.toLowerCase()}s or notes...',
@@ -2689,8 +2688,10 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
       itemBuilder: (_) => const [
         PopupMenuItem(value: 'default', child: Text('Order: Default')),
         PopupMenuItem(value: 'weightage', child: Text('Sort: High Weightage')),
-        PopupMenuItem(value: 'pendingFirst', child: Text('Sort: Lowest Progress')),
-        PopupMenuItem(value: 'weakFirst', child: Text('Sort: Weak Topics First')),
+        PopupMenuItem(
+            value: 'pendingFirst', child: Text('Sort: Lowest Progress')),
+        PopupMenuItem(
+            value: 'weakFirst', child: Text('Sort: Weak Topics First')),
         PopupMenuItem(value: 'shortest', child: Text('Sort: Shortest First')),
       ],
       child: Container(
@@ -2705,7 +2706,10 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
           children: [
             Icon(Icons.sort_rounded, size: 18),
             SizedBox(width: 4),
-            Text('Sort', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            Text(
+              'Sort',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
           ],
         ),
       ),
@@ -2715,7 +2719,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          ...filters.map((f) {
+          ..._topicFilters.map((f) {
             final bool sel = _activeFilter == f['id'];
             return Padding(
               padding: const EdgeInsets.only(right: 6),
@@ -3535,7 +3539,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    // 4-Stage Mastery Bar: Theory -> Notes -> PYQs -> Revised
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
@@ -3931,7 +3934,11 @@ class _OrbWavePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final Offset center = Offset(size.width / 2, size.height / 2);
-    canvas.drawCircle(center, size.width / 2, Paint()..color = color.withAlpha(24));
+    canvas.drawCircle(
+      center,
+      size.width / 2,
+      Paint()..color = color.withAlpha(24),
+    );
     if (progress > 0.01) {
       _drawWave(canvas, size, -phase + pi, 3.0, color.withAlpha(90));
       _drawWave(canvas, size, phase, 3.8, color.withAlpha(155));
