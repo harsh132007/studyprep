@@ -26,7 +26,7 @@ class KeylessWebEngine {
     'should', 'might', 'every', 'many', 'much', 'both', 'either', 'neither',
     'example', 'examples', 'including', 'include', 'includes', 'given',
     'general', 'various', 'several', 'different', 'important', 'common',
-    'large', 'small', 'early', 'later', 'known', 'named', 'based', 'form',
+    'large', 'small', 'early', 'later', 'named', 'based', 'form',
     'forms', 'state', 'states', 'value', 'number', 'system', 'systems',
   };
 
@@ -220,8 +220,6 @@ class KeylessWebEngine {
   // LAYER 2: LIVE MOBILE INTERNET KNOWLEDGE ENGINE (100% ZERO API KEY!)
   // ==========================================================================
 
-  /// Searches Wikipedia over mobile internet (no API key needed) for the exact
-  /// chapter & subject, parses real concepts/definitions/sections, and builds MCQs.
   static Future<List<QuizQuestion>> generateQuizFromLiveInternet({
     required String subject,
     required String chapter,
@@ -244,7 +242,6 @@ class KeylessWebEngine {
     }
     if (titles.isEmpty) return [];
 
-    // Fetch clean plain-text extracts for the top 2 matching pages
     final List<_WikiSection> allSections = [];
     for (final String title in titles.take(2)) {
       final String? extract = await _fetchWikipediaExtract(title);
@@ -255,7 +252,6 @@ class KeylessWebEngine {
 
     if (allSections.isEmpty) return [];
 
-    // Collect clean factual sentences + definitions + domain vocabulary
     final List<_FactSentence> facts = [];
     final List<_TermDef> definitions = [];
     final Set<String> vocabSet = {};
@@ -267,7 +263,6 @@ class KeylessWebEngine {
       for (final String sentence in sec.sentences) {
         facts.add(_FactSentence(section: sec.heading, text: sentence));
 
-        // Extract domain vocabulary terms
         for (final RegExpMatch m
             in RegExp(r'\b[A-Za-z][A-Za-z0-9\-]{4,24}\b').allMatches(sentence)) {
           final String w = m.group(0)!;
@@ -276,7 +271,6 @@ class KeylessWebEngine {
           }
         }
 
-        // Extract crisp "X is/are/refers to Y" definitional facts
         final RegExpMatch? defMatch = RegExp(
           r'^([A-Z][A-Za-z0-9\s\-\(\)]{2,42}?)\s+(?:is|are|refers to|describes|states that|represents|denotes)\s+(?:a |an |the )?(.{24,165})\.$',
         ).firstMatch(sentence);
@@ -288,7 +282,12 @@ class KeylessWebEngine {
               !definitions.any(
                   (d) => d.term.toLowerCase() == term.toLowerCase())) {
             definitions.add(
-              _TermDef(term: term, desc: desc, section: sec.heading, full: sentence),
+              _TermDef(
+                term: term,
+                desc: desc,
+                section: sec.heading,
+                full: sentence,
+              ),
             );
           }
         }
@@ -333,7 +332,7 @@ class KeylessWebEngine {
       }
     }
 
-    // 2. Subtopic / Section Classification Questions (when chapter has 4+ real sections)
+    // 2. Subtopic / Section Classification Questions
     if (sectionNames.length >= 4 && facts.length >= 6) {
       final List<String> allSecList = sectionNames.toList();
       final List<_FactSentence> secFacts = facts
@@ -366,7 +365,8 @@ class KeylessWebEngine {
               subtopic: f.section,
               skillType: 'Application',
               difficulty: 2,
-              explanation: 'This principle belongs to the "${f.section}" section of $chapter.',
+              explanation:
+                  'This principle belongs to the "${f.section}" section of $chapter.',
             ).shuffled(rng),
           );
           addedClassQs++;
@@ -374,7 +374,7 @@ class KeylessWebEngine {
       }
     }
 
-    // 3. Key-Term Fill-in-the-Blank (Active Recall) Questions from Real Chapter Facts
+    // 3. Key-Term Fill-in-the-Blank (Active Recall) Questions
     if (vocab.length >= 6 && facts.isNotEmpty) {
       final List<_FactSentence> shuffledFacts = List<_FactSentence>.from(facts)
         ..shuffle(rng);
@@ -392,14 +392,12 @@ class KeylessWebEngine {
             .toList();
         if (candidates.isEmpty) continue;
 
-        // Prefer distinctive technical / longer terms
         candidates.sort((a, b) => b.length.compareTo(a.length));
         final String answerWord = candidates.first;
         final bool isCap =
             answerWord[0] == answerWord[0].toUpperCase() &&
             answerWord[0] != answerWord[0].toLowerCase();
 
-        // Pick plausible distractors matching capitalization style when possible
         final List<String> sameStyle = vocab
             .where((v) =>
                 v.toLowerCase() != answerWord.toLowerCase() &&
@@ -442,7 +440,8 @@ class KeylessWebEngine {
               correctIndex: 0,
               subtopic: fact.section,
               skillType: fact.text.length > 125 ? 'Problem Solving' : 'Recall',
-              difficulty: fact.text.length > 130 ? 3 : (fact.text.length > 85 ? 2 : 1),
+              difficulty:
+                  fact.text.length > 130 ? 3 : (fact.text.length > 85 ? 2 : 1),
               explanation: fact.text,
             ).shuffled(rng),
           );
@@ -453,8 +452,6 @@ class KeylessWebEngine {
     return generated.take(targetCount).toList();
   }
 
-  /// Builds a complete editable Subject → Chapters → Topics syllabus tree directly
-  /// from live mobile internet (Wikipedia Table of Contents) with ZERO API key!
   static Future<SubjectItem?> buildSyllabusFromLiveInternet({
     required SyllabusController syllabus,
     required String courseOrSubjectName,
@@ -464,7 +461,6 @@ class KeylessWebEngine {
     required PriorityLevel priority,
     required int examWeightPercent,
   }) async {
-    // If student pasted their own outline lines, parse them directly first!
     if (rawSyllabusOutline.trim().isNotEmpty) {
       final List<String> lines = rawSyllabusOutline
           .split(RegExp(r'[\n\r,]+'))
@@ -507,7 +503,6 @@ class KeylessWebEngine {
       }
     }
 
-    // Otherwise fetch real structure from Wikipedia over mobile internet
     final List<String> titles =
         await _searchWikipediaTitles(courseOrSubjectName.trim(), limit: 3);
     if (titles.isEmpty) return null;
@@ -550,7 +545,6 @@ class KeylessWebEngine {
       }
     }
 
-    // Ensure every chapter has at least 2 actionable study topics
     for (final ChapterItem ch in chapters) {
       if (ch.topics.isEmpty) {
         ch.topics.addAll([
@@ -620,8 +614,10 @@ class KeylessWebEngine {
       'utf8': '1',
     });
     final Map<String, dynamic>? json = await _getJson(uri);
-    final List<dynamic> list =
-        (json?['query']?['search'] as List<dynamic>?) ?? [];
+    final dynamic queryObj = json?['query'];
+    final List<dynamic> list = queryObj is Map
+        ? (queryObj['search'] as List<dynamic>? ?? [])
+        : [];
     return list
         .whereType<Map>()
         .map((m) => (m['title'] ?? '').toString().trim())
@@ -640,9 +636,9 @@ class KeylessWebEngine {
       'redirects': '1',
     });
     final Map<String, dynamic>? json = await _getJson(uri);
-    final Map<String, dynamic>? pages =
-        json?['query']?['pages'] as Map<String, dynamic>?;
-    if (pages == null || pages.isEmpty) return null;
+    final dynamic queryObj = json?['query'];
+    final dynamic pages = queryObj is Map ? queryObj['pages'] : null;
+    if (pages is! Map || pages.isEmpty) return null;
     final dynamic firstPage = pages.values.first;
     if (firstPage is Map) {
       return (firstPage['extract'] ?? '').toString();
@@ -662,8 +658,10 @@ class KeylessWebEngine {
       'redirects': '1',
     });
     final Map<String, dynamic>? json = await _getJson(uri);
-    final List<dynamic> raw =
-        (json?['parse']?['sections'] as List<dynamic>?) ?? [];
+    final dynamic parseObj = json?['parse'];
+    final List<dynamic> raw = parseObj is Map
+        ? (parseObj['sections'] as List<dynamic>? ?? [])
+        : [];
     return raw
         .whereType<Map>()
         .map((m) => Map<String, dynamic>.from(m))
@@ -702,7 +700,6 @@ class KeylessWebEngine {
 
       if (_skipSections.contains(currentHeading.toLowerCase())) continue;
 
-      // Split paragraph cleanly into sentences
       final List<String> parts = line.split(RegExp(r'(?<=[.!?])\s+'));
       for (final String p in parts) {
         final String clean = p
