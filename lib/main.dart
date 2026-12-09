@@ -5,6 +5,7 @@ import 'models/planner_models.dart';
 import 'services/doubt_ai_service.dart';
 import 'services/focus_guard_service.dart';
 import 'theme/app_theme.dart';
+import 'widgets/study_animations.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/customization_screen.dart';
@@ -41,7 +42,7 @@ Future<void> main() async {
   );
 }
 
-class StudyPrepApp extends StatelessWidget {
+class StudyPrepApp extends StatefulWidget {
   final AppSettingsController settings;
   final SyllabusController syllabus;
   final PlannerController planner;
@@ -54,27 +55,49 @@ class StudyPrepApp extends StatelessWidget {
   });
 
   @override
+  State<StudyPrepApp> createState() => _StudyPrepAppState();
+}
+
+class _StudyPrepAppState extends State<StudyPrepApp> {
+  bool _showSplash = true;
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: settings,
+      listenable: widget.settings,
       builder: (context, _) {
+        final AppSettingsController s = widget.settings;
         return MaterialApp(
           title: 'StudyPrep',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.build(settings),
+          theme: AppTheme.build(s),
           home: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 400),
-            child: settings.hasCompletedOnboarding
-                ? MainNavigationShell(
-                    key: const ValueKey('main_shell'),
-                    settings: settings,
-                    syllabus: syllabus,
-                    planner: planner,
+            duration: const Duration(milliseconds: 450),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: _showSplash
+                ? StudySplashIntro(
+                    key: const ValueKey('splash_intro'),
+                    primaryColor: s.accentColor,
+                    secondaryColor: s.secondaryColor,
+                    tagline: s.tagline,
+                    onFinished: () {
+                      if (mounted) {
+                        setState(() => _showSplash = false);
+                      }
+                    },
                   )
-                : OnboardingScreen(
-                    key: const ValueKey('onboarding'),
-                    settings: settings,
-                  ),
+                : (s.hasCompletedOnboarding
+                    ? MainNavigationShell(
+                        key: const ValueKey('main_shell'),
+                        settings: s,
+                        syllabus: widget.syllabus,
+                        planner: widget.planner,
+                      )
+                    : OnboardingScreen(
+                        key: const ValueKey('onboarding'),
+                        settings: s,
+                      )),
           ),
         );
       },
@@ -260,6 +283,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             builder: (context, constraints) {
               final bool useTabletRail = constraints.maxWidth >= 720;
 
+              final Widget contentStack = AnimatedTabStack(
+                index: _currentIndex,
+                children: pages,
+              );
+
               return Scaffold(
                 appBar: AppBar(
                   bottom: PreferredSize(
@@ -268,19 +296,24 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   ),
                   title: Row(
                     children: [
-                      Container(
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 280),
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
                           color: primary,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Icon(
-                          isLocked
-                              ? Icons.lock_rounded
-                              : Icons.auto_stories_rounded,
-                          color: Colors.white,
-                          size: 20,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 240),
+                          child: Icon(
+                            isLocked
+                                ? Icons.lock_rounded
+                                : Icons.auto_stories_rounded,
+                            key: ValueKey<bool>(isLocked),
+                            color: Colors.white,
+                            size: 20,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -323,7 +356,20 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     IconButton(
                       tooltip: 'Theme: ${s.themeModeLabel} (tap to switch)',
                       onPressed: s.cycleThemeMode,
-                      icon: Icon(_themeIconForMode(s.themeModeIndex)),
+                      icon: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 280),
+                        transitionBuilder: (child, anim) {
+                          return RotationTransition(
+                            turns: Tween<double>(begin: 0.72, end: 1.0)
+                                .animate(anim),
+                            child: ScaleTransition(scale: anim, child: child),
+                          );
+                        },
+                        child: Icon(
+                          _themeIconForMode(s.themeModeIndex),
+                          key: ValueKey<int>(s.themeModeIndex),
+                        ),
+                      ),
                     ),
                     IconButton(
                       tooltip: 'Customization Studio',
@@ -357,18 +403,10 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                                 .toList(),
                           ),
                           VerticalDivider(width: 1, color: palette.border),
-                          Expanded(
-                            child: IndexedStack(
-                              index: _currentIndex,
-                              children: pages,
-                            ),
-                          ),
+                          Expanded(child: contentStack),
                         ],
                       )
-                    : IndexedStack(
-                        index: _currentIndex,
-                        children: pages,
-                      ),
+                    : contentStack,
                 bottomNavigationBar: useTabletRail
                     ? null
                     : NavigationBar(
