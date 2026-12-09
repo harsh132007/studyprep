@@ -220,6 +220,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
           final Color primary = s.accentColor;
           final Color secondary = s.secondaryColor;
+          final bool isDark = s.isDarkOrAmoled;
 
           final dailyTotals = _buildRealDailyTotals(pl, _focusStore.history);
           final summary = _computeRealSummary(pl, dailyTotals);
@@ -233,7 +234,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           final int remainingTodayMinutes =
               (targetMinutes - studiedTodayMinutes).clamp(0, targetMinutes);
 
-          final double sectionGap = s.isCompactDensity ? 14 : 20;
+          final double sectionGap = s.isCompactDensity ? 14 : 18;
           final double cardPad = s.isCompactDensity ? 16 : 20;
 
           return LayoutBuilder(
@@ -285,6 +286,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             delayMs: 80,
                             child: _buildStatsGrid(
                               isWide: isWide,
+                              isDark: isDark,
                               palette: palette,
                               primary: primary,
                               secondary: secondary,
@@ -303,6 +305,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               child: _buildSmartInsightBanner(
                                 palette: palette,
                                 primary: primary,
+                                secondary: secondary,
+                                isDark: isDark,
                                 remainingTodayMinutes: remainingTodayMinutes,
                                 syl: syl,
                                 pl: pl,
@@ -318,6 +322,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               child: _buildWeeklyAnalyticsCard(
                                 palette: palette,
                                 primary: primary,
+                                secondary: secondary,
+                                isDark: isDark,
                                 targetMinutes: targetMinutes,
                                 pl: pl,
                                 dailyTotals: dailyTotals,
@@ -337,6 +343,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         flex: 6,
                                         child: _buildTodayScheduleCard(
                                           palette: palette,
+                                          primary: primary,
+                                          isDark: isDark,
                                           pl: pl,
                                           syl: syl,
                                           cardPad: cardPad,
@@ -350,6 +358,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                             _buildDailyTargetCard(
                                               palette: palette,
                                               primary: primary,
+                                              secondary: secondary,
+                                              isDark: isDark,
                                               targetMinutes: targetMinutes,
                                               dailyGoalProgress:
                                                   dailyGoalProgress,
@@ -362,6 +372,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                               SizedBox(height: sectionGap),
                                               _buildSubjectSnapshotCard(
                                                 palette: palette,
+                                                isDark: isDark,
                                                 syl: syl,
                                                 cardPad: cardPad,
                                               ),
@@ -376,6 +387,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       _buildDailyTargetCard(
                                         palette: palette,
                                         primary: primary,
+                                        secondary: secondary,
+                                        isDark: isDark,
                                         targetMinutes: targetMinutes,
                                         dailyGoalProgress: dailyGoalProgress,
                                         remainingTodayMinutes:
@@ -386,6 +399,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       SizedBox(height: sectionGap),
                                       _buildTodayScheduleCard(
                                         palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
                                         pl: pl,
                                         syl: syl,
                                         cardPad: cardPad,
@@ -394,6 +409,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         SizedBox(height: sectionGap),
                                         _buildSubjectSnapshotCard(
                                           palette: palette,
+                                          isDark: isDark,
                                           syl: syl,
                                           cardPad: cardPad,
                                         ),
@@ -417,6 +433,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildStatsGrid({
     required bool isWide,
+    required bool isDark,
     required AppPalette palette,
     required Color primary,
     required Color secondary,
@@ -428,38 +445,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required SyllabusController syl,
   }) {
     final List<Widget> cards = [
-      _MetricCard(
+      _ColorfulMetricCard(
         title: 'Daily Target',
         value: _formatMinutes(studiedTodayMinutes),
         subtitle: 'of ${_formatMinutes(targetMinutes)} goal',
         icon: Icons.track_changes_rounded,
         accentColor: primary,
+        gradientEnd: AppStatusColors.violet,
         palette: palette,
+        isDark: isDark,
       ),
-      _MetricCard(
+      _ColorfulMetricCard(
         title: 'Syllabus Done',
         value: '${(syl.overallProgress * 100).round()}%',
         subtitle:
             '${syl.completedTopics} of ${syl.totalTopics} ${syl.labels.topicLabel.toLowerCase()}s',
         icon: Icons.pie_chart_rounded,
-        accentColor: secondary,
+        accentColor: AppStatusColors.info,
+        gradientEnd: secondary,
         palette: palette,
+        isDark: isDark,
       ),
-      _MetricCard(
+      _ColorfulMetricCard(
         title: 'Study Streak',
         value: '$currentStreak ${currentStreak == 1 ? 'Day' : 'Days'}',
         subtitle: 'Best: $bestStreak ${bestStreak == 1 ? 'day' : 'days'}',
         icon: Icons.local_fire_department_rounded,
+        customIcon: const AnimatedFlameBadge(
+          color: Colors.white,
+          size: 21,
+        ),
         accentColor: AppStatusColors.warning,
+        gradientEnd: AppStatusColors.danger,
         palette: palette,
+        isDark: isDark,
       ),
-      _MetricCard(
+      _ColorfulMetricCard(
         title: 'Total Studied',
         value: _formatMinutes(totalStudiedMinutes),
         subtitle: '${_formatMinutes(syl.remainingMinutes)} syllabus left',
         icon: Icons.schedule_rounded,
         accentColor: AppStatusColors.success,
+        gradientEnd: const Color(0xFF06B6D4),
         palette: palette,
+        isDark: isDark,
       ),
     ];
 
@@ -501,6 +530,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildSmartInsightBanner({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
+    required bool isDark,
     required int remainingTodayMinutes,
     required SyllabusController syl,
     required PlannerController pl,
@@ -531,20 +562,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
       width: double.infinity,
       padding: EdgeInsets.all(cardPad),
       decoration: BoxDecoration(
-        color: primary.withAlpha(18),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: primary.withAlpha(70)),
+        gradient: LinearGradient(
+          colors: isDark
+              ? [
+                  primary.withAlpha(56),
+                  AppStatusColors.pink.withAlpha(36),
+                ]
+              : [
+                  primary.withAlpha(34),
+                  AppStatusColors.pink.withAlpha(26),
+                  Colors.white.withAlpha(220),
+                ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: primary.withAlpha(isDark ? 110 : 95)),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withAlpha(isDark ? 30 : 24),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: primary.withAlpha(32),
-              borderRadius: BorderRadius.circular(12),
+              gradient: LinearGradient(
+                colors: [primary, AppStatusColors.pink],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [
+                BoxShadow(
+                  color: primary.withAlpha(80),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-            child: Icon(Icons.auto_graph_rounded, color: primary, size: 22),
+            child: const Icon(
+              Icons.auto_awesome_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -554,9 +620,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Text(
                   'Smart Study Insight',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w800,
-                    color: primary,
+                    color: isDark ? Colors.white : primary,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -579,6 +645,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildWeeklyAnalyticsCard({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
+    required bool isDark,
     required int targetMinutes,
     required PlannerController pl,
     required Map<String, ({int minutes, int sessions})> dailyTotals,
@@ -606,19 +674,45 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ? 0
         : ((selected.actualMinutes / targetMinutes) * 100).round();
 
+    const List<Color> daySpectrum = [
+      Color(0xFF6366F1), // Indigo
+      Color(0xFF0EA5E9), // Sky
+      Color(0xFF10B981), // Emerald
+      Color(0xFFF59E0B), // Amber
+      Color(0xFFF97316), // Orange
+      Color(0xFFEC4899), // Pink
+      Color(0xFF8B5CF6), // Violet (Today)
+    ];
+
     return Container(
       width: double.infinity,
       padding: EdgeInsets.all(cardPad),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: primary,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [primary, AppStatusColors.info],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.bar_chart_rounded,
+                  color: Colors.white,
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -627,10 +721,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       '7-Day Focus Analytics',
                       style: TextStyle(
                         fontSize: 17,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       'Updates live after every Study Mode & Planner session',
                       style: TextStyle(
@@ -641,10 +735,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ],
                 ),
               ),
-              TextButton.icon(
+              FilledButton.tonalIcon(
                 onPressed: widget.onOpenAnalytics,
-                icon: const Icon(Icons.bar_chart_rounded, size: 18),
-                label: const Text('Full Analytics'),
+                icon: const Icon(Icons.insights_rounded, size: 17),
+                label: const Text('Full Stats'),
               ),
             ],
           ),
@@ -669,7 +763,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 20),
           SizedBox(
-            height: 165,
+            height: 168,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: List.generate(data.length, (i) {
@@ -677,15 +771,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 final bool isSelected = i == _selectedChartDayIndex;
                 final bool metGoal =
                     targetMinutes > 0 && item.actualMinutes >= targetMinutes;
+                final Color dayColor = daySpectrum[i % daySpectrum.length];
                 final double barHeight = item.actualMinutes == 0
-                    ? 6.0
-                    : (115.0 * (item.actualMinutes / maxChartMinutes))
-                        .clamp(10.0, 115.0);
-                final Color barColor = item.actualMinutes == 0
-                    ? palette.border
-                    : (metGoal
-                        ? AppStatusColors.success
-                        : (isSelected ? primary : primary.withAlpha(135)));
+                    ? 12.0
+                    : (110.0 * (item.actualMinutes / maxChartMinutes))
+                        .clamp(16.0, 110.0);
 
                 return Expanded(
                   child: GestureDetector(
@@ -703,9 +793,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight:
-                                isSelected ? FontWeight.w800 : FontWeight.w500,
+                                isSelected ? FontWeight.w800 : FontWeight.w600,
                             color: isSelected
-                                ? palette.textPrimary
+                                ? dayColor
                                 : palette.textSecondary,
                           ),
                         ),
@@ -713,34 +803,84 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         Expanded(
                           child: Align(
                             alignment: Alignment.bottomCenter,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 280),
-                              curve: Curves.easeOutCubic,
-                              width: isSelected ? 34 : 26,
-                              height: barHeight,
-                              decoration: BoxDecoration(
-                                color: barColor,
-                                borderRadius: BorderRadius.circular(10),
-                                border: isSelected
-                                    ? Border.all(
-                                        color: primary,
-                                        width: 1.5,
-                                      )
-                                    : null,
-                              ),
+                            child: Stack(
+                              alignment: Alignment.bottomCenter,
+                              children: [
+                                // Soft pastel pill track so empty days look polished
+                                Container(
+                                  width: isSelected ? 32 : 24,
+                                  height: 110,
+                                  decoration: BoxDecoration(
+                                    color: dayColor
+                                        .withAlpha(isDark ? 34 : 24),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeOutCubic,
+                                  width: isSelected ? 32 : 24,
+                                  height: barHeight,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: item.actualMinutes == 0
+                                          ? [
+                                              dayColor.withAlpha(80),
+                                              dayColor.withAlpha(45),
+                                            ]
+                                          : (metGoal
+                                              ? [
+                                                  AppStatusColors.success,
+                                                  const Color(0xFF06B6D4),
+                                                ]
+                                              : [
+                                                  dayColor,
+                                                  Color.lerp(
+                                                        dayColor,
+                                                        Colors.white,
+                                                        0.25,
+                                                      ) ??
+                                                      dayColor,
+                                                ]),
+                                      begin: Alignment.bottomCenter,
+                                      end: Alignment.topCenter,
+                                    ),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: isSelected
+                                        ? Border.all(
+                                            color: dayColor,
+                                            width: 2,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
-                          item.dayLabel,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight:
-                                isSelected ? FontWeight.w800 : FontWeight.w500,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
                             color: isSelected
-                                ? primary
-                                : palette.textSecondary,
+                                ? dayColor.withAlpha(28)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            item.dayLabel,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: isSelected
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: isSelected
+                                  ? dayColor
+                                  : palette.textSecondary,
+                            ),
                           ),
                         ),
                       ],
@@ -755,8 +895,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: palette.surfaceAlt,
+              gradient: LinearGradient(
+                colors: [
+                  primary.withAlpha(isDark ? 36 : 20),
+                  secondary.withAlpha(isDark ? 28 : 16),
+                ],
+              ),
               borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: primary.withAlpha(55)),
             ),
             child: Row(
               children: [
@@ -782,6 +928,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildDailyTargetCard({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
+    required bool isDark,
     required int targetMinutes,
     required double dailyGoalProgress,
     required int remainingTodayMinutes,
@@ -792,10 +940,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     return Container(
       padding: EdgeInsets.all(cardPad),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: secondary,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -807,39 +955,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   'Daily Focus Progress',
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
                 decoration: BoxDecoration(
-                  color: primary.withAlpha(24),
+                  gradient: LinearGradient(colors: [primary, secondary]),
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Text(
                   '$percent%',
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: primary,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
                   ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: dailyGoalProgress),
-            duration: const Duration(milliseconds: 520),
-            curve: Curves.easeOutCubic,
-            builder: (_, val, __) => LinearProgressIndicator(
-              value: val,
-              minHeight: 10,
-              borderRadius: BorderRadius.circular(99),
-              backgroundColor: primary.withAlpha(28),
-              valueColor: AlwaysStoppedAnimation<Color>(primary),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: Container(
+              height: 12,
+              color: primary.withAlpha(isDark ? 42 : 28),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0, end: dailyGoalProgress),
+                duration: const Duration(milliseconds: 520),
+                curve: Curves.easeOutCubic,
+                builder: (_, val, __) => FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: val.clamp(0.0, 1.0),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [primary, AppStatusColors.pink, secondary],
+                      ),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -875,6 +1035,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildTodayScheduleCard({
     required AppPalette palette,
+    required Color primary,
+    required bool isDark,
     required PlannerController pl,
     required SyllabusController syl,
     required double cardPad,
@@ -883,10 +1045,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     return Container(
       padding: EdgeInsets.all(cardPad),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: AppStatusColors.info,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -901,7 +1063,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       'Today\'s Study Schedule',
                       style: TextStyle(
                         fontSize: 17,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -928,20 +1090,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: palette.surfaceAlt,
+                gradient: LinearGradient(
+                  colors: [
+                    primary.withAlpha(isDark ? 32 : 20),
+                    AppStatusColors.info.withAlpha(isDark ? 24 : 18),
+                  ],
+                ),
                 borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: primary.withAlpha(55)),
               ),
               child: Column(
                 children: [
                   Text(
                     'No sessions scheduled for today yet.',
                     style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: palette.textSecondary,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
+                  FilledButton.icon(
                     onPressed: widget.onOpenPlanner,
                     icon: const Icon(Icons.auto_awesome_rounded, size: 18),
                     label: const Text('Open Smart Planner'),
@@ -977,15 +1145,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildSubjectSnapshotCard({
     required AppPalette palette,
+    required bool isDark,
     required SyllabusController syl,
     required double cardPad,
   }) {
     return Container(
       padding: EdgeInsets.all(cardPad),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: AppStatusColors.success,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -997,7 +1166,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   'Live Syllabus Snapshot',
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
@@ -1012,7 +1181,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Center(
-                child: OutlinedButton.icon(
+                child: FilledButton.tonalIcon(
                   onPressed: widget.onOpenSyllabus,
                   icon: const Icon(Icons.add_rounded),
                   label: Text('Add ${syl.labels.subjectLabel}s'),
@@ -1029,14 +1198,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   children: [
                     Row(
                       children: [
-                        Icon(subject.icon, color: subject.color, size: 16),
+                        Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: subject.color.withAlpha(32),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child:
+                              Icon(subject.icon, color: subject.color, size: 15),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             subject.name,
                             style: const TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
@@ -1044,22 +1222,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           '${subject.completedTopics}/${subject.totalTopics}  ($pct%)',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: palette.textSecondary,
+                            fontWeight: FontWeight.w700,
+                            color: subject.color,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 7),
                     TweenAnimationBuilder<double>(
                       tween: Tween<double>(begin: 0, end: subject.progress),
                       duration: const Duration(milliseconds: 520),
                       curve: Curves.easeOutCubic,
                       builder: (_, val, __) => LinearProgressIndicator(
                         value: val,
-                        minHeight: 7,
+                        minHeight: 8,
                         borderRadius: BorderRadius.circular(99),
-                        backgroundColor: subject.color.withAlpha(28),
+                        backgroundColor: subject.color.withAlpha(34),
                         valueColor:
                             AlwaysStoppedAnimation<Color>(subject.color),
                       ),
@@ -1072,8 +1250,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
+
+  BoxDecoration _glassCardDecoration({
+    required AppPalette palette,
+    required Color accent,
+    required bool isDark,
+  }) {
+    return BoxDecoration(
+      color: palette.surface,
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(
+        color: isDark ? accent.withAlpha(65) : accent.withAlpha(48),
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: accent.withAlpha(isDark ? 24 : 22),
+          blurRadius: 20,
+          offset: const Offset(0, 8),
+        ),
+      ],
+    );
+  }
 }
 
+/// Rich 3-Stop Vibrant Aurora Hero Card with Decorative Glow Orbs & Shimmer Sheen.
 class _WelcomeHeroCard extends StatelessWidget {
   final String greeting;
   final String studentName;
@@ -1135,15 +1335,17 @@ class _WelcomeHeroCard extends StatelessWidget {
           runSpacing: 6,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
               decoration: BoxDecoration(
-                color: Colors.white.withAlpha(38),
+                color: Colors.white.withAlpha(46),
                 borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: Colors.white.withAlpha(70)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.bolt_rounded, color: Colors.white, size: 15),
+                  const Icon(Icons.bolt_rounded,
+                      color: Colors.amberAccent, size: 15),
                   const SizedBox(width: 5),
                   Flexible(
                     child: Text(
@@ -1152,7 +1354,7 @@ class _WelcomeHeroCard extends StatelessWidget {
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -1164,7 +1366,7 @@ class _WelcomeHeroCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
-                  color: Colors.white.withAlpha(28),
+                  color: Colors.white.withAlpha(32),
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Text(
@@ -1172,7 +1374,7 @@ class _WelcomeHeroCard extends StatelessWidget {
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -1206,21 +1408,24 @@ class _WelcomeHeroCard extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Row(
           children: [
             GentleFloat(
               distance: 4.5,
               child: Container(
-                width: 46,
-                height: 46,
+                width: 50,
+                height: 50,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: Colors.white.withAlpha(42),
+                  color: Colors.white.withAlpha(48),
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white.withAlpha(80)),
+                  border: Border.all(
+                    color: Colors.white.withAlpha(110),
+                    width: 2,
+                  ),
                 ),
-                child: Text(buddyEmoji, style: const TextStyle(fontSize: 24)),
+                child: Text(buddyEmoji, style: const TextStyle(fontSize: 26)),
               ),
             ),
             const SizedBox(width: 12),
@@ -1232,8 +1437,8 @@ class _WelcomeHeroCard extends StatelessWidget {
                     '$greeting, $studentName!',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 23,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
                       letterSpacing: -0.4,
                     ),
                   ),
@@ -1243,9 +1448,9 @@ class _WelcomeHeroCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.amberAccent.withAlpha(245),
+                        color: Colors.amberAccent.withAlpha(248),
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                 ],
@@ -1257,7 +1462,7 @@ class _WelcomeHeroCard extends StatelessWidget {
         Text(
           subtitleText,
           style: TextStyle(
-            color: Colors.white.withAlpha(232),
+            color: Colors.white.withAlpha(238),
             fontSize: 14,
             height: 1.4,
           ),
@@ -1275,16 +1480,17 @@ class _WelcomeHeroCard extends StatelessWidget {
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.white,
               foregroundColor: primary,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              elevation: 4,
+              shadowColor: Colors.black.withAlpha(60),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(15),
               ),
             ),
             icon: const Icon(Icons.play_arrow_rounded),
             label: const Text(
               'Start Study Mode',
-              style: TextStyle(fontWeight: FontWeight.w700),
+              style: TextStyle(fontWeight: FontWeight.w800),
             ),
           ),
         ),
@@ -1293,136 +1499,244 @@ class _WelcomeHeroCard extends StatelessWidget {
             onPressed: onOpenCustomize,
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
-              side: BorderSide(color: Colors.white.withAlpha(140)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              backgroundColor: Colors.white.withAlpha(28),
+              side: BorderSide(color: Colors.white.withAlpha(150)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(15),
               ),
             ),
             icon: const Icon(Icons.tune_rounded, size: 18),
             label: const Text(
               'Customize',
-              style: TextStyle(fontWeight: FontWeight.w600),
+              style: TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         ),
       ],
     );
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [primary, Color.lerp(primary, Colors.black, 0.28) ?? primary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: primary.withAlpha(50),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+    final Color midVibrant =
+        Color.lerp(primary, AppStatusColors.violet, 0.52) ?? primary;
+    final Color endVibrant =
+        Color.lerp(AppStatusColors.pink, secondary, 0.45) ?? secondary;
+
+    return ShimmerSweep(
+      borderRadius: BorderRadius.circular(26),
+      duration: const Duration(milliseconds: 4600),
+      child: Container(
+        width: double.infinity,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [primary, midVibrant, endVibrant],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
-        ],
-      ),
-      child: isWide
-          ? Row(
-              children: [
-                Expanded(child: textContent),
-                const SizedBox(width: 24),
-                actions,
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                textContent,
-                const SizedBox(height: 18),
-                actions,
-              ],
+          borderRadius: BorderRadius.circular(26),
+          boxShadow: [
+            BoxShadow(
+              color: primary.withAlpha(78),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
             ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            // Decorative luminous rings inside Hero Banner
+            Positioned(
+              top: -45,
+              right: -30,
+              child: Container(
+                width: 170,
+                height: 170,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withAlpha(26),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -55,
+              left: -25,
+              child: Container(
+                width: 150,
+                height: 150,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.amberAccent.withAlpha(32),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: isWide
+                  ? Row(
+                      children: [
+                        Expanded(child: textContent),
+                        const SizedBox(width: 24),
+                        actions,
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        textContent,
+                        const SizedBox(height: 18),
+                        actions,
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _MetricCard extends StatelessWidget {
+/// Colour-Themed Bento Metric Card (unique pastel/vibrant gradient tint + glowing icon pill).
+class _ColorfulMetricCard extends StatelessWidget {
   final String title;
   final String value;
   final String subtitle;
   final IconData icon;
+  final Widget? customIcon;
   final Color accentColor;
+  final Color gradientEnd;
   final AppPalette palette;
+  final bool isDark;
 
-  const _MetricCard({
+  const _ColorfulMetricCard({
     required this.title,
     required this.value,
     required this.subtitle,
     required this.icon,
+    this.customIcon,
     required this.accentColor,
+    required this.gradientEnd,
     required this.palette,
+    required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: palette.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: accentColor.withAlpha(28),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: accentColor, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ),
-            ],
+        gradient: LinearGradient(
+          colors: isDark
+              ? [
+                  accentColor.withAlpha(56),
+                  palette.surface,
+                ]
+              : [
+                  Colors.white.withAlpha(244),
+                  accentColor.withAlpha(26),
+                ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: accentColor.withAlpha(isDark ? 95 : 70),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: accentColor.withAlpha(isDark ? 28 : 26),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
-          const SizedBox(height: 14),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
-            child: Text(
-              value,
-              key: ValueKey<String>(value),
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.4,
+        ],
+      ),
+      child: Stack(
+        children: [
+          // Soft decorative corner glow
+          Positioned(
+            right: -18,
+            bottom: -18,
+            child: Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: accentColor.withAlpha(isDark ? 28 : 24),
               ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              color: palette.textSecondary,
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [accentColor, gradientEnd],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accentColor.withAlpha(75),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: customIcon ??
+                          Icon(icon, color: Colors.white, size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: isDark
+                              ? Colors.white.withAlpha(220)
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  child: Text(
+                    value,
+                    key: ValueKey<String>(value),
+                    style: TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.4,
+                      color: isDark ? Colors.white : palette.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: accentColor.withAlpha(isDark ? 225 : 210),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1457,12 +1771,12 @@ class _ScheduleTaskTile extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             color: task.isCompleted
-                ? AppStatusColors.success.withAlpha(12)
-                : Colors.transparent,
+                ? AppStatusColors.success.withAlpha(18)
+                : task.color.withAlpha(12),
             border: Border.all(
               color: task.isCompleted
                   ? AppStatusColors.success.withAlpha(110)
-                  : palette.border,
+                  : task.color.withAlpha(55),
             ),
           ),
           child: Row(
@@ -1478,7 +1792,7 @@ class _ScheduleTaskTile extends StatelessWidget {
                   key: ValueKey<bool>(task.isCompleted),
                   color: task.isCompleted
                       ? AppStatusColors.success
-                      : palette.textSecondary,
+                      : task.color,
                   size: 24,
                 ),
               ),
@@ -1495,14 +1809,14 @@ class _ScheduleTaskTile extends StatelessWidget {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: task.color.withAlpha(28),
+                            color: task.color.withAlpha(32),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
                             task.subjectName,
                             style: TextStyle(
                               fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                               color: task.color,
                             ),
                           ),
@@ -1526,7 +1840,7 @@ class _ScheduleTaskTile extends StatelessWidget {
                       task.title,
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         decoration: task.isCompleted
                             ? TextDecoration.lineThrough
                             : TextDecoration.none,
@@ -1575,16 +1889,17 @@ class _StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withAlpha(24),
+        color: color.withAlpha(28),
         borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: color.withAlpha(55)),
       ),
       child: Text(
         label,
         style: TextStyle(
           fontSize: 12,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: color,
         ),
       ),
