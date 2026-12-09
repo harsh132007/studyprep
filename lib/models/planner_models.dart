@@ -19,16 +19,279 @@ enum PlanTaskType {
   mockTest,
 }
 
+/// Priority tag for each planned session.
+enum TaskPriority {
+  low,
+  medium,
+  high,
+}
+
+/// Mini step/checklist item inside a planned study session.
+class TaskSubItem {
+  final String id;
+  String title;
+  bool isDone;
+
+  TaskSubItem({
+    required this.id,
+    required this.title,
+    this.isDone = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'isDone': isDone,
+      };
+
+  factory TaskSubItem.fromJson(Map<String, dynamic> json) {
+    return TaskSubItem(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      isDone: json['isDone'] == true,
+    );
+  }
+}
+
+/// One slot inside a reusable day study template.
+class DayTemplateSlot {
+  final String title;
+  final String subjectName;
+  final int durationMinutes;
+  final PlanTaskType taskType;
+  final TaskPriority priority;
+  final int colorIndex;
+  final List<String> checklist;
+
+  const DayTemplateSlot({
+    required this.title,
+    required this.subjectName,
+    required this.durationMinutes,
+    required this.taskType,
+    this.priority = TaskPriority.medium,
+    this.colorIndex = 0,
+    this.checklist = const [],
+  });
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'subjectName': subjectName,
+        'durationMinutes': durationMinutes,
+        'taskType': taskType.index,
+        'priority': priority.index,
+        'colorIndex': colorIndex,
+        'checklist': checklist,
+      };
+
+  factory DayTemplateSlot.fromJson(Map<String, dynamic> json) {
+    final int typeIdx = (json['taskType'] as num?)?.toInt() ?? 0;
+    final int prioIdx = (json['priority'] as num?)?.toInt() ?? 1;
+    final List<dynamic> rawList = json['checklist'] as List<dynamic>? ?? [];
+    return DayTemplateSlot(
+      title: (json['title'] ?? 'Study Block').toString(),
+      subjectName: (json['subjectName'] ?? 'General').toString(),
+      durationMinutes:
+          ((json['durationMinutes'] as num?)?.toInt() ?? 45).clamp(15, 240),
+      taskType: PlanTaskType
+          .values[typeIdx.clamp(0, PlanTaskType.values.length - 1)],
+      priority: TaskPriority
+          .values[prioIdx.clamp(0, TaskPriority.values.length - 1)],
+      colorIndex: (json['colorIndex'] as num?)?.toInt() ?? 0,
+      checklist: rawList.map((e) => e.toString()).toList(),
+    );
+  }
+}
+
+/// Reusable daily routine template (built-in or saved by the student).
+class DayPlanTemplate {
+  final String id;
+  final String name;
+  final String description;
+  final bool isBuiltIn;
+  final List<DayTemplateSlot> slots;
+
+  const DayPlanTemplate({
+    required this.id,
+    required this.name,
+    required this.description,
+    this.isBuiltIn = false,
+    required this.slots,
+  });
+
+  int get totalMinutes =>
+      slots.fold(0, (sum, s) => sum + s.durationMinutes);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'description': description,
+        'isBuiltIn': isBuiltIn,
+        'slots': slots.map((s) => s.toJson()).toList(),
+      };
+
+  factory DayPlanTemplate.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> rawSlots = json['slots'] as List<dynamic>? ?? [];
+    return DayPlanTemplate(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? 'Custom Routine').toString(),
+      description: (json['description'] ?? '').toString(),
+      isBuiltIn: json['isBuiltIn'] == true,
+      slots: rawSlots
+          .whereType<Map<String, dynamic>>()
+          .map(DayTemplateSlot.fromJson)
+          .toList(),
+    );
+  }
+}
+
+/// Built-in high-performing daily study routines.
+const List<DayPlanTemplate> kBuiltInDayTemplates = [
+  DayPlanTemplate(
+    id: 'tpl_school_balanced',
+    name: 'Balanced School Day (3h 15m)',
+    description:
+        'Ideal after classes: 2 focused concept blocks + active recall + quick practice.',
+    isBuiltIn: true,
+    slots: [
+      DayTemplateSlot(
+        title: 'Core Concept Block #1 (Hardest Subject)',
+        subjectName: 'Priority Subject',
+        durationMinutes: 60,
+        taskType: PlanTaskType.study,
+        priority: TaskPriority.high,
+        colorIndex: 0,
+        checklist: ['Read theory & derivations', 'Make concise notes'],
+      ),
+      DayTemplateSlot(
+        title: 'Core Concept Block #2',
+        subjectName: 'Subject 2',
+        durationMinutes: 60,
+        taskType: PlanTaskType.study,
+        priority: TaskPriority.medium,
+        colorIndex: 1,
+        checklist: ['Cover key subtopics', 'Highlight tricky formulas'],
+      ),
+      DayTemplateSlot(
+        title: 'Numerical / PYQ Practice Sprint',
+        subjectName: 'Practice',
+        durationMinutes: 45,
+        taskType: PlanTaskType.practice,
+        priority: TaskPriority.medium,
+        colorIndex: 5,
+        checklist: ['Solve 15 exam-style questions', 'Check mistakes'],
+      ),
+      DayTemplateSlot(
+        title: 'Night Active-Recall Revision',
+        subjectName: 'Revision',
+        durationMinutes: 30,
+        taskType: PlanTaskType.revision,
+        priority: TaskPriority.high,
+        colorIndex: 2,
+        checklist: ['Recall key formulas without looking', 'Review weak points'],
+      ),
+    ],
+  ),
+  DayPlanTemplate(
+    id: 'tpl_exam_crunch',
+    name: 'Exam Crunch Power Day (5h 30m)',
+    description:
+        'High-output holiday/pre-exam schedule with deep study, timed test & error review.',
+    isBuiltIn: true,
+    slots: [
+      DayTemplateSlot(
+        title: 'Deep Focus Chapter Mastery #1',
+        subjectName: 'Priority Subject',
+        durationMinutes: 90,
+        taskType: PlanTaskType.study,
+        priority: TaskPriority.high,
+        colorIndex: 0,
+        checklist: ['Complete full chapter', 'Write 1-page summary sheet'],
+      ),
+      DayTemplateSlot(
+        title: 'Deep Focus Chapter Mastery #2',
+        subjectName: 'Subject 2',
+        durationMinutes: 90,
+        taskType: PlanTaskType.study,
+        priority: TaskPriority.high,
+        colorIndex: 3,
+        checklist: ['Understand core concepts', 'Solve solved examples'],
+      ),
+      DayTemplateSlot(
+        title: 'Timed Chapter / Section Mock Test',
+        subjectName: 'Mock Exam',
+        durationMinutes: 60,
+        taskType: PlanTaskType.mockTest,
+        priority: TaskPriority.high,
+        colorIndex: 6,
+        checklist: ['Attempt strictly timed', 'No peeking at solutions'],
+      ),
+      DayTemplateSlot(
+        title: 'Error Analysis & Mistake Repair',
+        subjectName: 'Revision',
+        durationMinutes: 45,
+        taskType: PlanTaskType.revision,
+        priority: TaskPriority.medium,
+        colorIndex: 2,
+        checklist: ['Review wrong answers', 'Add traps to Mistake Notebook'],
+      ),
+      DayTemplateSlot(
+        title: 'Speed Formula & Flashcard Drill',
+        subjectName: 'Quick Recall',
+        durationMinutes: 45,
+        taskType: PlanTaskType.practice,
+        priority: TaskPriority.low,
+        colorIndex: 4,
+      ),
+    ],
+  ),
+  DayPlanTemplate(
+    id: 'tpl_sunday_mock',
+    name: 'Sunday Mock & Weak-Topic Repair (4h)',
+    description:
+        'Full mock paper + detailed analysis + repairing your weakest chapters.',
+    isBuiltIn: true,
+    slots: [
+      DayTemplateSlot(
+        title: 'Full-Length Mock Paper / Sample Paper',
+        subjectName: 'Mock Exam',
+        durationMinutes: 120,
+        taskType: PlanTaskType.mockTest,
+        priority: TaskPriority.high,
+        colorIndex: 6,
+        checklist: ['Strict exam conditions', 'Track time per section'],
+      ),
+      DayTemplateSlot(
+        title: 'Deep Paper Analysis & Mistake Log',
+        subjectName: 'Analysis',
+        durationMinutes: 60,
+        taskType: PlanTaskType.revision,
+        priority: TaskPriority.high,
+        colorIndex: 2,
+        checklist: ['Identify silly vs conceptual errors', 'Re-solve missed Qs'],
+      ),
+      DayTemplateSlot(
+        title: 'Weakest Syllabus Chapter Repair',
+        subjectName: 'Weak Topic',
+        durationMinutes: 60,
+        taskType: PlanTaskType.study,
+        priority: TaskPriority.medium,
+        colorIndex: 7,
+        checklist: ['Re-learn weak subtopic', 'Take 10–15 Q StudyPrep test'],
+      ),
+    ],
+  ),
+];
+
 /// Customizable rules controlling how StudyPrep schedules your days.
 class PlannerRules {
   final int weekdayMinutes;
   final int weekendMinutes;
   final int bufferPercent; // 0..35% daily safety margin
-  final int startHour; // 5..12 (e.g. 9 = 9:00 AM)
+  final int startHour; // 5..14 (e.g. 9 = 9:00 AM)
   final PlanStrategy strategy;
   final List<int> restWeekdays; // DateTime.monday (1) .. DateTime.sunday (7)
   final bool autoInsertRevisions;
-  final int revisionEveryNTasks; // Insert 1 revision block after N study tasks
+  final int revisionEveryNTasks;
   final bool syncCompletionToSyllabus;
 
   const PlannerRules({
@@ -68,7 +331,6 @@ class PlannerRules {
     );
   }
 
-  /// Usable study minutes for a specific calendar date after buffer & rest days.
   int usableMinutesForDate(DateTime date) {
     if (restWeekdays.contains(date.weekday)) return 0;
     final bool isWeekend =
@@ -78,7 +340,6 @@ class PlannerRules {
     return (raw * factor).round().clamp(30, 840);
   }
 
-  /// Raw configured capacity for a calendar date (before buffer deduction).
   int rawMinutesForDate(DateTime date) {
     if (restWeekdays.contains(date.weekday)) return 0;
     final bool isWeekend =
@@ -136,9 +397,11 @@ class PlannedTask {
   int durationMinutes;
   int colorIndex;
   PlanTaskType taskType;
+  TaskPriority priority;
   bool isCompleted;
   bool isAutoGenerated;
   String notes;
+  List<TaskSubItem> checklist;
 
   // Optional links back to Syllabus items
   String? subjectId;
@@ -155,16 +418,21 @@ class PlannedTask {
     required this.durationMinutes,
     this.colorIndex = 0,
     this.taskType = PlanTaskType.study,
+    this.priority = TaskPriority.medium,
     this.isCompleted = false,
     this.isAutoGenerated = false,
     this.notes = '',
+    List<TaskSubItem>? checklist,
     this.subjectId,
     this.chapterId,
     this.topicId,
-  });
+  }) : checklist = checklist ?? [];
 
   Color get color =>
       kSubjectColors[colorIndex.clamp(0, kSubjectColors.length - 1)];
+
+  int get completedChecklistCount =>
+      checklist.where((item) => item.isDone).length;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -176,9 +444,11 @@ class PlannedTask {
         'durationMinutes': durationMinutes,
         'colorIndex': colorIndex,
         'taskType': taskType.index,
+        'priority': priority.index,
         'isCompleted': isCompleted,
         'isAutoGenerated': isAutoGenerated,
         'notes': notes,
+        'checklist': checklist.map((c) => c.toJson()).toList(),
         'subjectId': subjectId,
         'chapterId': chapterId,
         'topicId': topicId,
@@ -186,6 +456,8 @@ class PlannedTask {
 
   factory PlannedTask.fromJson(Map<String, dynamic> json) {
     final int typeIdx = (json['taskType'] as num?)?.toInt() ?? 0;
+    final int prioIdx = (json['priority'] as num?)?.toInt() ?? 1;
+    final List<dynamic> rawChecks = json['checklist'] as List<dynamic>? ?? [];
     return PlannedTask(
       id: json['id'] as String? ?? '',
       dateKey: json['dateKey'] as String? ?? dateToKey(DateTime.now()),
@@ -198,9 +470,15 @@ class PlannedTask {
       colorIndex: (json['colorIndex'] as num?)?.toInt() ?? 0,
       taskType: PlanTaskType
           .values[typeIdx.clamp(0, PlanTaskType.values.length - 1)],
+      priority: TaskPriority
+          .values[prioIdx.clamp(0, TaskPriority.values.length - 1)],
       isCompleted: json['isCompleted'] as bool? ?? false,
       isAutoGenerated: json['isAutoGenerated'] as bool? ?? false,
       notes: json['notes'] as String? ?? '',
+      checklist: rawChecks
+          .whereType<Map<String, dynamic>>()
+          .map(TaskSubItem.fromJson)
+          .toList(),
       subjectId: json['subjectId'] as String?,
       chapterId: json['chapterId'] as String?,
       topicId: json['topicId'] as String?,
@@ -216,8 +494,8 @@ class PlanFeasibilityReport {
   final int remainingSyllabusMinutes;
   final int requiredMinutesPerStudyDay;
   final int avgConfiguredMinutesPerStudyDay;
-  final int surplusMinutes; // Positive = spare time, Negative = deficit
-  final String statusLabel; // Ahead, On Track, Tight, Overloaded
+  final int surplusMinutes;
+  final String statusLabel;
 
   const PlanFeasibilityReport({
     required this.daysUntilExam,
@@ -238,7 +516,6 @@ class PlanFeasibilityReport {
   }
 }
 
-/// Internal candidate topic used while generating a smart study plan.
 class _CandidateTopic {
   final SubjectItem subject;
   final ChapterItem chapter;
@@ -284,17 +561,18 @@ String formatClockFromMinutes(int minutesFromMidnight) {
   return '${hour12.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')} $period';
 }
 
-/// Central controller for Smart Study Planning, Rescheduling, and Offline Persistence.
+/// Central controller for Smart Study Planning, Templates, Burnout Mode & Offline Persistence.
 class PlannerController extends ChangeNotifier {
   static const String _kPlannerStorageKey = 'sp_planner_data_v1';
 
   int _idSeed = 0;
   PlannerRules rules = const PlannerRules();
   List<PlannedTask> tasks = [];
+  List<DayPlanTemplate> customTemplates = [];
 
-  String _nextId() {
+  String _nextId([String prefix = 'pt']) {
     _idSeed++;
-    return 'pt_${DateTime.now().microsecondsSinceEpoch}_$_idSeed';
+    return '${prefix}_${DateTime.now().microsecondsSinceEpoch}_$_idSeed';
   }
 
   DateTime get todayDate {
@@ -303,6 +581,11 @@ class PlannerController extends ChangeNotifier {
   }
 
   String get todayKey => dateToKey(todayDate);
+
+  List<DayPlanTemplate> get allTemplates => [
+        ...kBuiltInDayTemplates,
+        ...customTemplates,
+      ];
 
   // ---- QUERY GETTERS ----
 
@@ -339,7 +622,19 @@ class PlannerController extends ChangeNotifier {
       .where((t) => t.isCompleted)
       .fold(0, (sum, t) => sum + t.durationMinutes);
 
-  /// Computes a live Feasibility & Pace Forecast against your Exam Date and Syllabus.
+  List<PlannedTask> searchTasks(String query) {
+    final String q = query.trim().toLowerCase();
+    if (q.isEmpty) return [];
+    final List<PlannedTask> hits = tasks.where((t) {
+      return t.title.toLowerCase().contains(q) ||
+          t.subjectName.toLowerCase().contains(q) ||
+          t.chapterTitle.toLowerCase().contains(q) ||
+          t.notes.toLowerCase().contains(q);
+    }).toList();
+    hits.sort((a, b) => a.dateKey.compareTo(b.dateKey));
+    return hits;
+  }
+
   PlanFeasibilityReport computeFeasibility({
     required DateTime examDate,
     required SyllabusController syllabus,
@@ -415,13 +710,21 @@ class PlannerController extends ChangeNotifier {
             .whereType<Map<String, dynamic>>()
             .map(PlannedTask.fromJson)
             .toList();
+
+        final List<dynamic> rawTemplates =
+            decoded['customTemplates'] as List<dynamic>? ?? [];
+        customTemplates = rawTemplates
+            .whereType<Map<String, dynamic>>()
+            .map(DayPlanTemplate.fromJson)
+            .toList();
       } else {
-        // First-time launch: generate a starter smart plan automatically
-        generateSmartPlan(
-          syllabus: syllabus,
-          examDate: examDate,
-          keepManualTasks: true,
-        );
+        if (syllabus.totalTopics > 0) {
+          generateSmartPlan(
+            syllabus: syllabus,
+            examDate: examDate,
+            keepManualTasks: true,
+          );
+        }
       }
     } catch (_) {
       tasks = [];
@@ -435,11 +738,10 @@ class PlannerController extends ChangeNotifier {
       final String encoded = jsonEncode({
         'rules': rules.toJson(),
         'tasks': tasks.map((t) => t.toJson()).toList(),
+        'customTemplates': customTemplates.map((c) => c.toJson()).toList(),
       });
       await prefs.setString(_kPlannerStorageKey, encoded);
-    } catch (_) {
-      // Ignore storage write errors safely.
-    }
+    } catch (_) {}
   }
 
   // ---- RULES UPDATE ----
@@ -461,11 +763,19 @@ class PlannerController extends ChangeNotifier {
     required int durationMinutes,
     required int colorIndex,
     required PlanTaskType taskType,
+    TaskPriority priority = TaskPriority.medium,
+    List<String> checklistItems = const [],
     String notes = '',
     String? subjectId,
     String? chapterId,
     String? topicId,
   }) {
+    final List<TaskSubItem> subItems = checklistItems
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .map((s) => TaskSubItem(id: _nextId('sub'), title: s))
+        .toList();
+
     tasks.add(
       PlannedTask(
         id: _nextId(),
@@ -477,8 +787,11 @@ class PlannerController extends ChangeNotifier {
         durationMinutes: durationMinutes.clamp(10, 360),
         colorIndex: colorIndex,
         taskType: taskType,
+        priority: priority,
+        isCompleted: false,
         isAutoGenerated: false,
         notes: notes.trim(),
+        checklist: subItems,
         subjectId: subjectId,
         chapterId: chapterId,
         topicId: topicId,
@@ -499,6 +812,11 @@ class PlannerController extends ChangeNotifier {
     required int colorIndex,
     required PlanTaskType taskType,
     required String notes,
+    TaskPriority? priority,
+    List<TaskSubItem>? checklist,
+    String? subjectId,
+    String? chapterId,
+    String? topicId,
   }) {
     for (final PlannedTask t in tasks) {
       if (t.id == taskId) {
@@ -512,6 +830,11 @@ class PlannerController extends ChangeNotifier {
         t.colorIndex = colorIndex;
         t.taskType = taskType;
         t.notes = notes.trim();
+        if (priority != null) t.priority = priority;
+        if (checklist != null) t.checklist = checklist;
+        if (subjectId != null) t.subjectId = subjectId;
+        if (chapterId != null) t.chapterId = chapterId;
+        if (topicId != null) t.topicId = topicId;
         break;
       }
     }
@@ -533,12 +856,16 @@ class PlannerController extends ChangeNotifier {
     for (final PlannedTask t in tasks) {
       if (t.id == taskId) {
         t.isCompleted = !t.isCompleted;
+        if (t.isCompleted) {
+          for (final TaskSubItem item in t.checklist) {
+            item.isDone = true;
+          }
+        }
         target = t;
         break;
       }
     }
 
-    // Optionally sync completion back to linked Syllabus topic
     if (target != null &&
         rules.syncCompletionToSyllabus &&
         syllabus != null &&
@@ -555,6 +882,45 @@ class PlannerController extends ChangeNotifier {
       );
     }
 
+    notifyListeners();
+    _save();
+  }
+
+  void toggleChecklistItem(
+    String taskId,
+    String subItemId, {
+    SyllabusController? syllabus,
+  }) {
+    for (final PlannedTask t in tasks) {
+      if (t.id != taskId) continue;
+      for (final TaskSubItem item in t.checklist) {
+        if (item.id == subItemId) {
+          item.isDone = !item.isDone;
+          break;
+        }
+      }
+      if (t.checklist.isNotEmpty) {
+        final bool allDone = t.checklist.every((i) => i.isDone);
+        if (allDone && !t.isCompleted) {
+          toggleTaskCompletion(taskId, syllabus: syllabus);
+          return;
+        }
+      }
+      break;
+    }
+    notifyListeners();
+    _save();
+  }
+
+  void addChecklistItem(String taskId, String title) {
+    final String clean = title.trim();
+    if (clean.isEmpty) return;
+    for (final PlannedTask t in tasks) {
+      if (t.id == taskId) {
+        t.checklist.add(TaskSubItem(id: _nextId('sub'), title: clean));
+        break;
+      }
+    }
     notifyListeners();
     _save();
   }
@@ -589,7 +955,266 @@ class PlannerController extends ChangeNotifier {
     }
   }
 
-  /// Pushes a single unfinished task forward by 1 day (skipping rest days).
+  // ---- POWER TOOLS: REORDER, REFLOW, DUPLICATE, COPY DAY, LIGHTEN DAY ----
+
+  /// Moves a session earlier or later within the same day and auto-reflows time slots.
+  void reorderTaskOnDate(DateTime date, String taskId, bool moveUp) {
+    final String key = dateToKey(date);
+    final List<int> indices = [];
+    for (int i = 0; i < tasks.length; i++) {
+      if (tasks[i].dateKey == key) indices.add(i);
+    }
+    final int pos = indices.indexWhere((idx) => tasks[idx].id == taskId);
+    if (pos == -1) return;
+    final int swapPos = moveUp ? pos - 1 : pos + 1;
+    if (swapPos < 0 || swapPos >= indices.length) return;
+
+    final int idxA = indices[pos];
+    final int idxB = indices[swapPos];
+    final PlannedTask temp = tasks[idxA];
+    tasks[idxA] = tasks[idxB];
+    tasks[idxB] = temp;
+
+    reflowTimeSlotsForDate(date);
+  }
+
+  /// Recalculates clean sequential clock slots (with 15m breaks) for all tasks on a date.
+  void reflowTimeSlotsForDate(DateTime date) {
+    final String key = dateToKey(date);
+    int cursorMinutes = rules.startHour * 60;
+    for (final PlannedTask t in tasks) {
+      if (t.dateKey != key) continue;
+      t.timeSlot = formatClockFromMinutes(cursorMinutes);
+      cursorMinutes += t.durationMinutes + 15;
+    }
+    notifyListeners();
+    _save();
+  }
+
+  /// Duplicates a single task onto another date.
+  void duplicateTaskToDate(String taskId, DateTime targetDate) {
+    PlannedTask? source;
+    for (final PlannedTask t in tasks) {
+      if (t.id == taskId) {
+        source = t;
+        break;
+      }
+    }
+    if (source == null) return;
+    final int used = plannedMinutesForDate(targetDate);
+    final int count = tasksForDate(targetDate).length;
+    final String slot =
+        formatClockFromMinutes(rules.startHour * 60 + used + count * 15);
+
+    tasks.add(
+      PlannedTask(
+        id: _nextId(),
+        dateKey: dateToKey(targetDate),
+        timeSlot: slot,
+        subjectName: source.subjectName,
+        chapterTitle: source.chapterTitle,
+        title: source.title,
+        durationMinutes: source.durationMinutes,
+        colorIndex: source.colorIndex,
+        taskType: source.taskType,
+        priority: source.priority,
+        isCompleted: false,
+        isAutoGenerated: false,
+        notes: source.notes,
+        checklist: source.checklist
+            .map((c) => TaskSubItem(id: _nextId('sub'), title: c.title))
+            .toList(),
+        subjectId: source.subjectId,
+        chapterId: source.chapterId,
+        topicId: source.topicId,
+      ),
+    );
+    notifyListeners();
+    _save();
+  }
+
+  /// Copies an entire day's schedule to another date (e.g., Tomorrow).
+  int copyDayTasksToDate(DateTime fromDate, DateTime toDate) {
+    final List<PlannedTask> sourceList = tasksForDate(fromDate);
+    if (sourceList.isEmpty) return 0;
+    final String destKey = dateToKey(toDate);
+
+    for (final PlannedTask src in sourceList) {
+      tasks.add(
+        PlannedTask(
+          id: _nextId(),
+          dateKey: destKey,
+          timeSlot: src.timeSlot,
+          subjectName: src.subjectName,
+          chapterTitle: src.chapterTitle,
+          title: src.title,
+          durationMinutes: src.durationMinutes,
+          colorIndex: src.colorIndex,
+          taskType: src.taskType,
+          priority: src.priority,
+          isCompleted: false,
+          isAutoGenerated: false,
+          notes: src.notes,
+          checklist: src.checklist
+              .map((c) => TaskSubItem(id: _nextId('sub'), title: c.title))
+              .toList(),
+          subjectId: src.subjectId,
+          chapterId: src.chapterId,
+          topicId: src.topicId,
+        ),
+      );
+    }
+    reflowTimeSlotsForDate(toDate);
+    return sourceList.length;
+  }
+
+  /// "Low-Energy / Lighten Day" Rescue:
+  /// Keeps your top highest-priority sessions on [date] and pushes lower-priority
+  /// unfinished sessions cleanly onto lighter upcoming study days!
+  int lightenDay(DateTime date) {
+    final List<PlannedTask> pending =
+        tasksForDate(date).where((t) => !t.isCompleted).toList();
+    if (pending.length <= 1) return 0;
+
+    // Sort lowest priority & longest duration first so those move out first
+    final List<PlannedTask> candidatesToMove = List<PlannedTask>.from(pending)
+      ..sort((a, b) {
+        final int prioCmp = a.priority.index.compareTo(b.priority.index);
+        if (prioCmp != 0) return prioCmp;
+        return b.durationMinutes.compareTo(a.durationMinutes);
+      });
+
+    final int moveTargetCount = (pending.length / 2).ceil().clamp(1, pending.length - 1);
+    final List<PlannedTask> toMove =
+        candidatesToMove.take(moveTargetCount).toList();
+
+    final Map<String, int> usedPerDay = {};
+    for (final PlannedTask t in tasks) {
+      usedPerDay[t.dateKey] = (usedPerDay[t.dateKey] ?? 0) + t.durationMinutes;
+    }
+
+    int dayOffset = 1;
+    int moved = 0;
+    for (final PlannedTask task in toMove) {
+      bool placed = false;
+      while (dayOffset < 45 && !placed) {
+        final DateTime targetDate = date.add(Duration(days: dayOffset));
+        final int cap = rules.usableMinutesForDate(targetDate);
+        final String targetKey = dateToKey(targetDate);
+        final int used = usedPerDay[targetKey] ?? 0;
+
+        if (cap > 0 && (used + task.durationMinutes <= cap || used == 0)) {
+          task.dateKey = targetKey;
+          usedPerDay[targetKey] = used + task.durationMinutes;
+          placed = true;
+          moved++;
+        } else {
+          dayOffset++;
+        }
+      }
+      if (!placed) {
+        final DateTime fallback = date.add(const Duration(days: 1));
+        task.dateKey = dateToKey(fallback);
+        moved++;
+      }
+    }
+
+    reflowTimeSlotsForDate(date);
+    return moved;
+  }
+
+  void clearPendingTasksForDate(DateTime date) {
+    final String key = dateToKey(date);
+    tasks.removeWhere((t) => t.dateKey == key && !t.isCompleted);
+    notifyListeners();
+    _save();
+  }
+
+  // ---- TEMPLATES ENGINE ----
+
+  int applyTemplateToDate(
+    DayPlanTemplate template,
+    DateTime date, {
+    required SyllabusController syllabus,
+  }) {
+    final String key = dateToKey(date);
+    final List<SubjectItem> subs = syllabus.subjects;
+    int subIdx = 0;
+
+    for (final DayTemplateSlot slot in template.slots) {
+      String finalSubj = slot.subjectName;
+      int finalColor = slot.colorIndex;
+      if (slot.isBuiltInPlaceholder && subs.isNotEmpty) {
+        final SubjectItem realSub = subs[subIdx % subs.length];
+        subIdx++;
+        finalSubj = realSub.name;
+        finalColor = realSub.colorIndex;
+      }
+
+      tasks.add(
+        PlannedTask(
+          id: _nextId(),
+          dateKey: key,
+          timeSlot: formatClockFromMinutes(rules.startHour * 60),
+          subjectName: finalSubj,
+          chapterTitle: '',
+          title: slot.title,
+          durationMinutes: slot.durationMinutes,
+          colorIndex: finalColor,
+          taskType: slot.taskType,
+          priority: slot.priority,
+          isCompleted: false,
+          isAutoGenerated: false,
+          notes: 'Created from "${template.name}" template.',
+          checklist: slot.checklist
+              .map((c) => TaskSubItem(id: _nextId('sub'), title: c))
+              .toList(),
+        ),
+      );
+    }
+
+    reflowTimeSlotsForDate(date);
+    return template.slots.length;
+  }
+
+  bool saveDateAsTemplate(DateTime date, String templateName) {
+    final List<PlannedTask> dayList = tasksForDate(date);
+    if (dayList.isEmpty || templateName.trim().isEmpty) return false;
+
+    final List<DayTemplateSlot> slots = dayList
+        .map(
+          (t) => DayTemplateSlot(
+            title: t.title,
+            subjectName: t.subjectName,
+            durationMinutes: t.durationMinutes,
+            taskType: t.taskType,
+            priority: t.priority,
+            colorIndex: t.colorIndex,
+            checklist: t.checklist.map((c) => c.title).toList(),
+          ),
+        )
+        .toList();
+
+    customTemplates.add(
+      DayPlanTemplate(
+        id: _nextId('tpl'),
+        name: templateName.trim(),
+        description: '${slots.length} sessions saved from your timetable.',
+        isBuiltIn: false,
+        slots: slots,
+      ),
+    );
+    notifyListeners();
+    _save();
+    return true;
+  }
+
+  void deleteCustomTemplate(String templateId) {
+    customTemplates.removeWhere((t) => t.id == templateId);
+    notifyListeners();
+    _save();
+  }
+
   void moveTaskToNextStudyDay(String taskId) {
     for (final PlannedTask t in tasks) {
       if (t.id == taskId) {
@@ -599,14 +1224,14 @@ class PlannerController extends ChangeNotifier {
           nextDay = nextDay.add(const Duration(days: 1));
         }
         t.dateKey = dateToKey(nextDay);
-        break;
+        reflowTimeSlotsForDate(nextDay);
+        return;
       }
     }
     notifyListeners();
     _save();
   }
 
-  /// 1-Tap Smart Rescheduler: moves all overdue unfinished tasks cleanly onto today & future open slots.
   int rescheduleOverdueTasks() {
     final List<PlannedTask> missed = overdueTasks;
     if (missed.isEmpty) return 0;
@@ -650,7 +1275,6 @@ class PlannerController extends ChangeNotifier {
 
   // ---- SMART AUTO-PLANNER ENGINE ----
 
-  /// Automatically distributes all unfinished syllabus topics (+ optional revisions) across upcoming days.
   int generateSmartPlan({
     required SyllabusController syllabus,
     required DateTime examDate,
@@ -658,7 +1282,6 @@ class PlannerController extends ChangeNotifier {
   }) {
     final String tKey = todayKey;
 
-    // Keep completed tasks (past & present) and optionally manual future tasks
     tasks.removeWhere((t) {
       if (t.isCompleted) return false;
       if (t.dateKey.compareTo(tKey) < 0) return false;
@@ -666,7 +1289,6 @@ class PlannerController extends ChangeNotifier {
       return true;
     });
 
-    // 1. Gather all unfinished topics from Syllabus
     final List<_CandidateTopic> candidates = [];
     for (final SubjectItem sub in syllabus.subjects) {
       for (final ChapterItem ch in sub.chapters) {
@@ -694,10 +1316,7 @@ class PlannerController extends ChangeNotifier {
       return 0;
     }
 
-    // 2. Order candidates based on selected strategy
     final List<_CandidateTopic> ordered = _orderCandidates(candidates);
-
-    // 3. Build task queue (including optional auto-revision blocks)
     final List<PlannedTask> queue = [];
     int studyCounter = 0;
     final List<_CandidateTopic> weakOrHardPool = ordered
@@ -706,6 +1325,19 @@ class PlannerController extends ChangeNotifier {
     int revPoolIdx = 0;
 
     for (final _CandidateTopic item in ordered) {
+      final TaskPriority prio =
+          (item.topic.isWeak || item.subject.priority == PriorityLevel.high)
+              ? TaskPriority.high
+              : (item.subject.priority == PriorityLevel.low
+                  ? TaskPriority.low
+                  : TaskPriority.medium);
+
+      final List<TaskSubItem> subChecks = item.topic.subtopics
+          .where((s) => !s.isCompleted)
+          .take(5)
+          .map((s) => TaskSubItem(id: _nextId('sub'), title: s.title))
+          .toList();
+
       queue.add(
         PlannedTask(
           id: _nextId(),
@@ -717,9 +1349,11 @@ class PlannerController extends ChangeNotifier {
           durationMinutes: item.neededMinutes,
           colorIndex: item.subject.colorIndex,
           taskType: PlanTaskType.study,
+          priority: prio,
           isCompleted: false,
           isAutoGenerated: true,
           notes: item.topic.notes,
+          checklist: subChecks,
           subjectId: item.subject.id,
           chapterId: item.chapter.id,
           topicId: item.topic.id,
@@ -744,6 +1378,7 @@ class PlannerController extends ChangeNotifier {
             durationMinutes: 30,
             colorIndex: revSource.subject.colorIndex,
             taskType: PlanTaskType.revision,
+            priority: TaskPriority.high,
             isCompleted: false,
             isAutoGenerated: true,
             notes: 'Quick review + key formulas & weak points.',
@@ -755,7 +1390,6 @@ class PlannerController extends ChangeNotifier {
       }
     }
 
-    // 4. Track already-used time per date (from completed/manual tasks)
     final Map<String, int> usedPerDay = {};
     final Map<String, int> countPerDay = {};
     for (final PlannedTask existing in tasks) {
@@ -766,7 +1400,6 @@ class PlannerController extends ChangeNotifier {
 
     final int maxPlanHorizon = examDate.difference(todayDate).inDays.clamp(7, 180);
 
-    // 5. Place queued tasks into daily slots respecting capacity & rest days
     int dayOffset = 0;
     int placedCount = 0;
     for (final PlannedTask item in queue) {
@@ -828,7 +1461,6 @@ class PlannerController extends ChangeNotifier {
         return list;
 
       case PlanStrategy.balancedMix:
-        // Group by subject and interleave round-robin for balanced days
         final Map<String, List<_CandidateTopic>> buckets = {};
         for (final _CandidateTopic c in list) {
           buckets.putIfAbsent(c.subject.id, () => []).add(c);
@@ -856,4 +1488,9 @@ class PlannerController extends ChangeNotifier {
     notifyListeners();
     _save();
   }
+}
+
+extension _SlotPlaceholderHelper on DayTemplateSlot {
+  bool get isBuiltInPlaceholder =>
+      subjectName == 'Priority Subject' || subjectName == 'Subject 2';
 }
