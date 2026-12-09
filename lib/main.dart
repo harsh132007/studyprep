@@ -109,11 +109,13 @@ class _NavSection {
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+  final Color tint;
 
   const _NavSection({
     required this.label,
     required this.icon,
     required this.selectedIcon,
+    required this.tint,
   });
 }
 
@@ -141,31 +143,37 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       label: 'Home',
       icon: Icons.home_outlined,
       selectedIcon: Icons.home_rounded,
+      tint: Color(0xFF4F46E5), // Indigo
     ),
     _NavSection(
       label: 'Planner',
       icon: Icons.calendar_month_outlined,
       selectedIcon: Icons.calendar_month_rounded,
+      tint: Color(0xFF0EA5E9), // Vibrant Sky Blue
     ),
     _NavSection(
       label: 'Syllabus',
       icon: Icons.menu_book_outlined,
       selectedIcon: Icons.menu_book_rounded,
+      tint: Color(0xFF10B981), // Emerald
     ),
     _NavSection(
       label: 'Study',
       icon: Icons.timer_outlined,
       selectedIcon: Icons.timer_rounded,
+      tint: Color(0xFFF97316), // Sunset Orange
     ),
     _NavSection(
       label: 'Stats',
       icon: Icons.bar_chart_outlined,
       selectedIcon: Icons.bar_chart_rounded,
+      tint: Color(0xFF8B5CF6), // Electric Violet
     ),
     _NavSection(
       label: 'Doubt AI',
       icon: Icons.auto_awesome_outlined,
       selectedIcon: Icons.auto_awesome_rounded,
+      tint: Color(0xFFEC4899), // Vivid Pink
     ),
   ];
 
@@ -212,6 +220,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final AppSettingsController s = widget.settings;
     final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
     final Color primary = s.accentColor;
+    final Color activeTabColor = _sections[_currentIndex].tint;
+    final bool isAmoled = s.themeModeIndex == 2;
 
     final List<Widget> pages = [
       DashboardScreen(
@@ -287,6 +297,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 primary: primary,
                 secondary: s.secondaryColor,
                 isDark: s.isDarkOrAmoled,
+                isAmoled: isAmoled,
                 child: AnimatedTabStack(
                   index: _currentIndex,
                   children: pages,
@@ -296,20 +307,42 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               return Scaffold(
                 appBar: AppBar(
                   bottom: PreferredSize(
-                    preferredSize: const Size.fromHeight(1),
-                    child: Divider(height: 1, color: palette.border),
+                    preferredSize: const Size.fromHeight(2),
+                    child: Container(
+                      height: 2,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            primary.withAlpha(110),
+                            AppStatusColors.pink.withAlpha(90),
+                            s.secondaryColor.withAlpha(110),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                   title: Row(
                     children: [
                       ShimmerSweep(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 280),
-                          width: 36,
-                          height: 36,
+                          width: 38,
+                          height: 38,
                           decoration: BoxDecoration(
-                            color: primary,
-                            borderRadius: BorderRadius.circular(10),
+                            gradient: LinearGradient(
+                              colors: [primary, AppStatusColors.pink],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: primary.withAlpha(75),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
                           ),
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 240),
@@ -334,7 +367,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                               isLocked ? 'StudyPrep • Locked' : 'StudyPrep',
                               style: const TextStyle(
                                 fontSize: 18,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                                 letterSpacing: -0.3,
                               ),
                             ),
@@ -346,7 +379,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w600,
                                 color: palette.textSecondary,
                               ),
                             ),
@@ -356,15 +389,18 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     ],
                   ),
                   actions: [
-                    IconButton(
+                    _appBarActionPill(
                       tooltip: 'Meet the Developers',
+                      icon: Icons.code_rounded,
+                      color: AppStatusColors.violet,
                       onPressed: _openDevelopersSpace,
-                      icon: const Icon(Icons.code_rounded),
                     ),
-                    IconButton(
+                    const SizedBox(width: 6),
+                    _appBarActionPill(
                       tooltip: 'Theme: ${s.themeModeLabel} (tap to switch)',
+                      color: AppStatusColors.warning,
                       onPressed: s.cycleThemeMode,
-                      icon: AnimatedSwitcher(
+                      customIcon: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 280),
                         transitionBuilder: (child, anim) {
                           return RotationTransition(
@@ -376,15 +412,19 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         child: Icon(
                           _themeIconForMode(s.themeModeIndex),
                           key: ValueKey<int>(s.themeModeIndex),
+                          color: AppStatusColors.warning,
+                          size: 19,
                         ),
                       ),
                     ),
-                    IconButton(
+                    const SizedBox(width: 6),
+                    _appBarActionPill(
                       tooltip: 'Customization Studio',
+                      icon: Icons.tune_rounded,
+                      color: primary,
                       onPressed: _openCustomizationStudio,
-                      icon: const Icon(Icons.tune_rounded),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 12),
                   ],
                 ),
                 body: useTabletRail
@@ -393,17 +433,32 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                           NavigationRail(
                             selectedIndex: _currentIndex,
                             onDestinationSelected: _goToTab,
-                            backgroundColor: palette.surface,
-                            indicatorColor:
-                                primary.withAlpha(s.isDarkOrAmoled ? 64 : 32),
+                            backgroundColor: s.isDarkOrAmoled
+                                ? const Color(0xEC101730)
+                                : Colors.white.withAlpha(232),
+                            indicatorColor: activeTabColor
+                                .withAlpha(s.isDarkOrAmoled ? 78 : 38),
                             labelType: NavigationRailLabelType.all,
+                            selectedLabelTextStyle: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: activeTabColor,
+                            ),
+                            unselectedLabelTextStyle: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textSecondary,
+                            ),
                             destinations: _sections
                                 .map(
                                   (section) => NavigationRailDestination(
-                                    icon: Icon(section.icon),
+                                    icon: Icon(
+                                      section.icon,
+                                      color: palette.textSecondary,
+                                    ),
                                     selectedIcon: Icon(
                                       section.selectedIcon,
-                                      color: primary,
+                                      color: section.tint,
                                     ),
                                     label: Text(section.label),
                                   ),
@@ -420,13 +475,18 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     : NavigationBar(
                         selectedIndex: _currentIndex,
                         onDestinationSelected: _goToTab,
+                        indicatorColor: activeTabColor
+                            .withAlpha(s.isDarkOrAmoled ? 78 : 38),
                         destinations: _sections
                             .map(
                               (section) => NavigationDestination(
-                                icon: Icon(section.icon),
+                                icon: Icon(
+                                  section.icon,
+                                  color: palette.textSecondary,
+                                ),
                                 selectedIcon: Icon(
                                   section.selectedIcon,
-                                  color: primary,
+                                  color: section.tint,
                                 ),
                                 label: section.label,
                               ),
@@ -438,6 +498,33 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           ),
         );
       },
+    );
+  }
+
+  Widget _appBarActionPill({
+    required String tooltip,
+    required Color color,
+    required VoidCallback onPressed,
+    IconData? icon,
+    Widget? customIcon,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: 36,
+          height: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: color.withAlpha(26),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withAlpha(55)),
+          ),
+          child: customIcon ?? Icon(icon, color: color, size: 19),
+        ),
+      ),
     );
   }
 }
