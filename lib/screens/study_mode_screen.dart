@@ -4,6 +4,7 @@ import 'package:studyprep/models/assessment_models.dart';
 import 'package:studyprep/models/planner_models.dart';
 import 'package:studyprep/models/syllabus_models.dart';
 import 'package:studyprep/services/focus_guard_service.dart';
+import 'package:studyprep/widgets/study_animations.dart';
 import 'post_study_test_screen.dart';
 
 class StudyModeScreen extends StatefulWidget {
@@ -41,7 +42,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   int _breakEndMillis = 0;
   String _activeTag = 'Deep Focus';
 
-  /// Unique passcode set fresh for the current Study Mode session.
   String _activeSessionPasscode = '';
   int _wrongPasscodeAttempts = 0;
 
@@ -300,10 +300,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     });
   }
 
-  // ==========================================================================
-  // ALWAYS-NEW SESSION PASSCODE DIALOG (REQUIRED TO ENTER STUDY MODE)
-  // ==========================================================================
-
   Future<String?> _showCreateSessionPasscodeDialog() async {
     final TextEditingController passCtrl = TextEditingController();
     final TextEditingController confirmCtrl = TextEditingController();
@@ -454,10 +450,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     return createdPasscode;
   }
 
-  // ==========================================================================
-  // VERIFY PASSCODE DIALOG (REQUIRED TO UNLOCK & END STUDY MODE EARLY)
-  // ==========================================================================
-
   Future<void> _requestPasscodeToUnlockAndStop() async {
     final TextEditingController inputCtrl = TextEditingController();
     bool obscure = true;
@@ -593,7 +585,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         if (!proceed) return;
       }
 
-      // ALWAYS ask for a brand-new passcode whenever entering Study Mode!
       final String? newPasscode = await _showCreateSessionPasscodeDialog();
       if (newPasscode == null || newPasscode.isEmpty || !mounted) return;
       sessionPasscode = newPasscode;
@@ -1365,6 +1356,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   Widget _buildActiveFocusCockpit(BuildContext context) {
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
+    final Color activeColor = _isBreakPhase ? Colors.teal : primary;
     final targetEnd = _isBreakPhase ? _breakEndMillis : _status.endTimeMillis;
     final totalMs =
         (_isBreakPhase ? _config.breakMinutes : _plannedMinutes) * 60 * 1000;
@@ -1385,12 +1377,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: (_isBreakPhase ? Colors.teal : primary)
-                      .withValues(alpha: 0.12),
+                  color: activeColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: (_isBreakPhase ? Colors.teal : primary)
-                        .withValues(alpha: 0.35),
+                    color: activeColor.withValues(alpha: 0.35),
                   ),
                 ),
                 child: Wrap(
@@ -1406,7 +1396,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                           _isBreakPhase
                               ? Icons.coffee_rounded
                               : Icons.lock_rounded,
-                          color: _isBreakPhase ? Colors.teal : primary,
+                          color: activeColor,
                         ),
                         const SizedBox(width: 10),
                         Column(
@@ -1481,58 +1471,44 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: 255,
-                height: 255,
-                child: Stack(
-                  alignment: Alignment.center,
+              const SizedBox(height: 22),
+
+              // Breathing Glowing Aura + Orbiting Spark Focus Ring!
+              BreathingFocusRing(
+                progress: progress.clamp(0.0, 1.0),
+                color: activeColor,
+                size: 280,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      width: 245,
-                      height: 245,
-                      child: CircularProgressIndicator(
-                        value: progress.clamp(0.0, 1.0),
-                        strokeWidth: 14,
-                        backgroundColor: primary.withValues(alpha: 0.14),
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          _isBreakPhase ? Colors.teal : primary,
-                        ),
+                    Text(
+                      _isBreakPhase ? 'RECHARGE BREAK' : 'PASSCODE LOCKED',
+                      style: TextStyle(
+                        fontSize: 12,
+                        letterSpacing: 1.5,
+                        fontWeight: FontWeight.w700,
+                        color: theme.hintColor,
                       ),
                     ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _isBreakPhase ? 'RECHARGE BREAK' : 'PASSCODE LOCKED',
-                          style: TextStyle(
-                            fontSize: 12,
-                            letterSpacing: 1.5,
-                            fontWeight: FontWeight.w700,
-                            color: theme.hintColor,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _formatRemaining(targetEnd),
-                          style: const TextStyle(
-                            fontSize: 48,
-                            fontWeight: FontWeight.w900,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Distractions Blocked: ${_status.sessionBlockedCount}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: _status.sessionBlockedCount > 0
-                                ? Colors.orange
-                                : Colors.green,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: 8),
+                    Text(
+                      _formatRemaining(targetEnd),
+                      style: const TextStyle(
+                        fontSize: 48,
+                        fontWeight: FontWeight.w900,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Distractions Blocked: ${_status.sessionBlockedCount}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _status.sessionBlockedCount > 0
+                            ? Colors.orange
+                            : Colors.green,
+                      ),
                     ),
                   ],
                 ),
@@ -1721,27 +1697,28 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
               const SizedBox(height: 22),
 
-              // Passcode-Protected Unlock Button (Always required to end early!)
-              SizedBox(
-                width: 320,
-                height: 54,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.red,
-                    side: BorderSide(
-                      color: Colors.red.withValues(alpha: 0.55),
-                      width: 1.5,
+              SpringTapScale(
+                child: SizedBox(
+                  width: 320,
+                  height: 54,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      side: BorderSide(
+                        color: Colors.red.withValues(alpha: 0.55),
+                        width: 1.5,
+                      ),
+                      backgroundColor: Colors.red.withValues(alpha: 0.08),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
                     ),
-                    backgroundColor: Colors.red.withValues(alpha: 0.08),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+                    onPressed: _requestPasscodeToUnlockAndStop,
+                    icon: const Icon(Icons.lock_open_rounded),
+                    label: const Text(
+                      'Unlock & End Study Mode (Passcode)',
+                      style: TextStyle(fontWeight: FontWeight.w800),
                     ),
-                  ),
-                  onPressed: _requestPasscodeToUnlockAndStop,
-                  icon: const Icon(Icons.lock_open_rounded),
-                  label: const Text(
-                    'Unlock & End Study Mode (Passcode)',
-                    style: TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
@@ -2343,20 +2320,25 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         (_config.focusMinutes * 60 * 1000);
     return Column(
       children: [
-        SizedBox(
-          width: double.infinity,
-          height: 58,
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
+        SpringTapScale(
+          child: SizedBox(
+            width: double.infinity,
+            height: 58,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
               ),
-            ),
-            onPressed: () => _startStudySession(),
-            icon: const Icon(Icons.lock_rounded, size: 22),
-            label: Text(
-              'Enter Study Mode (${_config.focusMinutes}m • Ends ${_formatClockTime(endPreview)})',
-              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+              onPressed: () => _startStudySession(),
+              icon: const Icon(Icons.lock_rounded, size: 22),
+              label: Text(
+                'Enter Study Mode (${_config.focusMinutes}m • Ends ${_formatClockTime(endPreview)})',
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             ),
           ),
         ),
