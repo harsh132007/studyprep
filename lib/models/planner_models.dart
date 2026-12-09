@@ -286,10 +286,10 @@ const List<DayPlanTemplate> kBuiltInDayTemplates = [
 class PlannerRules {
   final int weekdayMinutes;
   final int weekendMinutes;
-  final int bufferPercent; // 0..35% daily safety margin
-  final int startHour; // 5..14 (e.g. 9 = 9:00 AM)
+  final int bufferPercent;
+  final int startHour;
   final PlanStrategy strategy;
-  final List<int> restWeekdays; // DateTime.monday (1) .. DateTime.sunday (7)
+  final List<int> restWeekdays;
   final bool autoInsertRevisions;
   final int revisionEveryNTasks;
   final bool syncCompletionToSyllabus;
@@ -389,8 +389,8 @@ class PlannerRules {
 /// One scheduled study task on a specific calendar date.
 class PlannedTask {
   final String id;
-  String dateKey; // YYYY-MM-DD
-  String timeSlot; // e.g., "09:00 AM"
+  String dateKey;
+  String timeSlot;
   String subjectName;
   String chapterTitle;
   String title;
@@ -403,7 +403,6 @@ class PlannedTask {
   String notes;
   List<TaskSubItem> checklist;
 
-  // Optional links back to Syllabus items
   String? subjectId;
   String? chapterId;
   String? topicId;
@@ -530,7 +529,6 @@ class _CandidateTopic {
   });
 }
 
-/// Formats any DateTime as a stable YYYY-MM-DD key.
 String dateToKey(DateTime date) {
   final String y = date.year.toString().padLeft(4, '0');
   final String m = date.month.toString().padLeft(2, '0');
@@ -538,7 +536,6 @@ String dateToKey(DateTime date) {
   return '$y-$m-$d';
 }
 
-/// Parses a YYYY-MM-DD key back into a local midnight DateTime.
 DateTime keyToDate(String key) {
   final List<String> parts = key.split('-');
   if (parts.length != 3) {
@@ -551,7 +548,6 @@ DateTime keyToDate(String key) {
   return DateTime(y, m, d);
 }
 
-/// Converts minutes-from-midnight (e.g., 540) into "09:00 AM".
 String formatClockFromMinutes(int minutesFromMidnight) {
   final int clamped = minutesFromMidnight % (24 * 60);
   final int hour24 = clamped ~/ 60;
@@ -561,7 +557,6 @@ String formatClockFromMinutes(int minutesFromMidnight) {
   return '${hour12.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')} $period';
 }
 
-/// Central controller for Smart Study Planning, Templates, Burnout Mode & Offline Persistence.
 class PlannerController extends ChangeNotifier {
   static const String _kPlannerStorageKey = 'sp_planner_data_v1';
 
@@ -586,8 +581,6 @@ class PlannerController extends ChangeNotifier {
         ...kBuiltInDayTemplates,
         ...customTemplates,
       ];
-
-  // ---- QUERY GETTERS ----
 
   List<PlannedTask> tasksForDate(DateTime date) {
     final String key = dateToKey(date);
@@ -688,8 +681,6 @@ class PlannerController extends ChangeNotifier {
     );
   }
 
-  // ---- LOAD & SAVE ----
-
   Future<void> load({
     required SyllabusController syllabus,
     required DateTime examDate,
@@ -718,7 +709,12 @@ class PlannerController extends ChangeNotifier {
             .map(DayPlanTemplate.fromJson)
             .toList();
       } else {
-        if (syllabus.totalTopics > 0) {
+        if (syllabus.roadmapByDay.isNotEmpty) {
+          syncFromSyllabusRoadmap(
+            syllabus: syllabus,
+            keepManualTasks: true,
+          );
+        } else if (syllabus.totalTopics > 0) {
           generateSmartPlan(
             syllabus: syllabus,
             examDate: examDate,
@@ -744,15 +740,11 @@ class PlannerController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  // ---- RULES UPDATE ----
-
   void updateRules(PlannerRules newRules) {
     rules = newRules;
     notifyListeners();
     _save();
   }
-
-  // ---- TASK CRUD ----
 
   void addTask({
     required DateTime date,
@@ -955,9 +947,6 @@ class PlannerController extends ChangeNotifier {
     }
   }
 
-  // ---- POWER TOOLS: REORDER, REFLOW, DUPLICATE, COPY DAY, LIGHTEN DAY ----
-
-  /// Moves a session earlier or later within the same day and auto-reflows time slots.
   void reorderTaskOnDate(DateTime date, String taskId, bool moveUp) {
     final String key = dateToKey(date);
     final List<int> indices = [];
@@ -978,7 +967,6 @@ class PlannerController extends ChangeNotifier {
     reflowTimeSlotsForDate(date);
   }
 
-  /// Recalculates clean sequential clock slots (with 15m breaks) for all tasks on a date.
   void reflowTimeSlotsForDate(DateTime date) {
     final String key = dateToKey(date);
     int cursorMinutes = rules.startHour * 60;
@@ -991,7 +979,6 @@ class PlannerController extends ChangeNotifier {
     _save();
   }
 
-  /// Duplicates a single task onto another date.
   void duplicateTaskToDate(String taskId, DateTime targetDate) {
     PlannedTask? source;
     for (final PlannedTask t in tasks) {
@@ -1033,7 +1020,6 @@ class PlannerController extends ChangeNotifier {
     _save();
   }
 
-  /// Copies an entire day's schedule to another date (e.g., Tomorrow).
   int copyDayTasksToDate(DateTime fromDate, DateTime toDate) {
     final List<PlannedTask> sourceList = tasksForDate(fromDate);
     if (sourceList.isEmpty) return 0;
@@ -1068,15 +1054,11 @@ class PlannerController extends ChangeNotifier {
     return sourceList.length;
   }
 
-  /// "Low-Energy / Lighten Day" Rescue:
-  /// Keeps your top highest-priority sessions on [date] and pushes lower-priority
-  /// unfinished sessions cleanly onto lighter upcoming study days!
   int lightenDay(DateTime date) {
     final List<PlannedTask> pending =
         tasksForDate(date).where((t) => !t.isCompleted).toList();
     if (pending.length <= 1) return 0;
 
-    // Sort lowest priority & longest duration first so those move out first
     final List<PlannedTask> candidatesToMove = List<PlannedTask>.from(pending)
       ..sort((a, b) {
         final int prioCmp = a.priority.index.compareTo(b.priority.index);
@@ -1084,7 +1066,8 @@ class PlannerController extends ChangeNotifier {
         return b.durationMinutes.compareTo(a.durationMinutes);
       });
 
-    final int moveTargetCount = (pending.length / 2).ceil().clamp(1, pending.length - 1);
+    final int moveTargetCount =
+        (pending.length / 2).ceil().clamp(1, pending.length - 1);
     final List<PlannedTask> toMove =
         candidatesToMove.take(moveTargetCount).toList();
 
@@ -1129,8 +1112,6 @@ class PlannerController extends ChangeNotifier {
     notifyListeners();
     _save();
   }
-
-  // ---- TEMPLATES ENGINE ----
 
   int applyTemplateToDate(
     DayPlanTemplate template,
@@ -1273,7 +1254,140 @@ class PlannerController extends ChangeNotifier {
     return missed.length;
   }
 
-  // ---- SMART AUTO-PLANNER ENGINE ----
+  /// Directly imports the Day-by-Day Roadmap from SyllabusController into the Planner calendar,
+  /// including Phase 1 (Core Coverage), Phase 2 (Revision), and Phase 3 (PYQs & Mocks).
+  int syncFromSyllabusRoadmap({
+    required SyllabusController syllabus,
+    bool keepManualTasks = true,
+  }) {
+    final Map<int, List<RoadmapTopicSlot>> roadmap = syllabus.roadmapByDay;
+    if (roadmap.isEmpty) return 0;
+
+    final String tKey = todayKey;
+    tasks.removeWhere((t) {
+      if (t.isCompleted) return false;
+      if (t.dateKey.compareTo(tKey) < 0) return false;
+      if (keepManualTasks && !t.isAutoGenerated) return false;
+      return true;
+    });
+
+    final SyllabusPlanMeta meta = syllabus.planMeta;
+    final DateTime rawStart = meta.startDate;
+    final DateTime start = DateTime(rawStart.year, rawStart.month, rawStart.day);
+    final int totalDays = meta.targetDays < 1 ? 1 : meta.targetDays;
+    final int covDays = meta.coverageDays;
+    final int revDays = meta.revisionDays;
+    final String examLabel =
+        meta.boardOrExam.isNotEmpty ? meta.boardOrExam : 'Exam';
+
+    int addedCount = 0;
+    final Set<String> touchedKeys = {};
+
+    for (int dayNum = 1; dayNum <= totalDays; dayNum++) {
+      final DateTime dayDate = start.add(Duration(days: dayNum - 1));
+      final String dKey = dateToKey(dayDate);
+
+      if (dayNum <= covDays) {
+        final List<RoadmapTopicSlot> slots = roadmap[dayNum] ?? [];
+        for (final RoadmapTopicSlot sl in slots) {
+          if (sl.topic.status == TopicStatus.completed) continue;
+          final TaskPriority prio =
+              (sl.topic.isWeak || sl.topic.weightage == PriorityLevel.high)
+                  ? TaskPriority.high
+                  : (sl.topic.weightage == PriorityLevel.low
+                      ? TaskPriority.low
+                      : TaskPriority.medium);
+
+          final List<TaskSubItem> subChecks = sl.topic.subtopics
+              .where((s) => !s.isCompleted)
+              .take(5)
+              .map((s) => TaskSubItem(id: _nextId('sub'), title: s.title))
+              .toList();
+
+          tasks.add(
+            PlannedTask(
+              id: _nextId(),
+              dateKey: dKey,
+              timeSlot: formatClockFromMinutes(rules.startHour * 60),
+              subjectName: sl.subject.name,
+              chapterTitle: sl.chapter.title,
+              title: sl.topic.title,
+              durationMinutes: sl.topic.estimatedMinutes.clamp(15, 240),
+              colorIndex: sl.subject.colorIndex,
+              taskType: PlanTaskType.study,
+              priority: prio,
+              isCompleted: false,
+              isAutoGenerated: true,
+              notes: sl.topic.notes.isNotEmpty
+                  ? sl.topic.notes
+                  : 'Synced from Day $dayNum of your $examLabel Roadmap.',
+              checklist: subChecks,
+              subjectId: sl.subject.id,
+              chapterId: sl.chapter.id,
+              topicId: sl.topic.id,
+            ),
+          );
+          touchedKeys.add(dKey);
+          addedCount++;
+        }
+      } else if (dayNum <= covDays + revDays) {
+        tasks.add(
+          PlannedTask(
+            id: _nextId(),
+            dateKey: dKey,
+            timeSlot: formatClockFromMinutes(rules.startHour * 60),
+            subjectName: 'Revision',
+            chapterTitle: '$examLabel • Phase 2',
+            title: 'Weak Topics & Active Recall Revision (Day $dayNum)',
+            durationMinutes: 60,
+            colorIndex: 2,
+            taskType: PlanTaskType.revision,
+            priority: TaskPriority.high,
+            isCompleted: false,
+            isAutoGenerated: true,
+            notes:
+                'Revise flagged weak chapters, formulas, and incomplete PYQ/Revised stages.',
+          ),
+        );
+        touchedKeys.add(dKey);
+        addedCount++;
+      } else {
+        tasks.add(
+          PlannedTask(
+            id: _nextId(),
+            dateKey: dKey,
+            timeSlot: formatClockFromMinutes(rules.startHour * 60),
+            subjectName: 'Mock Exam',
+            chapterTitle: '$examLabel • Phase 3',
+            title: 'Full Timed PYQ / Mock Test Sprint (Day $dayNum)',
+            durationMinutes: 90,
+            colorIndex: 6,
+            taskType: PlanTaskType.mockTest,
+            priority: TaskPriority.high,
+            isCompleted: false,
+            isAutoGenerated: true,
+            notes:
+                'Attempt strictly timed paper under exam conditions & analyze every mistake.',
+          ),
+        );
+        touchedKeys.add(dKey);
+        addedCount++;
+      }
+    }
+
+    for (final String key in touchedKeys) {
+      int cursorMinutes = rules.startHour * 60;
+      for (final PlannedTask t in tasks) {
+        if (t.dateKey != key) continue;
+        t.timeSlot = formatClockFromMinutes(cursorMinutes);
+        cursorMinutes += t.durationMinutes + 15;
+      }
+    }
+
+    notifyListeners();
+    _save();
+    return addedCount;
+  }
 
   int generateSmartPlan({
     required SyllabusController syllabus,
