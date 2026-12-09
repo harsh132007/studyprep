@@ -41,8 +41,9 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   int _breakEndMillis = 0;
   String _activeTag = 'Deep Focus';
 
-  Timer? _holdTimer;
-  double _holdProgress = 0.0;
+  /// Unique passcode set fresh for the current Study Mode session.
+  String _activeSessionPasscode = '';
+  int _wrongPasscodeAttempts = 0;
 
   final List<String> _quickTags = const [
     'Deep Focus',
@@ -75,7 +76,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _sessionStore.removeListener(_onSessionStoreChanged);
     _tickTimer?.cancel();
-    _holdTimer?.cancel();
     _doubtController.dispose();
     FocusGuardService.setKeepScreenOn(false);
     FocusGuardService.stopAmbientSound();
@@ -136,6 +136,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           config.focusMinutes;
       _currentCycle = (activeMeta['currentCycle'] as num?)?.toInt() ?? 1;
       _activeTag = (activeMeta['tag'] ?? config.lastTag).toString();
+      _activeSessionPasscode = (activeMeta['sessionPasscode'] ?? '').toString();
       if (activeMeta['linkedTarget'] is Map) {
         _linkedTarget = StudyFocusTarget.fromJson(
           Map<String, dynamic>.from(activeMeta['linkedTarget'] as Map),
@@ -143,6 +144,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       }
 
       if (status.isActive) {
+        _sessionStore.setStudyLocked(true);
         FocusGuardService.setKeepScreenOn(config.keepScreenOn);
         if (config.ambientSoundMode > 0) {
           FocusGuardService.startAmbientSound(config.ambientSoundMode);
@@ -154,10 +156,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     } else if (status.isActive) {
       _sessionStartMillis = DateTime.now().millisecondsSinceEpoch;
       _plannedMinutes = config.focusMinutes;
+      _sessionStore.setStudyLocked(true);
       FocusGuardService.setKeepScreenOn(config.keepScreenOn);
       _startTickLoop();
-    } else if (_sessionStore.pendingTarget != null) {
-      _consumeIncomingTarget();
+    } else {
+      _sessionStore.setStudyLocked(false);
+      if (_sessionStore.pendingTarget != null) {
+        _consumeIncomingTarget();
+      }
     }
   }
 
@@ -180,6 +186,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     FocusGuardStatus status,
   ) async {
     _tickTimer?.cancel();
+    _sessionStore.setStudyLocked(false);
     FocusGuardService.setKeepScreenOn(false);
     FocusGuardService.stopAmbientSound();
     if (_config.playCompletionChime) {
@@ -218,6 +225,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     setState(() {
       _isBreakPhase = false;
       _linkedTarget = null;
+      _activeSessionPasscode = '';
+      _wrongPasscodeAttempts = 0;
     });
 
     await _launchPostStudyFlow(
@@ -291,17 +300,289 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     });
   }
 
+  // ==========================================================================
+  // ALWAYS-NEW SESSION PASSCODE DIALOG (REQUIRED TO ENTER STUDY MODE)
+  // ==========================================================================
+
+  Future<String?> _showCreateSessionPasscodeDialog() async {
+    final TextEditingController passCtrl = TextEditingController();
+    final TextEditingController confirmCtrl = TextEditingController();
+    bool obscurePass = true;
+    String? errMsg;
+
+    final String? createdPasscode = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final Color primary = Theme.of(ctx).colorScheme.primary;
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+            ),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(Icons.lock_rounded, color: primary, size: 22),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Set New Study Passcode',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Create a new passcode for this session. Study Mode will stay locked and cannot be ended or minimized without entering this passcode (until the timer finishes).',
+                      style: TextStyle(fontSize: 13, height: 1.4),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: passCtrl,
+                      autofocus: true,
+                      obscureText: obscurePass,
+                      keyboardType: TextInputType.visiblePassword,
+                      decoration: InputDecoration(
+                        labelText: 'New Passcode (min 4 characters)',
+                        hintText: 'e.g., 4829 or focus2026',
+                        prefixIcon: const Icon(Icons.pin_rounded),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscurePass
+                                ? Icons.visibility_off_rounded
+                                : Icons.visibility_rounded,
+                          ),
+                          onPressed: () => setDialogState(
+                              () => obscurePass = !obscurePass),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: confirmCtrl,
+                      obscureText: obscurePass,
+                      keyboardType: TextInputType.visiblePassword,
+                      decoration: const InputDecoration(
+                        labelText: 'Confirm New Passcode',
+                        hintText: 'Re-enter passcode',
+                        prefixIcon: Icon(Icons.verified_user_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.tips_and_updates_rounded, size: 17),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Pro Tip: Ask a parent or friend to type this passcode for unbreakable focus! Study Mode still unlocks automatically at 00:00.',
+                              style: TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (errMsg != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        errMsg!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, null),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  final String p1 = passCtrl.text.trim();
+                  final String p2 = confirmCtrl.text.trim();
+                  if (p1.length < 4) {
+                    setDialogState(() {
+                      errMsg = 'Passcode must be at least 4 characters long.';
+                    });
+                    return;
+                  }
+                  if (p1 != p2) {
+                    setDialogState(() {
+                      errMsg = 'Passcodes do not match. Please check again.';
+                    });
+                    return;
+                  }
+                  Navigator.pop(ctx, p1);
+                },
+                icon: const Icon(Icons.lock_rounded, size: 18),
+                label: const Text('Lock & Start Study'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    passCtrl.dispose();
+    confirmCtrl.dispose();
+    return createdPasscode;
+  }
+
+  // ==========================================================================
+  // VERIFY PASSCODE DIALOG (REQUIRED TO UNLOCK & END STUDY MODE EARLY)
+  // ==========================================================================
+
+  Future<void> _requestPasscodeToUnlockAndStop() async {
+    final TextEditingController inputCtrl = TextEditingController();
+    bool obscure = true;
+    String? errMsg;
+
+    final bool? unlocked = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.lock_open_rounded, color: Colors.red),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Enter Passcode to Unlock',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 400,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Study Mode cannot be ended or minimized without the session passcode you set when entering.',
+                    style: TextStyle(fontSize: 13, height: 1.4),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: inputCtrl,
+                    autofocus: true,
+                    obscureText: obscure,
+                    keyboardType: TextInputType.visiblePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Session Passcode',
+                      prefixIcon: const Icon(Icons.key_rounded),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscure
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded,
+                        ),
+                        onPressed: () =>
+                            setDialogState(() => obscure = !obscure),
+                      ),
+                    ),
+                  ),
+                  if (errMsg != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        errMsg!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Stay Focused'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: () {
+                  final String attempt = inputCtrl.text.trim();
+                  if (_activeSessionPasscode.isNotEmpty &&
+                      attempt == _activeSessionPasscode) {
+                    Navigator.pop(ctx, true);
+                  } else {
+                    setState(() => _wrongPasscodeAttempts += 1);
+                    setDialogState(() {
+                      errMsg =
+                          'Incorrect passcode! Stay focused — unlock blocked (Attempt #$_wrongPasscodeAttempts).';
+                    });
+                    inputCtrl.clear();
+                  }
+                },
+                icon: const Icon(Icons.lock_open_rounded, size: 18),
+                label: const Text('Unlock & End'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    inputCtrl.dispose();
+    if (unlocked == true) {
+      await _stopSessionEarly();
+    }
+  }
+
   Future<void> _startStudySession({bool isNextCycle = false}) async {
     final freshStatus = await FocusGuardService.getStatus();
     if (!mounted) return;
     setState(() => _status = freshStatus);
 
+    String sessionPasscode = _activeSessionPasscode;
+
     if (!isNextCycle) {
       final missingDnd = _config.autoDnd && !freshStatus.dndGranted;
-      final missingOverlay =
-          _config.enableAppBlocker && !freshStatus.overlayGranted;
-      final missingUsage =
-          _config.enableAppBlocker && !freshStatus.usageStatsGranted;
+      final missingOverlay = !freshStatus.overlayGranted;
+      final missingUsage = !freshStatus.usageStatsGranted;
 
       if (missingDnd || missingOverlay || missingUsage) {
         final proceed = await _showPermissionsRequiredDialog(
@@ -311,6 +592,11 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         );
         if (!proceed) return;
       }
+
+      // ALWAYS ask for a brand-new passcode whenever entering Study Mode!
+      final String? newPasscode = await _showCreateSessionPasscodeDialog();
+      if (newPasscode == null || newPasscode.isEmpty || !mounted) return;
+      sessionPasscode = newPasscode;
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -321,10 +607,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       endTimeMillis: endTimeMillis,
       enableDnd: _config.autoDnd,
       dndLevel: _config.dndLevel,
-      enableBlocker: _config.enableAppBlocker,
+      enableBlocker: true,
       allowedPackages: _config.allowedPackages,
+      passcodeLocked: true,
     );
 
+    _sessionStore.setStudyLocked(true);
     FocusGuardService.setKeepScreenOn(_config.keepScreenOn);
     if (_config.ambientSoundMode > 0) {
       FocusGuardService.startAmbientSound(_config.ambientSoundMode);
@@ -336,6 +624,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       'plannedMinutes': _config.focusMinutes,
       'currentCycle': cycle,
       'tag': _activeTag,
+      'sessionPasscode': sessionPasscode,
       if (_linkedTarget != null) 'linkedTarget': _linkedTarget!.toJson(),
     });
 
@@ -348,6 +637,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       _plannedMinutes = _config.focusMinutes;
       _currentCycle = cycle;
       _isBreakPhase = false;
+      _activeSessionPasscode = sessionPasscode;
+      _wrongPasscodeAttempts = 0;
     });
 
     _startTickLoop();
@@ -356,8 +647,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       SnackBar(
         content: Text(
           _linkedTarget != null
-              ? 'Study Mode Active for "${_linkedTarget!.displayTitle}" until ${_formatClockTime(endTimeMillis)}.'
-              : 'Study Mode Active! Auto-DND & Dual-Engine Blocker armed until ${_formatClockTime(endTimeMillis)}.',
+              ? '🔒 Passcode Locked for "${_linkedTarget!.displayTitle}" until ${_formatClockTime(endTimeMillis)}.'
+              : '🔒 Passcode Locked! Study Mode cannot be ended or minimized without your passcode until ${_formatClockTime(endTimeMillis)}.',
         ),
         behavior: SnackBarBehavior.floating,
       ),
@@ -412,21 +703,27 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           endTimeMillis: _breakEndMillis,
           enableDnd: _config.autoDnd,
           dndLevel: _config.dndLevel,
-          enableBlocker: _config.enableAppBlocker,
+          enableBlocker: true,
           allowedPackages: _config.allowedPackages,
+          passcodeLocked: true,
         );
       }
       _startTickLoop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Cycle $_currentCycle complete! Enjoy a ${_config.breakMinutes}m break — DND & Blocker turned OFF.',
+            'Cycle $_currentCycle complete! Enjoy a ${_config.breakMinutes}m break.',
           ),
           behavior: SnackBarBehavior.floating,
         ),
       );
     } else {
-      setState(() => _linkedTarget = null);
+      _sessionStore.setStudyLocked(false);
+      setState(() {
+        _linkedTarget = null;
+        _activeSessionPasscode = '';
+        _wrongPasscodeAttempts = 0;
+      });
       await _launchPostStudyFlow(
         record: record,
         target: finishedTarget,
@@ -691,6 +988,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
   Future<void> _stopSessionEarly() async {
     _tickTimer?.cancel();
+    _sessionStore.setStudyLocked(false);
     FocusGuardService.setKeepScreenOn(false);
     FocusGuardService.stopAmbientSound();
 
@@ -726,13 +1024,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     setState(() {
       _status = freshStatus;
       _isBreakPhase = false;
-      _holdProgress = 0.0;
+      _activeSessionPasscode = '';
+      _wrongPasscodeAttempts = 0;
     });
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-            'Study Mode stopped. DND & App Blocker turned OFF automatically.'),
+            'Passcode verified! Study Mode, DND & App Blocker turned OFF.'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -769,7 +1068,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             children: [
               Icon(Icons.shield_outlined),
               SizedBox(width: 10),
-              Expanded(child: Text('Enable HyperOS-Proof Focus Guard')),
+              Expanded(child: Text('Enable HyperOS-Proof Passcode Lock')),
             ],
           ),
           content: SingleChildScrollView(
@@ -778,7 +1077,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Grant these one-time permissions so Study Mode blocks non-selected apps and minimizing every single session:',
+                  'Grant these one-time permissions so Passcode Lock blocks minimizing and non-selected apps every single session:',
                 ),
                 const SizedBox(height: 14),
                 if (missingDnd)
@@ -798,7 +1097,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     leading: const Icon(Icons.layers_rounded),
                     title: const Text('2. Display Over Other Apps'),
                     subtitle: const Text(
-                        'Draws the Lock Shield & snaps StudyPrep back.'),
+                        'Draws the Passcode Lock Shield & prevents minimizing.'),
                     trailing: FilledButton.tonal(
                       onPressed: () => FocusGuardService.openOverlaySettings(),
                       child: const Text('Grant'),
@@ -810,7 +1109,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     leading: const Icon(Icons.data_usage_rounded),
                     title: const Text('3. Usage Access (App Monitor)'),
                     subtitle: const Text(
-                        'Never gets killed by Xiaomi HyperOS between sessions!'),
+                        'Ensures Passcode Lock never stops on HyperOS/Android!'),
                     trailing: FilledButton.tonal(
                       onPressed: () =>
                           FocusGuardService.openUsageAccessSettings(),
@@ -827,7 +1126,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Start Anyway'),
+              child: const Text('Continue'),
             ),
           ],
         );
@@ -1018,27 +1317,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     );
   }
 
-  void _startHoldToExit() {
-    _holdTimer?.cancel();
-    setState(() => _holdProgress = 0.0);
-    _holdTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
-      setState(() {
-        _holdProgress += 0.025;
-      });
-      if (_holdProgress >= 1.0) {
-        timer.cancel();
-        _stopSessionEarly();
-      }
-    });
-  }
-
-  void _cancelHoldToExit() {
-    _holdTimer?.cancel();
-    if (_holdProgress > 0) {
-      setState(() => _holdProgress = 0.0);
-    }
-  }
-
   String _formatRemaining(int endMillis) {
     final diffSec =
         ((endMillis - DateTime.now().millisecondsSinceEpoch) / 1000).ceil();
@@ -1127,7 +1405,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                         Icon(
                           _isBreakPhase
                               ? Icons.coffee_rounded
-                              : Icons.verified_user_rounded,
+                              : Icons.lock_rounded,
                           color: _isBreakPhase ? Colors.teal : primary,
                         ),
                         const SizedBox(width: 10),
@@ -1139,14 +1417,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                                   ? 'Pomodoro Break (Cycle $_currentCycle/${_config.pomodoroCycles})'
                                   : (_linkedTarget != null
                                       ? 'Studying: ${_linkedTarget!.displayTitle}'
-                                      : 'Study Mode Guard Active • $_activeTag'),
+                                      : 'Passcode Locked • $_activeTag'),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 15,
                               ),
                             ),
                             Text(
-                              'Auto-turns OFF at ${_formatClockTime(targetEnd)}',
+                              'Auto-unlocks at ${_formatClockTime(targetEnd)}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: theme.hintColor,
@@ -1159,6 +1437,17 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     Wrap(
                       spacing: 8,
                       children: [
+                        const Chip(
+                          avatar: Icon(
+                            Icons.lock_rounded,
+                            size: 16,
+                            color: Colors.amber,
+                          ),
+                          label: Text(
+                            'Passcode Lock ON',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
                         Chip(
                           avatar: Icon(
                             Icons.do_not_disturb_on,
@@ -1178,14 +1467,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                           avatar: Icon(
                             Icons.app_blocking,
                             size: 16,
-                            color: _status.enableBlocker && !_isBreakPhase
-                                ? Colors.green
-                                : Colors.grey,
+                            color: !_isBreakPhase ? Colors.green : Colors.grey,
                           ),
                           label: Text(
-                            _status.enableBlocker && !_isBreakPhase
+                            !_isBreakPhase
                                 ? '${_config.allowedPackages.length} Apps Allowed'
-                                : 'Blocker Off',
+                                : 'Break',
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
@@ -1217,7 +1504,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          _isBreakPhase ? 'RECHARGE BREAK' : 'FOCUS LOCKED',
+                          _isBreakPhase ? 'RECHARGE BREAK' : 'PASSCODE LOCKED',
                           style: TextStyle(
                             fontSize: 12,
                             letterSpacing: 1.5,
@@ -1252,7 +1539,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ),
               const SizedBox(height: 20),
 
-              // Live Offline Ambient Sound Switcher (inside active focus!)
               if (!_isBreakPhase) ...[
                 Card(
                   elevation: 0,
@@ -1299,7 +1585,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 const SizedBox(height: 14),
               ],
 
-              // Allowed Apps Quick Dock
               if (_config.allowedPackages.isNotEmpty && !_isBreakPhase) ...[
                 Card(
                   elevation: 0,
@@ -1344,7 +1629,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 const SizedBox(height: 14),
               ],
 
-              // Quick Doubt Scratchpad
               Card(
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -1420,7 +1704,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                                 ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.close_rounded, size: 16),
+                                  icon:
+                                      const Icon(Icons.close_rounded, size: 16),
                                   onPressed: () =>
                                       _sessionStore.deleteDoubt(d.id),
                                 ),
@@ -1434,68 +1719,38 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ),
               ),
 
-              const SizedBox(height: 20),
-              if (_config.strictHoldToExit && !_isBreakPhase)
-                GestureDetector(
-                  onTapDown: (_) => _startHoldToExit(),
-                  onTapUp: (_) => _cancelHoldToExit(),
-                  onTapCancel: _cancelHoldToExit,
-                  child: Container(
-                    width: 280,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 16,
-                      horizontal: 20,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: Colors.red.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.lock_open_rounded, color: Colors.red),
-                            SizedBox(width: 8),
-                            Text(
-                              'Hold 2s to End Early',
-                              style: TextStyle(
-                                color: Colors.red,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (_holdProgress > 0) ...[
-                          const SizedBox(height: 10),
-                          LinearProgressIndicator(
-                            value: _holdProgress.clamp(0.0, 1.0),
-                            color: Colors.red,
-                            backgroundColor: Colors.red.withValues(alpha: 0.2),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                )
-              else
-                OutlinedButton.icon(
+              const SizedBox(height: 22),
+
+              // Passcode-Protected Unlock Button (Always required to end early!)
+              SizedBox(
+                width: 320,
+                height: 54,
+                child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.red,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 14,
+                    side: BorderSide(
+                      color: Colors.red.withValues(alpha: 0.55),
+                      width: 1.5,
+                    ),
+                    backgroundColor: Colors.red.withValues(alpha: 0.08),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  onPressed: _stopSessionEarly,
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: Text(
-                    _isBreakPhase ? 'End Break & Stop' : 'End Study Mode Now',
+                  onPressed: _requestPasscodeToUnlockAndStop,
+                  icon: const Icon(Icons.lock_open_rounded),
+                  label: const Text(
+                    'Unlock & End Study Mode (Passcode)',
+                    style: TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Cannot be minimized or ended without your session passcode.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, color: theme.hintColor),
+              ),
             ],
           ),
         ),
@@ -1693,14 +1948,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Dual-Engine Focus Guard',
+                        'Passcode-Locked Focus Guard',
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                       Text(
-                        'HyperOS-proof Auto-DND + Strict App Blocker',
+                        'New session passcode required every time to lock & unlock',
                         style: TextStyle(fontSize: 12),
                       ),
                     ],
@@ -1769,68 +2024,56 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ),
             ],
             const Divider(height: 22),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Strict App Blocker (Selected Apps Only)',
-                style: TextStyle(fontWeight: FontWeight.w700),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: primary.withValues(alpha: 0.25)),
               ),
-              subtitle: Text(
-                _status.isBlockerReady
-                    ? 'Dual-Engine Guard Ready'
-                    : 'Grant Overlay + Usage Access below for 100% reliability',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: _status.isBlockerReady ? Colors.green : Colors.orange,
-                ),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_rounded, color: primary, size: 20),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Strict Passcode Lock Always Active: You will set a fresh passcode on Start — Study Mode cannot be ended or minimized without it.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              value: _config.enableAppBlocker,
-              onChanged: (v) =>
-                  _updateConfig(_config.copyWith(enableAppBlocker: v)),
             ),
-            if (_config.enableAppBlocker) ...[
-              _permissionRow(
-                title: 'Lock Shield (Display over other apps)',
-                subtitle: _status.overlayGranted
-                    ? 'Granted — Un-bypassable Lock Shield ready'
-                    : 'Required so StudyPrep blocks Home & other apps',
-                granted: _status.overlayGranted,
-                actionLabel: 'Grant',
-                onGrant: FocusGuardService.openOverlaySettings,
-              ),
-              _permissionRow(
-                title: 'App Monitor (Usage Access)',
-                subtitle: _status.usageStatsGranted
-                    ? 'Granted — Works every session on HyperOS!'
-                    : 'Required so blocking never stops after Session 1',
-                granted: _status.usageStatsGranted,
-                actionLabel: 'Grant',
-                onGrant: FocusGuardService.openUsageAccessSettings,
-              ),
-              _permissionRow(
-                title: 'Accessibility Booster (Optional)',
-                subtitle: _status.accessibilityConnected
-                    ? 'Live & Connected (split-screen guard active)'
-                    : 'Not connected — Primary Overlay + Usage Guard handles blocking',
-                granted: _status.accessibilityConnected,
-                actionLabel: 'Open',
-                onGrant: FocusGuardService.openAccessibilitySettings,
-              ),
-            ],
-            const SizedBox(height: 6),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Strict Lock (Hold 2s to Exit Early)',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-              ),
-              subtitle: const Text(
-                'Prevents accidental or impulsive quitting mid-session',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: _config.strictHoldToExit,
-              onChanged: (v) =>
-                  _updateConfig(_config.copyWith(strictHoldToExit: v)),
+            const SizedBox(height: 10),
+            _permissionRow(
+              title: 'Lock Shield (Display over other apps)',
+              subtitle: _status.overlayGranted
+                  ? 'Granted — Prevents minimizing without passcode'
+                  : 'Required so StudyPrep blocks Home & other apps',
+              granted: _status.overlayGranted,
+              actionLabel: 'Grant',
+              onGrant: FocusGuardService.openOverlaySettings,
+            ),
+            _permissionRow(
+              title: 'App Monitor (Usage Access)',
+              subtitle: _status.usageStatsGranted
+                  ? 'Granted — Works every session on HyperOS!'
+                  : 'Required so blocking never stops after Session 1',
+              granted: _status.usageStatsGranted,
+              actionLabel: 'Grant',
+              onGrant: FocusGuardService.openUsageAccessSettings,
+            ),
+            _permissionRow(
+              title: 'Accessibility Booster (Optional)',
+              subtitle: _status.accessibilityConnected
+                  ? 'Live & Connected (split-screen guard active)'
+                  : 'Not connected — Primary Overlay + Usage Guard handles blocking',
+              granted: _status.accessibilityConnected,
+              actionLabel: 'Open',
+              onGrant: FocusGuardService.openAccessibilitySettings,
             ),
           ],
         ),
@@ -1874,7 +2117,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ),
               ],
             ),
-
             if (pendingToday.isNotEmpty) ...[
               const SizedBox(height: 14),
               const Text(
@@ -1924,7 +2166,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 }).toList(),
               ),
             ],
-
             const SizedBox(height: 16),
             const Text(
               'Study Tag',
@@ -1984,7 +2225,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 );
               }).toList(),
             ),
-
             const Divider(height: 24),
             const Text(
               'Offline Ambient Focus Sound',
@@ -2034,7 +2274,6 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               onChanged: (v) =>
                   _updateConfig(_config.copyWith(playCompletionChime: v)),
             ),
-
             if (_config.pomodoroMode) ...[
               const Divider(height: 24),
               Row(
@@ -2114,10 +2353,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ),
             ),
             onPressed: () => _startStudySession(),
-            icon: const Icon(Icons.play_arrow_rounded, size: 28),
+            icon: const Icon(Icons.lock_rounded, size: 22),
             label: Text(
               'Enter Study Mode (${_config.focusMinutes}m • Ends ${_formatClockTime(endPreview)})',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
             ),
           ),
         ),
