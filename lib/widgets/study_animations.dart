@@ -33,6 +33,125 @@ class SmoothPageRoute<T> extends PageRouteBuilder<T> {
         );
 }
 
+/// 1B. Circular Iris Bloom Route: expands the new screen in a glowing circle
+/// radiating directly from the button you tapped (and folds back on pop).
+class CircularRevealRoute<T> extends PageRouteBuilder<T> {
+  final WidgetBuilder builder;
+  final Offset? origin;
+  final Color? ringColor;
+
+  CircularRevealRoute({
+    required this.builder,
+    this.origin,
+    this.ringColor,
+  }) : super(
+          transitionDuration: const Duration(milliseconds: 480),
+          reverseTransitionDuration: const Duration(milliseconds: 340),
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              builder(context),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            final CurvedAnimation curve = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutQuart,
+              reverseCurve: Curves.easeInCubic,
+            );
+
+            return AnimatedBuilder(
+              animation: curve,
+              builder: (context, routedChild) {
+                final double f = curve.value;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipPath(
+                      clipper: _CircularRevealClipper(
+                        fraction: f,
+                        origin: origin,
+                      ),
+                      child: routedChild,
+                    ),
+                    if (f > 0.01 && f < 0.99)
+                      IgnorePointer(
+                        child: CustomPaint(
+                          painter: _CircularRevealEdgePainter(
+                            fraction: f,
+                            origin: origin,
+                            color: ringColor ??
+                                Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+              child: child,
+            );
+          },
+        );
+}
+
+class _CircularRevealClipper extends CustomClipper<Path> {
+  final double fraction;
+  final Offset? origin;
+
+  const _CircularRevealClipper({
+    required this.fraction,
+    this.origin,
+  });
+
+  @override
+  Path getClip(Size size) {
+    if (fraction >= 0.999) {
+      return Path()..addRect(Offset.zero & size);
+    }
+    final Offset center = origin ?? Offset(size.width / 2, size.height / 2);
+    final double dx = max(center.dx, size.width - center.dx);
+    final double dy = max(center.dy, size.height - center.dy);
+    final double maxRadius = sqrt(dx * dx + dy * dy);
+    final double radius = maxRadius * fraction.clamp(0.0, 1.0);
+    return Path()..addOval(Rect.fromCircle(center: center, radius: radius));
+  }
+
+  @override
+  bool shouldReclip(covariant _CircularRevealClipper oldClipper) =>
+      oldClipper.fraction != fraction || oldClipper.origin != origin;
+}
+
+class _CircularRevealEdgePainter extends CustomPainter {
+  final double fraction;
+  final Offset? origin;
+  final Color color;
+
+  const _CircularRevealEdgePainter({
+    required this.fraction,
+    required this.origin,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset center = origin ?? Offset(size.width / 2, size.height / 2);
+    final double dx = max(center.dx, size.width - center.dx);
+    final double dy = max(center.dy, size.height - center.dy);
+    final double maxRadius = sqrt(dx * dx + dy * dy);
+    final double radius = maxRadius * fraction;
+    final double fade = (1.0 - fraction).clamp(0.0, 1.0);
+
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = color.withAlpha((fade * 140).round())
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0 + (fade * 5.0),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CircularRevealEdgePainter old) =>
+      old.fraction != fraction || old.origin != origin || old.color != color;
+}
+
 /// Global PageTransitionsBuilder so every MaterialPageRoute in the app
 /// automatically gets silky depth + parallax motion.
 class StudyPrepPageTransitionsBuilder extends PageTransitionsBuilder {
@@ -77,7 +196,6 @@ Widget _buildStudyPrepTransition({
     reverseCurve: Curves.easeInCubic,
   );
 
-  // Outgoing page subtly recedes backward when another route pushes above it.
   final Animation<double> outgoingScale = Tween<double>(
     begin: 1.0,
     end: 0.945,
@@ -87,7 +205,7 @@ Widget _buildStudyPrepTransition({
     end: 0.86,
   ).animate(exitCurve);
 
-  Widget wrappedChild = FadeTransition(
+  final Widget wrappedChild = FadeTransition(
     opacity: outgoingFade,
     child: ScaleTransition(
       scale: outgoingScale,
@@ -144,9 +262,7 @@ Widget _buildStudyPrepTransition({
   }
 }
 
-/// 2. Market-Level Vibrant Living Aurora Mesh Backdrop.
-/// Renders a colourful multi-stop gradient base + 4 slow-drifting colour orbs
-/// tailored to Light, Cosmic Dark, and Neon AMOLED modes.
+/// 2. Market-Level Vibrant Living Aurora Mesh + Floating Micro-Particles Backdrop.
 class AmbientAuraBackdrop extends StatefulWidget {
   final Color primary;
   final Color secondary;
@@ -176,7 +292,7 @@ class _AmbientAuraBackdropState extends State<AmbientAuraBackdrop>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 18),
+      duration: const Duration(seconds: 20),
     )..repeat();
   }
 
@@ -196,15 +312,15 @@ class _AmbientAuraBackdropState extends State<AmbientAuraBackdrop>
           ]
         : (widget.isDark
             ? const [
-                Color(0xFF0B1026), // Deep sapphire
-                Color(0xFF131336), // Cosmic violet
-                Color(0xFF091B2C), // Deep ocean teal
+                Color(0xFF0B1026),
+                Color(0xFF131336),
+                Color(0xFF091B2C),
               ]
             : const [
-                Color(0xFFECEBFF), // Soft iris lavender
-                Color(0xFFFFF0F6), // Blush rose cream
-                Color(0xFFE7F7FF), // Fresh sky pastel
-                Color(0xFFECFDF5), // Gentle mint whisper
+                Color(0xFFECEBFF),
+                Color(0xFFFFF0F6),
+                Color(0xFFE7F7FF),
+                Color(0xFFECFDF5),
               ]);
 
     return Stack(
@@ -225,6 +341,7 @@ class _AmbientAuraBackdropState extends State<AmbientAuraBackdrop>
                   builder: (context, _) {
                     return CustomPaint(
                       painter: _AuroraPainter(
+                        rawT: _ctrl.value,
                         t: _ctrl.value * 2 * pi,
                         primary: widget.primary,
                         secondary: widget.secondary,
@@ -245,6 +362,7 @@ class _AmbientAuraBackdropState extends State<AmbientAuraBackdrop>
 }
 
 class _AuroraPainter extends CustomPainter {
+  final double rawT;
   final double t;
   final Color primary;
   final Color secondary;
@@ -252,6 +370,7 @@ class _AuroraPainter extends CustomPainter {
   final bool isAmoled;
 
   const _AuroraPainter({
+    required this.rawT,
     required this.t,
     required this.primary,
     required this.secondary,
@@ -262,8 +381,8 @@ class _AuroraPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final double baseDim = max(size.width, size.height);
-    const Color warmPop = Color(0xFFF472B6); // Vibrant pink-coral
-    const Color goldPop = Color(0xFFFBBF24); // Warm sunlit amber
+    const Color warmPop = Color(0xFFF472B6);
+    const Color goldPop = Color(0xFFFBBF24);
 
     final int aPrimary = isAmoled ? 44 : (isDark ? 72 : 68);
     final int aSecondary = isAmoled ? 36 : (isDark ? 60 : 62);
@@ -283,7 +402,6 @@ class _AuroraPainter extends CustomPainter {
       canvas.drawCircle(center, radius, paint);
     }
 
-    // Orb 1: Brand Primary (Top-Left drift)
     drawOrb(
       Offset(
         size.width * (0.14 + 0.08 * sin(t)),
@@ -294,7 +412,6 @@ class _AuroraPainter extends CustomPainter {
       aPrimary,
     );
 
-    // Orb 2: Warm Rose/Coral (Top-Right drift)
     drawOrb(
       Offset(
         size.width * (0.88 + 0.06 * cos(t * 0.8)),
@@ -305,7 +422,6 @@ class _AuroraPainter extends CustomPainter {
       aWarm,
     );
 
-    // Orb 3: Brand Secondary Teal/Cyan (Bottom-Right drift)
     drawOrb(
       Offset(
         size.width * (0.80 + 0.08 * sin(t * 0.7 + 1.2)),
@@ -316,7 +432,6 @@ class _AuroraPainter extends CustomPainter {
       aSecondary,
     );
 
-    // Orb 4: Soft Sunlit Amber (Bottom-Left drift)
     drawOrb(
       Offset(
         size.width * (0.16 + 0.07 * cos(t * 1.1 + 2.0)),
@@ -326,19 +441,48 @@ class _AuroraPainter extends CustomPainter {
       goldPop,
       aGold,
     );
+
+    // Subtle rising cosmic micro-particles tinted with active mood colors
+    const int moteCount = 16;
+    for (int i = 0; i < moteCount; i++) {
+      final double seedX = ((i * 37) % 100) / 100.0;
+      final double seedY = ((i * 53) % 100) / 100.0;
+      final double progress = (seedY - rawT + 1.0) % 1.0;
+      final double x =
+          size.width * seedX + sin((rawT * 2 * pi) + i * 1.4) * 14.0;
+      final double y = size.height * progress;
+      final double edgeFade = sin(progress * pi).clamp(0.0, 1.0);
+      final double twinkle = (0.55 + 0.45 * sin(t * 2.0 + i * 1.9));
+      final Color moteColor = i.isEven
+          ? (isDark ? Colors.white : primary)
+          : (i % 3 == 0 ? secondary : warmPop);
+      final int alpha = ((isDark ? 95 : 70) * edgeFade * twinkle).round();
+      if (alpha > 4) {
+        final double radius = 1.4 + (i % 3) * 0.75;
+        canvas.drawCircle(
+          Offset(x, y),
+          radius * 2.2,
+          Paint()..color = moteColor.withAlpha((alpha * 0.35).round()),
+        );
+        canvas.drawCircle(
+          Offset(x, y),
+          radius,
+          Paint()..color = moteColor.withAlpha(alpha),
+        );
+      }
+    }
   }
 
   @override
   bool shouldRepaint(covariant _AuroraPainter old) =>
-      old.t != t ||
+      old.rawT != rawT ||
       old.primary != primary ||
       old.secondary != secondary ||
       old.isDark != isDark ||
       old.isAmoled != isAmoled;
 }
 
-/// 3. State-preserving dual-layer animated tab container with directional
-/// parallax glide + depth zoom (zero state loss across all tabs).
+/// 3. State-preserving dual-layer 3D perspective animated tab stack.
 class AnimatedTabStack extends StatefulWidget {
   final int index;
   final List<Widget> children;
@@ -348,7 +492,7 @@ class AnimatedTabStack extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
-    this.duration = const Duration(milliseconds: 320),
+    this.duration = const Duration(milliseconds: 340),
   });
 
   @override
@@ -419,19 +563,25 @@ class _AnimatedTabStackState extends State<AnimatedTabStack>
             double dy = 0.0;
             double scale = 1.0;
             double opacity = 1.0;
+            double rotY = 0.0;
 
             if (isLeaving) {
-              dx = -24.0 * _direction * exitV;
-              scale = 1.0 - (0.038 * exitV);
+              dx = -28.0 * _direction * exitV;
+              scale = 1.0 - (0.045 * exitV);
+              rotY = 0.055 * _direction * exitV;
               opacity = (1.0 - exitV).clamp(0.0, 1.0);
             } else if (isCurrent && isTransitioning) {
-              dx = 28.0 * _direction * (1.0 - enterV);
+              dx = 34.0 * _direction * (1.0 - enterV);
               dy = 6.0 * (1.0 - enterV);
-              scale = 0.968 + (0.032 * enterV);
+              scale = 0.96 + (0.04 * enterV);
+              rotY = -0.055 * _direction * (1.0 - enterV);
               opacity = (0.12 + 0.88 * enterV).clamp(0.0, 1.0);
             }
 
-            // Identical ancestor chain keeps every tab's State 100% preserved.
+            final Matrix4 perspective = Matrix4.identity()
+              ..setEntry(3, 2, 0.0011)
+              ..rotateY(rotY);
+
             return Offstage(
               offstage: !isVisible,
               child: IgnorePointer(
@@ -442,9 +592,13 @@ class _AnimatedTabStackState extends State<AnimatedTabStack>
                     opacity: opacity,
                     child: Transform.translate(
                       offset: Offset(dx, dy),
-                      child: Transform.scale(
-                        scale: scale,
-                        child: widget.children[i],
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: perspective,
+                        child: Transform.scale(
+                          scale: scale,
+                          child: widget.children[i],
+                        ),
                       ),
                     ),
                   ),
@@ -1540,8 +1694,8 @@ class _StudySplashIntroState extends State<StudySplashIntro>
                                   ),
                                   alignment: Alignment.centerLeft,
                                   child: FractionallySizedBox(
-                                    widthFactor:
-                                        Curves.easeOutCubic.transform(_ctrl.value),
+                                    widthFactor: Curves.easeOutCubic
+                                        .transform(_ctrl.value),
                                     child: Container(
                                       decoration: BoxDecoration(
                                         gradient: LinearGradient(
@@ -1747,12 +1901,12 @@ class _BouncyNavIconState extends State<BouncyNavIcon>
     );
     _scale = TweenSequence<double>([
       TweenSequenceItem(
-        tween: Tween<double>(begin: 0.76, end: 1.18)
+        tween: Tween<double>(begin: 0.74, end: 1.2)
             .chain(CurveTween(curve: Curves.easeOutCubic)),
         weight: 55,
       ),
       TweenSequenceItem(
-        tween: Tween<double>(begin: 1.18, end: 1.0)
+        tween: Tween<double>(begin: 1.2, end: 1.0)
             .chain(CurveTween(curve: Curves.easeOutBack)),
         weight: 45,
       ),
@@ -1778,7 +1932,7 @@ class _BouncyNavIconState extends State<BouncyNavIcon>
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: widget.color.withAlpha(62),
+                  color: widget.color.withAlpha(68),
                   blurRadius: 12,
                   spreadRadius: 1,
                 ),
@@ -1842,8 +1996,7 @@ class _TiltPressCardState extends State<TiltPressCard> {
     final Matrix4 matrix = Matrix4.identity()
       ..setEntry(3, 2, 0.0014)
       ..rotateX(_tiltX)
-      ..rotateY(_tiltY)
-      ..scale(_pressed ? 0.975 : 1.0);
+      ..rotateY(_tiltY);
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -1863,16 +2016,463 @@ class _TiltPressCardState extends State<TiltPressCard> {
               HapticFeedback.selectionClick();
               widget.onTap!();
             },
-      child: AnimatedContainer(
+      child: AnimatedScale(
+        scale: _pressed ? 0.975 : 1.0,
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOutCubic,
-        transformAlignment: Alignment.center,
-        transform: matrix,
-        child: ClipRRect(
-          borderRadius: widget.borderRadius,
-          child: widget.child,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          transformAlignment: Alignment.center,
+          transform: matrix,
+          child: ClipRRect(
+            borderRadius: widget.borderRadius,
+            child: widget.child,
+          ),
         ),
       ),
     );
   }
+}
+
+/// 18. Telegram-Style Expanding Theme Switch Shockwave Ripple Overlay.
+class ThemeRippleController extends ChangeNotifier {
+  Offset? _origin;
+  Color _color = const Color(0xFFF97316);
+  int _pulseId = 0;
+
+  Offset? get origin => _origin;
+  Color get color => _color;
+  int get pulseId => _pulseId;
+
+  void trigger({Offset? origin, required Color color}) {
+    _origin = origin;
+    _color = color;
+    _pulseId++;
+    HapticFeedback.lightImpact();
+    notifyListeners();
+  }
+}
+
+class ThemeRippleOverlay extends StatefulWidget {
+  final ThemeRippleController controller;
+  final Widget child;
+
+  const ThemeRippleOverlay({
+    super.key,
+    required this.controller,
+    required this.child,
+  });
+
+  @override
+  State<ThemeRippleOverlay> createState() => _ThemeRippleOverlayState();
+}
+
+class _ThemeRippleOverlayState extends State<ThemeRippleOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim;
+  late final Animation<double> _curve;
+
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 620),
+    );
+    _curve = CurvedAnimation(parent: _anim, curve: Curves.easeOutQuart);
+    widget.controller.addListener(_onTrigger);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onTrigger);
+    _anim.dispose();
+    super.dispose();
+  }
+
+  void _onTrigger() {
+    if (!mounted) return;
+    _anim.forward(from: 0.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _curve,
+              builder: (context, _) {
+                if (!_anim.isAnimating || _anim.isCompleted) {
+                  return const SizedBox.shrink();
+                }
+                return CustomPaint(
+                  painter: _ThemeRipplePainter(
+                    t: _curve.value,
+                    origin: widget.controller.origin,
+                    color: widget.controller.color,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ThemeRipplePainter extends CustomPainter {
+  final double t;
+  final Offset? origin;
+  final Color color;
+
+  const _ThemeRipplePainter({
+    required this.t,
+    required this.origin,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset center = origin ?? Offset(size.width - 70, 48);
+    final double dx = max(center.dx, size.width - center.dx);
+    final double dy = max(center.dy, size.height - center.dy);
+    final double maxR = sqrt(dx * dx + dy * dy) * 1.05;
+    final double r = maxR * t;
+    final double fade = (1.0 - t).clamp(0.0, 1.0);
+
+    // Soft color wash inside expanding ring
+    canvas.drawCircle(
+      center,
+      r,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            color.withAlpha(0),
+            color.withAlpha((fade * 48).round()),
+            color.withAlpha((fade * 95).round()),
+          ],
+          stops: const [0.55, 0.88, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: max(r, 1.0))),
+    );
+
+    // Bright shockwave crest
+    canvas.drawCircle(
+      center,
+      r,
+      Paint()
+        ..color = color.withAlpha((fade * 175).round())
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5 + (fade * 6.0),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ThemeRipplePainter old) =>
+      old.t != t || old.origin != origin || old.color != color;
+}
+
+/// 19. Rotating Neon Comet Border for Hero Cards & Featured Panels.
+class NeonCometBorder extends StatefulWidget {
+  final Widget child;
+  final Color primaryColor;
+  final Color secondaryColor;
+  final double borderRadius;
+  final double strokeWidth;
+  final Duration duration;
+
+  const NeonCometBorder({
+    super.key,
+    required this.child,
+    required this.primaryColor,
+    this.secondaryColor = const Color(0xFFEC4899),
+    this.borderRadius = 22,
+    this.strokeWidth = 2.0,
+    this.duration = const Duration(seconds: 4),
+  });
+
+  @override
+  State<NeonCometBorder> createState() => _NeonCometBorderState();
+}
+
+class _NeonCometBorderState extends State<NeonCometBorder>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: widget.duration)
+      ..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, child) {
+          return CustomPaint(
+            foregroundPainter: _NeonCometPainter(
+              angle: _ctrl.value * 2 * pi,
+              primary: widget.primaryColor,
+              secondary: widget.secondaryColor,
+              radius: widget.borderRadius,
+              strokeWidth: widget.strokeWidth,
+            ),
+            child: child,
+          );
+        },
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _NeonCometPainter extends CustomPainter {
+  final double angle;
+  final Color primary;
+  final Color secondary;
+  final double radius;
+  final double strokeWidth;
+
+  const _NeonCometPainter({
+    required this.angle,
+    required this.primary,
+    required this.secondary,
+    required this.radius,
+    required this.strokeWidth,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Rect rect = Offset.zero & size;
+    final RRect rrect = RRect.fromRectAndRadius(
+      rect.deflate(strokeWidth / 2),
+      Radius.circular(radius),
+    );
+    final Paint paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..shader = SweepGradient(
+        transform: GradientRotation(angle),
+        colors: [
+          primary.withAlpha(20),
+          primary.withAlpha(45),
+          primary,
+          secondary,
+          Colors.white.withAlpha(220),
+          primary.withAlpha(20),
+        ],
+        stops: const [0.0, 0.55, 0.78, 0.90, 0.96, 1.0],
+      ).createShader(rect);
+
+    canvas.drawRRect(rrect, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _NeonCometPainter old) =>
+      old.angle != angle ||
+      old.primary != primary ||
+      old.secondary != secondary;
+}
+
+/// 20. Smooth 3D Y-Axis Flip Card (great for flashcards, quiz reveals, or stats).
+class FlipRevealCard extends StatefulWidget {
+  final Widget front;
+  final Widget back;
+  final bool? isFlipped;
+  final VoidCallback? onFlip;
+  final Duration duration;
+
+  const FlipRevealCard({
+    super.key,
+    required this.front,
+    required this.back,
+    this.isFlipped,
+    this.onFlip,
+    this.duration = const Duration(milliseconds: 520),
+  });
+
+  @override
+  State<FlipRevealCard> createState() => _FlipRevealCardState();
+}
+
+class _FlipRevealCardState extends State<FlipRevealCard> {
+  bool _internalFlipped = false;
+
+  bool get _flipped => widget.isFlipped ?? _internalFlipped;
+
+  void _handleTap() {
+    HapticFeedback.selectionClick();
+    if (widget.onFlip != null) {
+      widget.onFlip!();
+    }
+    if (widget.isFlipped == null) {
+      setState(() => _internalFlipped = !_internalFlipped);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: _handleTap,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: _flipped ? pi : 0.0),
+        duration: widget.duration,
+        curve: Curves.easeOutBack,
+        builder: (context, angle, _) {
+          final bool showBack = angle > (pi / 2);
+          final Matrix4 transform = Matrix4.identity()
+            ..setEntry(3, 2, 0.0014)
+            ..rotateY(angle);
+          return Transform(
+            alignment: Alignment.center,
+            transform: transform,
+            child: showBack
+                ? Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()..rotateY(pi),
+                    child: widget.back,
+                  )
+                : widget.front,
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 21. Animated Dual-Wave Liquid Progress Orb (great for Syllabus & Daily Goals).
+class LiquidWaveProgress extends StatefulWidget {
+  final double progress;
+  final Color color;
+  final double size;
+  final Widget? child;
+
+  const LiquidWaveProgress({
+    super.key,
+    required this.progress,
+    required this.color,
+    this.size = 110,
+    this.child,
+  });
+
+  @override
+  State<LiquidWaveProgress> createState() => _LiquidWaveProgressState();
+}
+
+class _LiquidWaveProgressState extends State<LiquidWaveProgress>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: ClipOval(
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (context, child) {
+              return CustomPaint(
+                painter: _LiquidWavePainter(
+                  phase: _ctrl.value * 2 * pi,
+                  progress: widget.progress.clamp(0.0, 1.0),
+                  color: widget.color,
+                ),
+                child: Center(child: child),
+              );
+            },
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiquidWavePainter extends CustomPainter {
+  final double phase;
+  final double progress;
+  final Color color;
+
+  const _LiquidWavePainter({
+    required this.phase,
+    required this.progress,
+    required this.color,
+  });
+
+  void _drawWave(
+    Canvas canvas,
+    Size size,
+    double wavePhase,
+    double amplitude,
+    Color fillColor,
+  ) {
+    final double baseHeight = size.height * (1.0 - progress);
+    final Path path = Path()..moveTo(0, size.height);
+    for (double x = 0; x <= size.width; x += 2) {
+      final double y =
+          baseHeight + sin((x / size.width * 2 * pi) + wavePhase) * amplitude;
+      path.lineTo(x, y);
+    }
+    path
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = fillColor);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawCircle(
+      Offset(size.width / 2, size.height / 2),
+      size.width / 2,
+      Paint()..color = color.withAlpha(24),
+    );
+
+    if (progress > 0.01) {
+      _drawWave(canvas, size, -phase + pi, 4.5, color.withAlpha(110));
+      _drawWave(canvas, size, phase, 5.5, color.withAlpha(195));
+    }
+
+    canvas.drawCircle(
+      Offset(size.width / 2, size.height / 2),
+      (size.width / 2) - 1.5,
+      Paint()
+        ..color = color.withAlpha(135)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidWavePainter old) =>
+      old.phase != phase || old.progress != progress || old.color != color;
 }
