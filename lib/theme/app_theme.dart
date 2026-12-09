@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 
-/// Semantic status colors used consistently across all themes.
+/// Vibrant semantic status colors used consistently across all themes.
 class AppStatusColors {
-  static const Color success = Color(0xFF10B981);
-  static const Color warning = Color(0xFFF59E0B);
-  static const Color danger = Color(0xFFEF4444);
-  static const Color info = Color(0xFF0EA5E9);
+  static const Color success = Color(0xFF10B981); // Emerald Mint
+  static const Color warning = Color(0xFFF97316); // Vibrant Sunset Orange
+  static const Color danger = Color(0xFFF43F5E); // Vivid Coral Rose
+  static const Color info = Color(0xFF0EA5E9); // Bright Sky Blue
+  static const Color violet = Color(0xFF8B5CF6); // Electric Orchid
+  static const Color pink = Color(0xFFEC4899); // Neon Berry Pink
 }
 
-/// Surface & text palette for the active theme mode (Light, Dark, or AMOLED).
+/// Surface, border & text palette for the active theme mode (Light, Dark, or AMOLED).
 class AppPalette {
   final Color background;
   final Color surface;
@@ -29,32 +31,32 @@ class AppPalette {
 
   static AppPalette forMode(int themeModeIndex) {
     switch (themeModeIndex) {
-      case 1: // Dark
+      case 1: // Cosmic Dark (rich midnight indigo instead of flat grey)
         return const AppPalette(
-          background: Color(0xFF0B1120),
-          surface: Color(0xFF162032),
-          surfaceAlt: Color(0xFF1E293B),
-          border: Color(0xFF243247),
+          background: Color(0xFF0A0F24),
+          surface: Color(0xDF141C38), // Frosted translucent indigo glass
+          surfaceAlt: Color(0xFF1C274B),
+          border: Color(0xFF2D3B68),
           textPrimary: Color(0xFFF8FAFC),
-          textSecondary: Color(0xFF94A3B8),
+          textSecondary: Color(0xFFA5B4FC),
         );
-      case 2: // AMOLED Pure Black
+      case 2: // Neon AMOLED Black
         return const AppPalette(
           background: Color(0xFF000000),
-          surface: Color(0xFF0C1017),
-          surfaceAlt: Color(0xFF151B26),
-          border: Color(0xFF1F2937),
+          surface: Color(0xE80D111D),
+          surfaceAlt: Color(0xFF161D2F),
+          border: Color(0xFF28324D),
           textPrimary: Color(0xFFFFFFFF),
           textSecondary: Color(0xFF9CA3AF),
         );
-      default: // Light
+      default: // Vibrant Pastel Light (frosted glass over colourful aurora mesh)
         return const AppPalette(
-          background: Color(0xFFF8FAFC),
-          surface: Color(0xFFFFFFFF),
-          surfaceAlt: Color(0xFFF1F5F9),
-          border: Color(0xFFE2E8F0),
-          textPrimary: Color(0xFF0F172A),
-          textSecondary: Color(0xFF64748B),
+          background: Color(0xFFF3F0FF),
+          surface: Color(0xEAFFFFFF), // Frosted translucent white glass
+          surfaceAlt: Color(0xFFF4F1FF),
+          border: Color(0xFFDCD6FA),
+          textPrimary: Color(0xFF13112B),
+          textSecondary: Color(0xFF5B5F82),
         );
     }
   }
@@ -81,52 +83,92 @@ class AppTheme {
         onPrimary: Colors.white,
         secondary: secondary,
         onSecondary: Colors.white,
+        tertiary: AppStatusColors.pink,
+        onTertiary: Colors.white,
         error: AppStatusColors.danger,
         onError: Colors.white,
         surface: palette.surface,
         onSurface: palette.textPrimary,
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: palette.surface,
+        backgroundColor: isDark
+            ? palette.background.withAlpha(220)
+            : Colors.white.withAlpha(224),
         foregroundColor: palette.textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0.5,
         centerTitle: false,
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: palette.surface,
-        indicatorColor: primary.withAlpha(isDark ? 64 : 32),
-        elevation: 2,
+        backgroundColor: isDark
+            ? const Color(0xF0111830)
+            : Colors.white.withAlpha(238),
+        indicatorColor: primary.withAlpha(isDark ? 72 : 38),
+        elevation: 4,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final bool selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            color: selected ? primary : palette.textSecondary,
+          );
+        }),
+      ),
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        side: BorderSide(color: palette.border),
+        selectedColor: primary.withAlpha(isDark ? 75 : 36),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: primary,
           foregroundColor: Colors.white,
+          elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(15),
           ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: primary,
+          side: BorderSide(color: primary.withAlpha(110)),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: palette.surface,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: palette.border),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: palette.surfaceAlt,
+        fillColor: isDark ? palette.surfaceAlt : Colors.white.withAlpha(235),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(15),
           borderSide: BorderSide(color: palette.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(15),
           borderSide: BorderSide(color: palette.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: primary, width: 1.8),
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: primary, width: 1.9),
         ),
       ),
       dividerTheme: DividerThemeData(
