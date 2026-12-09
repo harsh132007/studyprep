@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'models/app_settings.dart';
 import 'models/syllabus_models.dart';
 import 'models/planner_models.dart';
@@ -72,9 +73,22 @@ class _StudyPrepAppState extends State<StudyPrepApp> {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.build(s),
           home: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 450),
-            switchInCurve: Curves.easeOutCubic,
+            duration: const Duration(milliseconds: 520),
+            switchInCurve: Curves.easeOutExpo,
             switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (Widget child, Animation<double> animation) {
+              final Animation<double> scale = Tween<double>(
+                begin: 0.96,
+                end: 1.0,
+              ).animate(animation);
+              return FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(
+                  scale: scale,
+                  child: child,
+                ),
+              );
+            },
             child: _showSplash
                 ? StudySplashIntro(
                     key: const ValueKey('splash_intro'),
@@ -178,6 +192,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   ];
 
   void _goToTab(int index) {
+    if (index == _currentIndex) return;
+    HapticFeedback.selectionClick();
     setState(() {
       _currentIndex = index;
     });
@@ -191,6 +207,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   void _openCustomizationStudio() {
     Navigator.of(context).push(
       SmoothPageRoute(
+        style: SmoothRouteStyle.bloom,
         builder: (_) => CustomizationScreen(settings: widget.settings),
       ),
     );
@@ -199,6 +216,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   void _openDevelopersSpace() {
     Navigator.of(context).push(
       SmoothPageRoute(
+        style: SmoothRouteStyle.depth,
         builder: (_) => DevelopersScreen(settings: widget.settings),
       ),
     );
@@ -221,6 +239,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
     final Color primary = s.accentColor;
     final Color activeTabColor = _sections[_currentIndex].tint;
+    final Color moodPrimary =
+        Color.lerp(primary, activeTabColor, 0.45) ?? primary;
     final bool isAmoled = s.themeModeIndex == 2;
 
     final List<Widget> pages = [
@@ -293,11 +313,19 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             builder: (context, constraints) {
               final bool useTabletRail = constraints.maxWidth >= 720;
 
-              final Widget contentStack = AmbientAuraBackdrop(
-                primary: primary,
-                secondary: s.secondaryColor,
-                isDark: s.isDarkOrAmoled,
-                isAmoled: isAmoled,
+              final Widget contentStack = TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: moodPrimary),
+                duration: const Duration(milliseconds: 520),
+                curve: Curves.easeOutCubic,
+                builder: (context, animatedPrimary, child) {
+                  return AmbientAuraBackdrop(
+                    primary: animatedPrimary ?? moodPrimary,
+                    secondary: s.secondaryColor,
+                    isDark: s.isDarkOrAmoled,
+                    isAmoled: isAmoled,
+                    child: child!,
+                  );
+                },
                 child: AnimatedTabStack(
                   index: _currentIndex,
                   children: pages,
@@ -307,18 +335,15 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               return Scaffold(
                 appBar: AppBar(
                   bottom: PreferredSize(
-                    preferredSize: const Size.fromHeight(2),
-                    child: Container(
-                      height: 2,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            primary.withAlpha(110),
-                            AppStatusColors.pink.withAlpha(90),
-                            s.secondaryColor.withAlpha(110),
-                          ],
-                        ),
-                      ),
+                    preferredSize: const Size.fromHeight(2.5),
+                    child: AnimatedGradientBar(
+                      height: 2.5,
+                      colors: [
+                        activeTabColor.withAlpha(185),
+                        AppStatusColors.pink.withAlpha(140),
+                        s.secondaryColor.withAlpha(175),
+                        primary.withAlpha(175),
+                      ],
                     ),
                   ),
                   title: Row(
@@ -326,26 +351,39 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                       ShimmerSweep(
                         borderRadius: BorderRadius.circular(12),
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 280),
+                          duration: const Duration(milliseconds: 360),
+                          curve: Curves.easeOutCubic,
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
-                              colors: [primary, AppStatusColors.pink],
+                              colors: [
+                                isLocked ? AppStatusColors.danger : primary,
+                                isLocked
+                                    ? AppStatusColors.warning
+                                    : activeTabColor,
+                              ],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
                             borderRadius: BorderRadius.circular(12),
                             boxShadow: [
                               BoxShadow(
-                                color: primary.withAlpha(75),
-                                blurRadius: 10,
+                                color: (isLocked
+                                        ? AppStatusColors.danger
+                                        : activeTabColor)
+                                    .withAlpha(88),
+                                blurRadius: 12,
                                 offset: const Offset(0, 3),
                               ),
                             ],
                           ),
                           child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 240),
+                            duration: const Duration(milliseconds: 260),
+                            transitionBuilder: (child, anim) => ScaleTransition(
+                              scale: anim,
+                              child: FadeTransition(opacity: anim, child: child),
+                            ),
                             child: Icon(
                               isLocked
                                   ? Icons.lock_rounded
@@ -363,12 +401,25 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              isLocked ? 'StudyPrep • Locked' : 'StudyPrep',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 240),
+                              layoutBuilder: (currentChild, previousChildren) {
+                                return Stack(
+                                  alignment: Alignment.centerLeft,
+                                  children: <Widget>[
+                                    ...previousChildren,
+                                    if (currentChild != null) currentChild,
+                                  ],
+                                );
+                              },
+                              child: Text(
+                                isLocked ? 'StudyPrep • Locked' : 'StudyPrep',
+                                key: ValueKey<bool>(isLocked),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                ),
                               ),
                             ),
                             Text(
@@ -401,7 +452,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                       color: AppStatusColors.warning,
                       onPressed: s.cycleThemeMode,
                       customIcon: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 280),
+                        duration: const Duration(milliseconds: 300),
                         transitionBuilder: (child, anim) {
                           return RotationTransition(
                             turns: Tween<double>(begin: 0.72, end: 1.0)
@@ -456,8 +507,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                                       section.icon,
                                       color: palette.textSecondary,
                                     ),
-                                    selectedIcon: Icon(
-                                      section.selectedIcon,
+                                    selectedIcon: BouncyNavIcon(
+                                      icon: section.selectedIcon,
                                       color: section.tint,
                                     ),
                                     label: Text(section.label),
@@ -484,8 +535,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                                   section.icon,
                                   color: palette.textSecondary,
                                 ),
-                                selectedIcon: Icon(
-                                  section.selectedIcon,
+                                selectedIcon: BouncyNavIcon(
+                                  icon: section.selectedIcon,
                                   color: section.tint,
                                 ),
                                 label: section.label,
@@ -510,9 +561,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   }) {
     return Tooltip(
       message: tooltip,
-      child: InkWell(
+      child: SpringTapScale(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(12),
+        pressedScale: 0.88,
         child: Container(
           width: 36,
           height: 36,
@@ -520,7 +571,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           decoration: BoxDecoration(
             color: color.withAlpha(26),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withAlpha(55)),
+            border: Border.all(color: color.withAlpha(65)),
           ),
           child: customIcon ?? Icon(icon, color: color, size: 19),
         ),
