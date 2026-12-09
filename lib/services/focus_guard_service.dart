@@ -59,6 +59,7 @@ class FocusGuardStatus {
   final bool accessibilityEnabled;
   final bool accessibilityConnected;
   final bool isActive;
+  final bool passcodeLocked;
   final int endTimeMillis;
   final bool enableDnd;
   final bool enableBlocker;
@@ -73,6 +74,7 @@ class FocusGuardStatus {
     required this.accessibilityEnabled,
     required this.accessibilityConnected,
     required this.isActive,
+    required this.passcodeLocked,
     required this.endTimeMillis,
     required this.enableDnd,
     required this.enableBlocker,
@@ -91,6 +93,7 @@ class FocusGuardStatus {
         accessibilityEnabled: false,
         accessibilityConnected: false,
         isActive: false,
+        passcodeLocked: false,
         endTimeMillis: 0,
         enableDnd: true,
         enableBlocker: true,
@@ -116,6 +119,7 @@ class FocusGuardStatus {
       accessibilityEnabled: map['accessibilityEnabled'] == true,
       accessibilityConnected: map['accessibilityConnected'] == true,
       isActive: map['isActive'] == true,
+      passcodeLocked: map['passcodeLocked'] == true,
       endTimeMillis: (map['endTimeMillis'] is num)
           ? (map['endTimeMillis'] as num).toInt()
           : 0,
@@ -313,12 +317,12 @@ class StudySessionRecord {
 
 class StudyModeConfig {
   final bool autoDnd;
-  final int dndLevel; // 0 = Alarms Only, 1 = Priority Only, 2 = Total Silence
+  final int dndLevel;
   final bool enableAppBlocker;
   final bool strictHoldToExit;
   final bool keepScreenOn;
   final bool playCompletionChime;
-  final int ambientSoundMode; // 0 = Off, 1 = Soft Rain, 2 = Brown Noise, 3 = Library Hum
+  final int ambientSoundMode;
   final bool pomodoroMode;
   final int focusMinutes;
   final int breakMinutes;
@@ -449,19 +453,29 @@ class FocusSessionController extends ChangeNotifier {
   static const String _doubtsKey = 'studyprep_doubt_notes_v1';
 
   bool _loaded = false;
+  bool _isStudyLocked = false;
   List<StudySessionRecord> _history = [];
   List<StudyDoubtNote> _doubts = [];
   StudyFocusTarget? _pendingTarget;
 
+  bool get isStudyLocked => _isStudyLocked;
   List<StudySessionRecord> get history => List.unmodifiable(_history);
   List<StudyDoubtNote> get doubts => List.unmodifiable(_doubts);
   int get unresolvedDoubtsCount => _doubts.where((d) => !d.isResolved).length;
   StudyFocusTarget? get pendingTarget => _pendingTarget;
 
+  void setStudyLocked(bool locked) {
+    if (_isStudyLocked == locked) return;
+    _isStudyLocked = locked;
+    notifyListeners();
+  }
+
   Future<void> ensureLoaded({bool forceReload = false}) async {
     if (_loaded && !forceReload) return;
     _history = await FocusGuardService.loadHistory();
     await _loadDoubts();
+    final status = await FocusGuardService.getStatus();
+    _isStudyLocked = status.isActive;
     _loaded = true;
     notifyListeners();
   }
@@ -648,6 +662,7 @@ class FocusGuardService {
     required int dndLevel,
     required bool enableBlocker,
     required List<String> allowedPackages,
+    bool passcodeLocked = true,
   }) async {
     try {
       final ok = await _channel.invokeMethod<bool>('startFocusGuard', {
@@ -656,6 +671,7 @@ class FocusGuardService {
         'dndLevel': dndLevel,
         'enableBlocker': enableBlocker,
         'allowedPackages': allowedPackages,
+        'passcodeLocked': passcodeLocked,
       });
       return ok == true;
     } catch (_) {
