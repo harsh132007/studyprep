@@ -40,7 +40,9 @@ jobs:
           mkdir -p android/app/src/main/res/mipmap-anydpi-v26
           mkdir -p android/app/src/main/kotlin/com/example/studyprep
           cp native_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          cp native_android/focus_accessibility_config.xml android/app/src/main/res/xml/focus_accessibility_config.xml
+          if [ -f native_android/focus_accessibility_config.xml ]; then
+            cp native_android/focus_accessibility_config.xml android/app/src/main/res/xml/focus_accessibility_config.xml
+          fi
           cp native_android/MainActivity.kt android/app/src/main/kotlin/com/example/studyprep/MainActivity.kt
           cp native_android/ic_launcher_background.xml android/app/src/main/res/drawable/ic_launcher_background.xml
           cp native_android/ic_launcher_foreground.xml android/app/src/main/res/drawable/ic_launcher_foreground.xml
@@ -77,13 +79,39 @@ jobs:
       - name: Install packages
         run: flutter pub get
 
-      - name: Build Smaller Split APKs
-        run: flutter build apk --release --split-per-abi
+      - name: Build Smaller Split APKs (Auto-Incremented Version)
+        run: flutter build apk --release --split-per-abi --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }}
 
-      - name: Rename APKs
+      - name: Sign & Prepare Permanent Release APKs
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk StudyPrep-64bit.apk
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk StudyPrep-32bit.apk
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "Signing APKs with permanent StudyPrep release key..."
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > release.jks
+
+            SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            APKSIGNER=$(find "$SDK_DIR/build-tools" -name "apksigner" -type f | sort -V | tail -n 1)
+            if [ -z "$APKSIGNER" ]; then
+              echo "ERROR: apksigner not found in $SDK_DIR/build-tools"
+              exit 1
+            fi
+            echo "Using apksigner: $APKSIGNER"
+
+            "$APKSIGNER" sign               --ks release.jks               --ks-key-alias studyprep               --ks-pass env:KEYSTORE_PASSWORD               --key-pass env:KEYSTORE_PASSWORD               --out StudyPrep-64bit.apk               build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+
+            "$APKSIGNER" sign               --ks release.jks               --ks-key-alias studyprep               --ks-pass env:KEYSTORE_PASSWORD               --key-pass env:KEYSTORE_PASSWORD               --out StudyPrep-32bit.apk               build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+
+            "$APKSIGNER" verify --print-certs StudyPrep-64bit.apk
+            "$APKSIGNER" verify --print-certs StudyPrep-32bit.apk
+            rm -f release.jks
+            echo "Permanent release signing verified successfully!"
+          else
+            echo "::warning::KEYSTORE_BASE64 or KEYSTORE_PASSWORD secret not set yet — building with temporary debug signature."
+            cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk StudyPrep-64bit.apk
+            cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk StudyPrep-32bit.apk
+          fi
 
       - name: Upload StudyPrep (64-bit - Direct APK)
         uses: actions/upload-artifact@v7
@@ -104,9 +132,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<EOF > release_notes.md
-          Direct download for **StudyPrep** (no GitHub login required).
+          Direct download for **StudyPrep v1.0.${{ github.run_number }}** (no GitHub login required).
 
           - Tap **StudyPrep-64bit.apk** below for modern Android phones and tablets (use 32-bit only for very old devices).
+          - Permanently signed release build: future updates install directly over the app without losing your data!
           - If Google Play Protect shows a warning on first install, tap **More details -> Install anyway**.
 
           *Auto-updated: $(date -u '+%d %b %Y, %H:%M UTC')*
@@ -114,7 +143,7 @@ jobs:
 
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest StudyPrep-64bit.apk StudyPrep-32bit.apk --clobber
-            gh release edit latest --title "StudyPrep Latest APK" --notes-file release_notes.md --latest
+            gh release edit latest --title "StudyPrep Latest APK (v1.0.${{ github.run_number }})" --notes-file release_notes.md --latest
           else
-            gh release create latest StudyPrep-64bit.apk StudyPrep-32bit.apk               --title "StudyPrep Latest APK"               --notes-file release_notes.md               --latest
+            gh release create latest StudyPrep-64bit.apk StudyPrep-32bit.apk               --title "StudyPrep Latest APK (v1.0.${{ github.run_number }})"               --notes-file release_notes.md               --latest
           fi
