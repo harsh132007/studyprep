@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/app_settings.dart';
 import '../models/board_papers_models.dart';
 import '../models/flashcard_models.dart';
@@ -57,8 +58,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final FocusSessionController _focusStore = FocusSessionController.instance;
   final FlashcardsController _flashcards = FlashcardsController.instance;
   final BoardPapersController _boardPapers = BoardPapersController.instance;
+  static const MethodChannel _widgetChannel =
+      MethodChannel('com.example.studyprep/focus_guard');
+
   final CelebrationController _celebration = CelebrationController();
   int _selectedChartDayIndex = 6;
+  String _lastWidgetSyncSignature = '';
 
   static const List<String> _weekdayShorts = [
     'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
@@ -91,6 +96,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context,
       settings: widget.settings,
     );
+  }
+
+  void _syncHomeWidgetIfChanged({
+    required String examName,
+    required int daysLeft,
+    required int streakDays,
+    required int todayDone,
+    required int todayTotal,
+    required String studiedLabel,
+    required String buddyEmoji,
+    required int dailyPct,
+  }) {
+    final String sig =
+        '$examName|$daysLeft|$streakDays|$todayDone|$todayTotal|$studiedLabel|$buddyEmoji|$dailyPct';
+    if (sig == _lastWidgetSyncSignature) return;
+    _lastWidgetSyncSignature = sig;
+    _widgetChannel.invokeMethod<bool>('syncHomeWidget', {
+      'examName': examName,
+      'daysLeft': daysLeft,
+      'streakDays': streakDays,
+      'todayDone': todayDone,
+      'todayTotal': todayTotal,
+      'studiedLabel': studiedLabel,
+      'buddyEmoji': buddyEmoji,
+      'dailyPct': dailyPct,
+    }).catchError((_) => false);
   }
 
   Map<String, ({int minutes, int sessions})> _buildRealDailyTotals(
@@ -278,6 +309,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
               : (studiedTodayMinutes / targetMinutes).clamp(0.0, 1.0);
           final int remainingTodayMinutes =
               (targetMinutes - studiedTodayMinutes).clamp(0, targetMinutes);
+
+          _syncHomeWidgetIfChanged(
+            examName: s.examName,
+            daysLeft: s.daysUntilExam,
+            streakDays: summary.currentStreak,
+            todayDone: pl.completedTodayCount,
+            todayTotal: pl.todayTasks.length,
+            studiedLabel: _formatMinutes(studiedTodayMinutes),
+            buddyEmoji: s.currentBuddy.emoji,
+            dailyPct: (dailyGoalProgress * 100).round(),
+          );
 
           final double sectionGap = s.isCompactDensity ? 14 : 18;
           final double cardPad = s.isCompactDensity ? 16 : 20;
