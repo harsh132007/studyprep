@@ -618,8 +618,8 @@ class AssessmentStore extends ChangeNotifier {
     return 'msk_${normalized.hashCode}';
   }
 
-  Future<void> ensureLoaded() async {
-    if (_loaded) return;
+  Future<void> ensureLoaded({bool forceReload = false}) async {
+    if (_loaded && !forceReload) return;
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     _geminiApiKey = prefs.getString(_apiKeyPref) ?? '';
     final String? raw = prefs.getString(_reportsKey);
@@ -633,10 +633,12 @@ class AssessmentStore extends ChangeNotifier {
       } catch (_) {
         _reports = [];
       }
+    } else {
+      _reports = [];
     }
 
     final String? rawMistakes = prefs.getString(_mistakesKey);
-    if (rawMistakes != null) {
+    if (rawMistakes != null && rawMistakes.isNotEmpty) {
       try {
         final List<dynamic> decodedM = jsonDecode(rawMistakes) as List<dynamic>;
         _mistakes = decodedM
@@ -646,11 +648,14 @@ class AssessmentStore extends ChangeNotifier {
       } catch (_) {
         _mistakes = [];
       }
-    } else if (_reports.isNotEmpty) {
-      for (final AssessmentReport rep in _reports.reversed) {
-        _ingestMistakesFromReport(rep);
+    } else {
+      _mistakes = [];
+      if (_reports.isNotEmpty) {
+        for (final AssessmentReport rep in _reports.reversed) {
+          _ingestMistakesFromReport(rep);
+        }
+        await _saveMistakes();
       }
-      await _saveMistakes();
     }
 
     _loaded = true;
