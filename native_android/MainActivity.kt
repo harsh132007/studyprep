@@ -2,6 +2,18 @@ package com.example.studyprep
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.widget.RemoteViews
+import java.io.ByteArrayOutputStream
 import android.app.AlarmManager
 import android.app.AppOpsManager
 import android.app.KeyguardManager
@@ -383,6 +395,133 @@ class BootReminderReceiver : BroadcastReceiver() {
         val act = intent?.action ?: return
         if (act == Intent.ACTION_BOOT_COMPLETED || act == Intent.ACTION_MY_PACKAGE_REPLACED) {
             StudyReminderManager.rescheduleAll(context)
+            StudyWidgetManager.updateAllWidgets(context)
+        }
+    }
+}
+
+object StudyWidgetManager {
+    private const val PREFS_NAME = "studyprep_widget_v1"
+    private const val KEY_EXAM_NAME = "exam_name"
+    private const val KEY_DAYS_LEFT = "days_left"
+    private const val KEY_STREAK = "streak_days"
+    private const val KEY_TODAY_DONE = "today_done"
+    private const val KEY_TODAY_TOTAL = "today_total"
+    private const val KEY_STUDIED_LABEL = "studied_label"
+    private const val KEY_BUDDY_EMOJI = "buddy_emoji"
+    private const val KEY_DAILY_PCT = "daily_pct"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun saveAndRefresh(
+        context: Context,
+        examName: String,
+        daysLeft: Int,
+        streakDays: Int,
+        todayDone: Int,
+        todayTotal: Int,
+        studiedLabel: String,
+        buddyEmoji: String,
+        dailyPct: Int
+    ) {
+        val appCtx = context.applicationContext
+        prefs(appCtx).edit()
+            .putString(KEY_EXAM_NAME, examName.ifBlank { "Board Exams" })
+            .putInt(KEY_DAYS_LEFT, daysLeft.coerceAtLeast(0))
+            .putInt(KEY_STREAK, streakDays.coerceAtLeast(0))
+            .putInt(KEY_TODAY_DONE, todayDone.coerceAtLeast(0))
+            .putInt(KEY_TODAY_TOTAL, todayTotal.coerceAtLeast(0))
+            .putString(KEY_STUDIED_LABEL, studiedLabel.ifBlank { "0m" })
+            .putString(KEY_BUDDY_EMOJI, buddyEmoji.ifBlank { "🦉" })
+            .putInt(KEY_DAILY_PCT, dailyPct.coerceIn(0, 100))
+            .apply()
+        updateAllWidgets(appCtx)
+    }
+
+    fun updateAllWidgets(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            val awm = AppWidgetManager.getInstance(appCtx)
+            val component = ComponentName(appCtx, StudyCountdownWidgetProvider::class.java)
+            val ids = awm.getAppWidgetIds(component)
+            if (ids.isEmpty()) return
+            for (widgetId in ids) {
+                updateSingleWidget(appCtx, awm, widgetId)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun updateSingleWidget(context: Context, awm: AppWidgetManager, widgetId: Int) {
+        try {
+            val appCtx = context.applicationContext
+            val p = prefs(appCtx)
+            val exam = p.getString(KEY_EXAM_NAME, "Board Exams") ?: "Board Exams"
+            val days = p.getInt(KEY_DAYS_LEFT, 0)
+            val streak = p.getInt(KEY_STREAK, 0)
+            val done = p.getInt(KEY_TODAY_DONE, 0)
+            val total = p.getInt(KEY_TODAY_TOTAL, 0)
+            val studied = p.getString(KEY_STUDIED_LABEL, "0m") ?: "0m"
+            val buddy = p.getString(KEY_BUDDY_EMOJI, "🦉") ?: "🦉"
+            val dailyPct = p.getInt(KEY_DAILY_PCT, 0)
+
+            val views = RemoteViews(appCtx.packageName, R.layout.studyprep_widget)
+            views.setTextViewText(R.id.widget_buddy_exam, "$buddy $exam")
+            views.setTextViewText(R.id.widget_days_left, "$days")
+            views.setTextViewText(
+                R.id.widget_days_label,
+                if (days == 1) "DAY LEFT" else "DAYS LEFT"
+            )
+            views.setTextViewText(
+                R.id.widget_streak,
+                "🔥 ${streak}d Streak • Today: $studied"
+            )
+            val progressText = if (total > 0) {
+                "Today: $done/$total tasks ($dailyPct%)"
+            } else {
+                "Daily Focus Goal: $dailyPct%"
+            }
+            views.setTextViewText(R.id.widget_today_progress, progressText)
+            views.setProgressBar(R.id.widget_progress_bar, 100, dailyPct, false)
+
+            val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            if (launchIntent != null) {
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+                val pi = PendingIntent.getActivity(appCtx, 4491, launchIntent, flags)
+                views.setOnClickPendingIntent(R.id.widget_root, pi)
+            }
+
+            awm.updateAppWidget(widgetId, views)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun requestPinWidget(context: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+            val appCtx = context.applicationContext
+            val awm = AppWidgetManager.getInstance(appCtx)
+            if (!awm.isRequestPinAppWidgetSupported) return false
+            val provider = ComponentName(appCtx, StudyCountdownWidgetProvider::class.java)
+            awm.requestPinAppWidget(provider, null, null)
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
+
+class StudyCountdownWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        for (widgetId in appWidgetIds) {
+            StudyWidgetManager.updateSingleWidget(context, appWidgetManager, widgetId)
         }
     }
 }
@@ -1677,7 +1816,17 @@ class FocusAccessibilityService : AccessibilityService() {
 class MainActivity : FlutterActivity() {
     private val channelName = "com.example.studyprep/focus_guard"
     private val notifPermissionRequestCode = 4301
+    private val reqPickGallery = 4401
+    private val reqCaptureCamera = 4402
+    private val reqExportBackup = 4403
+    private val reqImportBackup = 4404
+
     private var pendingNotifPermissionResult: MethodChannel.Result? = null
+    private var pendingImageResult: MethodChannel.Result? = null
+    private var pendingCameraImageUri: Uri? = null
+    private var pendingExportResult: MethodChannel.Result? = null
+    private var pendingExportJson: String? = null
+    private var pendingImportResult: MethodChannel.Result? = null
 
     override fun onResume() {
         super.onResume()
@@ -1722,6 +1871,172 @@ class MainActivity : FlutterActivity() {
             if (granted) {
                 StudyReminderManager.rescheduleAll(this)
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            reqPickGallery -> {
+                val res = pendingImageResult
+                pendingImageResult = null
+                if (res == null) return
+                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+                if (uri == null) {
+                    res.success(null)
+                    return
+                }
+                Thread {
+                    val encoded = encodeImageUriToBase64(uri)
+                    runOnUiThread { res.success(encoded) }
+                }.start()
+            }
+
+            reqCaptureCamera -> {
+                val res = pendingImageResult
+                val tempUri = pendingCameraImageUri
+                pendingImageResult = null
+                pendingCameraImageUri = null
+                if (res == null) {
+                    cleanupTempCameraUri(tempUri)
+                    return
+                }
+                if (resultCode != Activity.RESULT_OK) {
+                    cleanupTempCameraUri(tempUri)
+                    res.success(null)
+                    return
+                }
+                Thread {
+                    var encoded: Map<String, Any>? = null
+                    if (tempUri != null) {
+                        encoded = encodeImageUriToBase64(tempUri)
+                        cleanupTempCameraUri(tempUri)
+                    }
+                    if (encoded == null) {
+                        val thumb = data?.extras?.get("data") as? Bitmap
+                        if (thumb != null) {
+                            encoded = encodeBitmapToBase64(thumb)
+                        }
+                    }
+                    runOnUiThread { res.success(encoded) }
+                }.start()
+            }
+
+            reqExportBackup -> {
+                val res = pendingExportResult
+                val payload = pendingExportJson
+                pendingExportResult = null
+                pendingExportJson = null
+                if (res == null) return
+                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+                if (uri == null || payload == null) {
+                    res.success(false)
+                    return
+                }
+                Thread {
+                    val ok = try {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                            out.flush()
+                        }
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                    runOnUiThread { res.success(ok) }
+                }.start()
+            }
+
+            reqImportBackup -> {
+                val res = pendingImportResult
+                pendingImportResult = null
+                if (res == null) return
+                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+                if (uri == null) {
+                    res.success(null)
+                    return
+                }
+                Thread {
+                    val text = try {
+                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                            it.readText()
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    runOnUiThread { res.success(text) }
+                }.start()
+            }
+        }
+    }
+
+    private fun cleanupTempCameraUri(uri: Uri?) {
+        if (uri == null) return
+        try {
+            contentResolver.delete(uri, null, null)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun encodeImageUriToBase64(uri: Uri): Map<String, Any>? {
+        return try {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, boundsOpts)
+            }
+            val origW = boundsOpts.outWidth
+            val origH = boundsOpts.outHeight
+            if (origW <= 0 || origH <= 0) return null
+
+            var sampleSize = 1
+            val maxDim = 1280
+            while ((origW / sampleSize) > maxDim * 2 || (origH / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bmp = contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return null
+
+            val encoded = encodeBitmapToBase64(bmp)
+            if (!bmp.isRecycled) bmp.recycle()
+            encoded
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun encodeBitmapToBase64(source: Bitmap): Map<String, Any>? {
+        return try {
+            val maxSide = 1280
+            val w = source.width
+            val h = source.height
+            val scaled = if (w > maxSide || h > maxSide) {
+                val ratio = minOf(maxSide.toFloat() / w.toFloat(), maxSide.toFloat() / h.toFloat())
+                val newW = (w * ratio).toInt().coerceAtLeast(1)
+                val newH = (h * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(source, newW, newH, true)
+            } else {
+                source
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            val bytes = out.toByteArray()
+            val finalW = scaled.width
+            val finalH = scaled.height
+            if (scaled !== source && !scaled.isRecycled) {
+                scaled.recycle()
+            }
+            mapOf(
+                "base64" to Base64.encodeToString(bytes, Base64.NO_WRAP),
+                "mimeType" to "image/jpeg",
+                "width" to finalW,
+                "height" to finalH
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -1994,6 +2309,139 @@ class MainActivity : FlutterActivity() {
                     "stopAmbientSound" -> {
                         AmbientFocusPlayer.stop()
                         result.success(true)
+                    }
+
+                    "pickQuestionImage" -> {
+                        val source = call.argument<String>("source") ?: "gallery"
+                        if (pendingImageResult != null) {
+                            result.success(null)
+                        } else if (source == "camera") {
+                            try {
+                                val camIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                                var tempUri: Uri? = null
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    val values = ContentValues().apply {
+                                        put(
+                                            MediaStore.Images.Media.DISPLAY_NAME,
+                                            "studyprep_scan_${System.currentTimeMillis()}.jpg"
+                                        )
+                                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                                        put(
+                                            MediaStore.Images.Media.RELATIVE_PATH,
+                                            "${Environment.DIRECTORY_PICTURES}/StudyPrep"
+                                        )
+                                    }
+                                    tempUri = contentResolver.insert(
+                                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                        values
+                                    )
+                                    if (tempUri != null) {
+                                        camIntent.putExtra(MediaStore.EXTRA_OUTPUT, tempUri)
+                                        camIntent.addFlags(
+                                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        )
+                                    }
+                                }
+                                pendingCameraImageUri = tempUri
+                                pendingImageResult = result
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(camIntent, reqCaptureCamera)
+                            } catch (_: Exception) {
+                                cleanupTempCameraUri(pendingCameraImageUri)
+                                pendingCameraImageUri = null
+                                pendingImageResult = null
+                                result.success(null)
+                            }
+                        } else {
+                            try {
+                                val galIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "image/*"
+                                }
+                                pendingImageResult = result
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(galIntent, reqPickGallery)
+                            } catch (_: Exception) {
+                                pendingImageResult = null
+                                result.success(null)
+                            }
+                        }
+                    }
+
+                    "exportBackupFile" -> {
+                        val jsonContent = call.argument<String>("json") ?: ""
+                        val fileName = call.argument<String>("fileName") ?: "StudyPrep_Backup.json"
+                        if (pendingExportResult != null || jsonContent.isBlank()) {
+                            result.success(false)
+                        } else {
+                            try {
+                                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "application/json"
+                                    putExtra(Intent.EXTRA_TITLE, fileName)
+                                }
+                                pendingExportJson = jsonContent
+                                pendingExportResult = result
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(intent, reqExportBackup)
+                            } catch (_: Exception) {
+                                pendingExportJson = null
+                                pendingExportResult = null
+                                result.success(false)
+                            }
+                        }
+                    }
+
+                    "importBackupFile" -> {
+                        if (pendingImportResult != null) {
+                            result.success(null)
+                        } else {
+                            try {
+                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "*/*"
+                                    putExtra(
+                                        Intent.EXTRA_MIME_TYPES,
+                                        arrayOf("application/json", "text/plain", "application/octet-stream")
+                                    )
+                                }
+                                pendingImportResult = result
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(intent, reqImportBackup)
+                            } catch (_: Exception) {
+                                pendingImportResult = null
+                                result.success(null)
+                            }
+                        }
+                    }
+
+                    "syncHomeWidget" -> {
+                        val examName = call.argument<String>("examName") ?: "Board Exams"
+                        val daysLeft = call.argument<Int>("daysLeft") ?: 0
+                        val streakDays = call.argument<Int>("streakDays") ?: 0
+                        val todayDone = call.argument<Int>("todayDone") ?: 0
+                        val todayTotal = call.argument<Int>("todayTotal") ?: 0
+                        val studiedLabel = call.argument<String>("studiedLabel") ?: "0m"
+                        val buddyEmoji = call.argument<String>("buddyEmoji") ?: "🦉"
+                        val dailyPct = call.argument<Int>("dailyPct") ?: 0
+                        StudyWidgetManager.saveAndRefresh(
+                            context = this,
+                            examName = examName,
+                            daysLeft = daysLeft,
+                            streakDays = streakDays,
+                            todayDone = todayDone,
+                            todayTotal = todayTotal,
+                            studiedLabel = studiedLabel,
+                            buddyEmoji = buddyEmoji,
+                            dailyPct = dailyPct
+                        )
+                        result.success(true)
+                    }
+
+                    "requestPinHomeWidget" -> {
+                        val pinned = StudyWidgetManager.requestPinWidget(this)
+                        result.success(pinned)
                     }
 
                     else -> result.notImplemented()
