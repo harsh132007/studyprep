@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -28,9 +29,16 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
   final TextEditingController _inputCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
 
+  static const MethodChannel _nativeChannel =
+      MethodChannel('com.example.studyprep/focus_guard');
+
   String _selectedSubject = 'General';
   String _selectedMode = 'Step-by-Step';
   bool _showSavedOnly = false;
+  String? _pendingImageBase64;
+  String _pendingImageMime = 'image/jpeg';
+  Uint8List? _pendingImageBytes;
+  bool _pickingImage = false;
 
   static const List<String> _defaultSubjects = [
     'General',
@@ -133,13 +141,119 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
     ];
   }
 
+  Future<void> _pickQuestionPhoto(String source) async {
+    if (_pickingImage) return;
+    setState(() => _pickingImage = true);
+    try {
+      final dynamic raw = await _nativeChannel.invokeMethod<dynamic>(
+        'pickQuestionImage',
+        {'source': source},
+      );
+      if (!mounted) return;
+      if (raw is Map && raw['base64'] is String) {
+        final String b64 = (raw['base64'] as String).trim();
+        final String mime = (raw['mimeType'] ?? 'image/jpeg').toString();
+        if (b64.isNotEmpty) {
+          setState(() {
+            _pendingImageBase64 = b64;
+            _pendingImageMime = mime;
+            _pendingImageBytes = base64Decode(b64);
+          });
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open Camera/Gallery on this device.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pickingImage = false);
+    }
+  }
+
+  Future<void> _showPhotoSourceSheet() async {
+    HapticFeedback.selectionClick();
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 44,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.withAlpha(110),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Scan Question From Photo',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Snap a Physics numerical, Maths integral, or Organic Chemistry reaction from your book or copy.',
+              style: TextStyle(fontSize: 12.5, color: Theme.of(ctx).hintColor),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _pickQuestionPhoto('camera');
+                    },
+                    icon: const Icon(Icons.camera_alt_rounded, size: 19),
+                    label: const Text('Camera'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _pickQuestionPhoto('gallery');
+                    },
+                    icon: const Icon(Icons.photo_library_rounded, size: 19),
+                    label: const Text('Gallery'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _sendQuestion(String text) async {
     final String clean = text.trim();
-    if (clean.isEmpty || _chat.isThinking) return;
+    final String? attachedImg = _pendingImageBase64;
+    final String attachedMime = _pendingImageMime;
+    final bool hasImg = attachedImg != null && attachedImg.isNotEmpty;
+    if ((clean.isEmpty && !hasImg) || _chat.isThinking) return;
+
     _inputCtrl.clear();
-    if (_showSavedOnly) {
-      setState(() => _showSavedOnly = false);
-    }
+    setState(() {
+      if (_showSavedOnly) _showSavedOnly = false;
+      _pendingImageBase64 = null;
+      _pendingImageBytes = null;
+    });
 
     await _chat.sendDoubt(
       question: clean,
@@ -148,6 +262,8 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
       studentName: widget.settings.studentName,
       studentClass: widget.settings.studentClass,
       targetExam: widget.settings.examName,
+      imageBase64: attachedImg,
+      imageMimeType: attachedMime,
     );
   }
 
@@ -530,19 +646,112 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                         ),
                       ],
                     ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _inputCtrl,
-                            minLines: 1,
-                            maxLines: 4,
-                            textInputAction: TextInputAction.send,
-                            onSubmitted: _sendQuestion,
-                            decoration: InputDecoration(
-                              hintText:
-                                  'Ask any $_selectedSubject doubt (concept, formula, equation)...',
+                        if (_pendingImageBytes != null) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: primary.withAlpha(isDark ? 36 : 18),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: primary.withAlpha(80)),
+                            ),
+                            child: Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Image.memory(
+                                    _pendingImageBytes!,
+                                    width: 54,
+                                    height: 54,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Question Photo Attached',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Tap Send to solve, or add extra instructions.',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Remove Photo',
+                                  onPressed: () {
+                                    setState(() {
+                                      _pendingImageBase64 = null;
+                                      _pendingImageBytes = null;
+                                    });
+                                  },
+                                  icon: const Icon(Icons.close_rounded,
+                                      size: 18),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            SpringTapScale(
+                              onTap: (_chat.isThinking || _pickingImage)
+                                  ? null
+                                  : _showPhotoSourceSheet,
+                              child: Container(
+                                height: 46,
+                                width: 46,
+                                decoration: BoxDecoration(
+                                  color: primary.withAlpha(isDark ? 42 : 24),
+                                  borderRadius: BorderRadius.circular(15),
+                                  border: Border.all(
+                                    color: primary.withAlpha(90),
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: _pickingImage
+                                    ? SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: primary,
+                                        ),
+                                      )
+                                    : Icon(
+                                        Icons.camera_alt_rounded,
+                                        color: primary,
+                                        size: 21,
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _inputCtrl,
+                                minLines: 1,
+                                maxLines: 4,
+                                textInputAction: TextInputAction.send,
+                                onSubmitted: _sendQuestion,
+                                decoration: InputDecoration(
+                                  hintText: _pendingImageBytes != null
+                                      ? 'Optional note (or tap Send to solve photo)...'
+                                      : 'Ask any $_selectedSubject doubt or tap 📷 to scan...',
                               filled: true,
                               fillColor: palette.surfaceAlt,
                               contentPadding: const EdgeInsets.symmetric(
@@ -604,6 +813,8 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
                                     size: 20,
                                   ),
                           ),
+                        ),
+                          ],
                         ),
                       ],
                     ),
@@ -914,6 +1125,44 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (msg.imageBase64 != null && msg.imageBase64!.isNotEmpty) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Image.memory(
+                    base64Decode(msg.imageBase64!),
+                    width: 220,
+                    height: 150,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ] else if (msg.hasImage) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  margin: const EdgeInsets.only(bottom: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withAlpha(36),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.camera_alt_rounded,
+                          size: 13, color: Colors.white),
+                      SizedBox(width: 5),
+                      Text(
+                        'Scanned Question Photo',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               Text(
                 msg.text,
                 style: const TextStyle(
