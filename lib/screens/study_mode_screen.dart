@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:studyprep/models/assessment_models.dart';
 import 'package:studyprep/models/planner_models.dart';
 import 'package:studyprep/models/syllabus_models.dart';
@@ -32,6 +34,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   List<InstalledAppItem> _installedApps = [];
   bool _loading = true;
   bool _loadingApps = false;
+  bool _showGuardDetails = false;
 
   StudyFocusTarget? _linkedTarget;
 
@@ -56,12 +59,36 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     'Coding',
   ];
 
-  static const List<({int mode, String label, IconData icon})> _ambientOptions =
-      [
-    (mode: 0, label: 'Silent', icon: Icons.volume_off_rounded),
-    (mode: 1, label: 'Soft Rain', icon: Icons.water_drop_rounded),
-    (mode: 2, label: 'Brown Noise', icon: Icons.waves_rounded),
-    (mode: 3, label: 'Library Hum', icon: Icons.local_library_rounded),
+  static const List<({int mode, String label, String sub, IconData icon, Color tint})>
+      _ambientOptions = [
+    (
+      mode: 0,
+      label: 'Silent',
+      sub: 'Pure quiet',
+      icon: Icons.volume_off_rounded,
+      tint: Color(0xFF64748B),
+    ),
+    (
+      mode: 1,
+      label: 'Soft Rain',
+      sub: 'Calm drops',
+      icon: Icons.water_drop_rounded,
+      tint: Color(0xFF0EA5E9),
+    ),
+    (
+      mode: 2,
+      label: 'Brown Noise',
+      sub: 'Deep mask',
+      icon: Icons.waves_rounded,
+      tint: Color(0xFF8B5CF6),
+    ),
+    (
+      mode: 3,
+      label: 'Library Hum',
+      sub: 'Study hall',
+      icon: Icons.local_library_rounded,
+      tint: Color(0xFF10B981),
+    ),
   ];
 
   @override
@@ -1341,7 +1368,41 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     }
   }
 
-  BoxDecoration _glassBox(
+  // ---- UNIFIED SANCTUARY VISUAL HELPERS ----
+
+  Widget _sanctuaryWrapper(BuildContext context, {required Widget child}) {
+    final ThemeData theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
+    final Color primary = theme.colorScheme.primary;
+    final Color secondary = theme.colorScheme.secondary;
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? [
+                  Color.lerp(const Color(0xFF0A0F24), primary, 0.14) ??
+                      const Color(0xFF0A0F24),
+                  const Color(0xFF080C1D),
+                  Color.lerp(const Color(0xFF0A0F24), secondary, 0.12) ??
+                      const Color(0xFF0A0F24),
+                ]
+              : [
+                  Color.lerp(const Color(0xFFF3EEFF), primary, 0.11) ??
+                      const Color(0xFFF3EEFF),
+                  const Color(0xFFFAF6FF),
+                  Color.lerp(const Color(0xFFECFEFF), secondary, 0.10) ??
+                      const Color(0xFFECFEFF),
+                ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  BoxDecoration _glassPanel(
     BuildContext context, {
     required Color accent,
     double radius = 22,
@@ -1349,15 +1410,27 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     final ThemeData theme = Theme.of(context);
     final bool isDark = theme.brightness == Brightness.dark;
     return BoxDecoration(
-      color: theme.colorScheme.surface,
+      gradient: LinearGradient(
+        colors: isDark
+            ? [
+                accent.withAlpha(32),
+                const Color(0xD9121A34),
+              ]
+            : [
+                Colors.white.withAlpha(232),
+                accent.withAlpha(18),
+              ],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(
-        color: isDark ? accent.withAlpha(72) : accent.withAlpha(52),
-        width: 1.15,
+        color: isDark ? accent.withAlpha(88) : accent.withAlpha(62),
+        width: 1.2,
       ),
       boxShadow: [
         BoxShadow(
-          color: accent.withAlpha(isDark ? 26 : 20),
+          color: accent.withAlpha(isDark ? 32 : 24),
           blurRadius: 20,
           offset: const Offset(0, 8),
         ),
@@ -1375,16 +1448,195 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(13),
         boxShadow: [
           BoxShadow(
-            color: start.withAlpha(76),
-            blurRadius: 9,
-            offset: const Offset(0, 3),
+            color: start.withAlpha(85),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Icon(icon, color: Colors.white, size: 20),
+    );
+  }
+
+  /// High-contrast, neon-glowing pill button replacing washed-out ChoiceChips.
+  Widget _focusPill({
+    required BuildContext context,
+    required String label,
+    required bool selected,
+    required Color color,
+    IconData? icon,
+    required VoidCallback onTap,
+  }) {
+    final ThemeData theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
+    final Color gradEnd =
+        Color.lerp(color, AppStatusColors.violet, 0.5) ?? color;
+
+    return SpringTapScale(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: selected
+              ? LinearGradient(
+                  colors: [color, gradEnd],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : null,
+          color: selected
+              ? null
+              : (isDark
+                  ? Colors.white.withAlpha(14)
+                  : Colors.white.withAlpha(210)),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected
+                ? color
+                : (isDark
+                    ? Colors.white.withAlpha(32)
+                    : color.withAlpha(55)),
+            width: selected ? 1.5 : 1.0,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: color.withAlpha(isDark ? 95 : 70),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(
+                icon,
+                size: 15,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : color),
+              ),
+              const SizedBox(width: 6),
+            ] else if (selected) ...[
+              const Icon(Icons.check_rounded, size: 15, color: Colors.white),
+              const SizedBox(width: 5),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                  color: selected
+                      ? Colors.white
+                      : (isDark
+                          ? const Color(0xFFE2E8F0)
+                          : const Color(0xFF1E293B)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Sleek accent-matched segmented switcher (no clashing teal).
+  Widget _glassModeToggle({
+    required BuildContext context,
+    required bool isPomodoro,
+    required ValueChanged<bool> onChanged,
+  }) {
+    final ThemeData theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
+    final Color primary = theme.colorScheme.primary;
+
+    Widget tab(String label, IconData icon, bool value) {
+      final bool active = isPomodoro == value;
+      return Expanded(
+        child: SpringTapScale(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onChanged(value);
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+            decoration: BoxDecoration(
+              gradient: active
+                  ? LinearGradient(colors: [primary, AppStatusColors.violet])
+                  : null,
+              borderRadius: BorderRadius.circular(11),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: primary.withAlpha(80),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
+                  color: active
+                      ? Colors.white
+                      : (isDark ? Colors.white70 : const Color(0xFF475569)),
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: active ? FontWeight.w800 : FontWeight.w700,
+                      color: active
+                          ? Colors.white
+                          : (isDark
+                              ? Colors.white70
+                              : const Color(0xFF334155)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.white.withAlpha(14) : Colors.white.withAlpha(185),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: primary.withAlpha(55)),
+      ),
+      child: Row(
+        children: [
+          tab('Deep Focus', Icons.bolt_rounded, false),
+          const SizedBox(width: 4),
+          tab('Pomodoro', Icons.timelapse_rounded, true),
+        ],
+      ),
     );
   }
 
@@ -1394,16 +1646,20 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (_status.isActive || _isBreakPhase) {
-      return _buildActiveFocusCockpit(context);
-    }
-
-    return _buildSetupAndAnalyticsView(context);
+    return _sanctuaryWrapper(
+      context,
+      child: (_status.isActive || _isBreakPhase)
+          ? _buildActiveFocusCockpit(context)
+          : _buildSetupAndAnalyticsView(context),
+    );
   }
+
+  // ==========================================================================
+  // ACTIVE LOCKED FOCUS COCKPIT
+  // ==========================================================================
 
   Widget _buildActiveFocusCockpit(BuildContext context) {
     final theme = Theme.of(context);
-    final bool isDark = theme.brightness == Brightness.dark;
     final primary = theme.colorScheme.primary;
     final secondary = theme.colorScheme.secondary;
     final Color activeColor = _isBreakPhase ? AppStatusColors.success : primary;
@@ -1426,48 +1682,58 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               StaggeredEntrance(
                 delayMs: 0,
                 child: NeonCometBorder(
-                  primaryColor: activeColor,
-                  secondaryColor:
-                      _isBreakPhase ? AppStatusColors.info : AppStatusColors.pink,
-                  borderRadius: 22,
-                  strokeWidth: 2.0,
+                  primaryColor: Colors.white.withAlpha(220),
+                  secondaryColor: Colors.amberAccent,
+                  borderRadius: 24,
+                  strokeWidth: 2.2,
                   child: ShimmerSweep(
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(24),
                     duration: const Duration(milliseconds: 4200),
                     child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          colors: isDark
-                              ? [
-                                  activeColor.withAlpha(56),
-                                  theme.colorScheme.surface,
-                                ]
-                              : [
-                                  Colors.white.withAlpha(244),
-                                  activeColor.withAlpha(28),
-                                ],
+                          colors: [
+                            activeColor,
+                            Color.lerp(activeColor, AppStatusColors.violet, 0.5) ??
+                                activeColor,
+                            secondary,
+                          ],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(24),
+                        boxShadow: [
+                          BoxShadow(
+                            color: activeColor.withAlpha(90),
+                            blurRadius: 22,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
                       ),
                       child: Wrap(
                         spacing: 12,
-                        runSpacing: 8,
+                        runSpacing: 10,
                         alignment: WrapAlignment.spaceBetween,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              _gradientIconBadge(
-                                _isBreakPhase
-                                    ? Icons.coffee_rounded
-                                    : Icons.lock_rounded,
-                                activeColor,
-                                secondary,
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withAlpha(46),
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                                child: Icon(
+                                  _isBreakPhase
+                                      ? Icons.coffee_rounded
+                                      : Icons.lock_rounded,
+                                  color: Colors.white,
+                                ),
                               ),
                               const SizedBox(width: 12),
                               Column(
@@ -1480,15 +1746,17 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                                             ? 'Studying: ${_linkedTarget!.displayTitle}'
                                             : 'Passcode Locked • $_activeTag'),
                                     style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 15,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 15.5,
                                     ),
                                   ),
                                   Text(
                                     'Auto-unlocks at ${_formatClockTime(targetEnd)}',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: theme.hintColor,
+                                      color: Colors.white.withAlpha(220),
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ],
@@ -1496,49 +1764,24 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                             ],
                           ),
                           Wrap(
-                            spacing: 8,
+                            spacing: 6,
                             runSpacing: 6,
                             children: [
-                              const Chip(
-                                avatar: Icon(
-                                  Icons.lock_rounded,
-                                  size: 16,
-                                  color: AppStatusColors.warning,
-                                ),
-                                label: Text(
-                                  'Passcode Lock ON',
-                                  style: TextStyle(fontSize: 12),
-                                ),
+                              _heroGlassTag(
+                                Icons.lock_rounded,
+                                'Passcode Lock ON',
                               ),
-                              Chip(
-                                avatar: Icon(
-                                  Icons.do_not_disturb_on,
-                                  size: 16,
-                                  color: _status.enableDnd && !_isBreakPhase
-                                      ? AppStatusColors.success
-                                      : Colors.grey,
-                                ),
-                                label: Text(
-                                  _status.enableDnd && !_isBreakPhase
-                                      ? 'DND: ${_dndLevelLabel(_status.dndLevel)}'
-                                      : 'DND Off',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
+                              _heroGlassTag(
+                                Icons.do_not_disturb_on,
+                                _status.enableDnd && !_isBreakPhase
+                                    ? _dndLevelLabel(_status.dndLevel)
+                                    : 'DND Off',
                               ),
-                              Chip(
-                                avatar: Icon(
-                                  Icons.app_blocking,
-                                  size: 16,
-                                  color: !_isBreakPhase
-                                      ? AppStatusColors.success
-                                      : Colors.grey,
-                                ),
-                                label: Text(
-                                  !_isBreakPhase
-                                      ? '${_config.allowedPackages.length} Apps Allowed'
-                                      : 'Break',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
+                              _heroGlassTag(
+                                Icons.apps_rounded,
+                                !_isBreakPhase
+                                    ? '${_config.allowedPackages.length} Allowed'
+                                    : 'Break',
                               ),
                             ],
                           ),
@@ -1548,7 +1791,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   ),
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 24),
 
               // Breathing Glowing Aura + Orbiting Spark Focus Ring!
               StaggeredEntrance(
@@ -1556,17 +1799,17 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 child: BreathingFocusRing(
                   progress: progress.clamp(0.0, 1.0),
                   color: activeColor,
-                  size: 284,
+                  size: 286,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                          horizontal: 11,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: activeColor.withAlpha(28),
+                          color: activeColor.withAlpha(30),
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
@@ -1603,7 +1846,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 22),
 
               if (!_isBreakPhase) ...[
                 StaggeredEntrance(
@@ -1611,7 +1854,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(16),
-                    decoration: _glassBox(context, accent: AppStatusColors.info),
+                    decoration:
+                        _glassPanel(context, accent: AppStatusColors.info),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1637,11 +1881,13 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                           spacing: 8,
                           runSpacing: 8,
                           children: _ambientOptions.map((opt) {
-                            return ChoiceChip(
-                              avatar: Icon(opt.icon, size: 16),
-                              label: Text(opt.label),
+                            return _focusPill(
+                              context: context,
+                              label: opt.label,
+                              icon: opt.icon,
                               selected: _config.ambientSoundMode == opt.mode,
-                              onSelected: (_) => _updateConfig(
+                              color: opt.tint,
+                              onTap: () => _updateConfig(
                                 _config.copyWith(ambientSoundMode: opt.mode),
                               ),
                             );
@@ -1660,7 +1906,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(16),
-                    decoration: _glassBox(
+                    decoration: _glassPanel(
                       context,
                       accent: AppStatusColors.success,
                     ),
@@ -1690,13 +1936,13 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                           runSpacing: 10,
                           children: _config.allowedPackages.map((pkg) {
                             final name = _config.allowedAppNames[pkg] ?? pkg;
-                            return SpringTapScale(
-                              child: ActionChip(
-                                avatar: const Icon(Icons.open_in_new, size: 16),
-                                label: Text(name),
-                                onPressed: () =>
-                                    FocusGuardService.launchApp(pkg),
-                              ),
+                            return _focusPill(
+                              context: context,
+                              label: name,
+                              icon: Icons.open_in_new_rounded,
+                              selected: false,
+                              color: AppStatusColors.success,
+                              onTap: () => FocusGuardService.launchApp(pkg),
                             );
                           }).toList(),
                         ),
@@ -1712,7 +1958,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
-                  decoration: _glassBox(context, accent: primary),
+                  decoration: _glassPanel(context, accent: primary),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1821,11 +2067,11 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppStatusColors.danger,
                       side: BorderSide(
-                        color: AppStatusColors.danger.withValues(alpha: 0.6),
+                        color: AppStatusColors.danger.withValues(alpha: 0.65),
                         width: 1.5,
                       ),
                       backgroundColor:
-                          AppStatusColors.danger.withValues(alpha: 0.1),
+                          AppStatusColors.danger.withValues(alpha: 0.12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
@@ -1852,33 +2098,27 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     );
   }
 
+  // ==========================================================================
+  // SETUP VIEW — HERO FOCUS LAUNCHER FIRST + COMPACT SHIELD STRIP
+  // ==========================================================================
+
   Widget _buildSetupAndAnalyticsView(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 820;
+        final bool isWide = constraints.maxWidth >= 860;
+        final double pad = isWide ? 24 : 16;
+
         final leftColumn = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (_linkedTarget != null) ...[
-              StaggeredEntrance(
-                delayMs: 0,
-                child: _buildLinkedTargetBanner(context, _linkedTarget!),
-              ),
-              const SizedBox(height: 16),
-            ],
             StaggeredEntrance(
-              delayMs: 40,
-              child: _buildFocusGuardStatusCard(context),
+              delayMs: 60,
+              child: _buildCompactFocusShieldCard(context),
             ),
             const SizedBox(height: 16),
             StaggeredEntrance(
-              delayMs: 110,
+              delayMs: 120,
               child: _buildTimerConfigCard(context),
-            ),
-            const SizedBox(height: 16),
-            StaggeredEntrance(
-              delayMs: 170,
-              child: _buildStartButton(context),
             ),
           ],
         );
@@ -1887,7 +2127,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             StaggeredEntrance(
-              delayMs: 80,
+              delayMs: 90,
               child: _buildAllowedAppsCard(context),
             ),
             const SizedBox(height: 16),
@@ -1906,12 +2146,23 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         );
 
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.symmetric(horizontal: pad, vertical: 16),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1180),
-              child: isWide
-                  ? Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. FLAGSHIP AURORA FOCUS LAUNCHER HERO AT TOP
+                  StaggeredEntrance(
+                    delayMs: 0,
+                    child: _buildFocusHeroLauncherCard(context, isWide),
+                  ),
+                  const SizedBox(height: 18),
+
+                  // 2. BENTO WORKSPACE
+                  if (isWide)
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(flex: 6, child: leftColumn),
@@ -1919,14 +2170,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                         Expanded(flex: 5, child: rightColumn),
                       ],
                     )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        leftColumn,
-                        const SizedBox(height: 16),
-                        rightColumn,
-                      ],
-                    ),
+                  else ...[
+                    leftColumn,
+                    const SizedBox(height: 16),
+                    rightColumn,
+                  ],
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
           ),
         );
@@ -1934,139 +2185,522 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     );
   }
 
-  Widget _buildLinkedTargetBanner(
-    BuildContext context,
-    StudyFocusTarget target,
-  ) {
-    final theme = Theme.of(context);
-    final bool isDark = theme.brightness == Brightness.dark;
-    final primary = theme.colorScheme.primary;
-    return NeonCometBorder(
-      primaryColor: primary,
-      secondaryColor: AppStatusColors.pink,
-      borderRadius: 20,
-      strokeWidth: 2.0,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: isDark
-                ? [primary.withAlpha(56), theme.colorScheme.surface]
-                : [Colors.white.withAlpha(244), primary.withAlpha(28)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+  Widget _buildFocusHeroLauncherCard(BuildContext context, bool isWide) {
+    final Color primary = Theme.of(context).colorScheme.primary;
+    final Color secondary = Theme.of(context).colorScheme.secondary;
+    final Color mid =
+        Color.lerp(primary, AppStatusColors.violet, 0.55) ?? primary;
+    final Color endCol =
+        Color.lerp(AppStatusColors.pink, secondary, 0.45) ?? secondary;
+    final int endPreview = DateTime.now().millisecondsSinceEpoch +
+        (_config.focusMinutes * 60 * 1000);
+
+    final int missingPerms = (_config.autoDnd && !_status.dndGranted ? 1 : 0) +
+        (!_status.overlayGranted ? 1 : 0) +
+        (!_status.usageStatsGranted ? 1 : 0);
+
+    final Widget dialPreview = Container(
+      width: 118,
+      height: 118,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white.withAlpha(32),
+        border: Border.all(color: Colors.white.withAlpha(155), width: 2.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(45),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
+        ],
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            '${_config.focusMinutes}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              height: 1.0,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'MIN FOCUS',
+            style: TextStyle(
+              color: Colors.white.withAlpha(220),
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '→ ${_formatClockTime(endPreview)}',
+            style: const TextStyle(
+              color: Colors.amberAccent,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final Widget heroDetails = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
           children: [
-            _gradientIconBadge(
-              Icons.track_changes_rounded,
-              primary,
-              AppStatusColors.pink,
+            _heroGlassTag(
+              Icons.lock_rounded,
+              'Passcode Lock Active',
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Linked Session Ready • ${target.subject}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: primary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    target.displayTitle,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    'Auto-prefills your Post-Study Test & syncs completion when done!',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: theme.hintColor,
-                    ),
-                  ),
-                ],
-              ),
+            _heroGlassTag(
+              _config.pomodoroMode
+                  ? Icons.timelapse_rounded
+                  : Icons.bolt_rounded,
+              _config.pomodoroMode
+                  ? 'Pomodoro (${_config.pomodoroCycles}x)'
+                  : 'Deep Focus',
             ),
-            IconButton(
-              tooltip: 'Unlink task',
-              onPressed: () => setState(() => _linkedTarget = null),
-              icon: const Icon(Icons.close_rounded),
+            _heroGlassTag(
+              missingPerms == 0
+                  ? Icons.verified_user_rounded
+                  : Icons.shield_outlined,
+              missingPerms == 0
+                  ? 'Shield Ready'
+                  : '$missingPerms Permission${missingPerms == 1 ? '' : 's'} Needed',
             ),
           ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          _linkedTarget != null
+              ? _linkedTarget!.displayTitle
+              : 'Focus Sanctuary • $_activeTag',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 23,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.4,
+            height: 1.18,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          _linkedTarget != null
+              ? 'Linked from ${_linkedTarget!.subject} — auto-runs Post-Study Test & syncs completion.'
+              : 'Lock distractions with a fresh passcode, auto-silence alerts, and test retention right after.',
+          style: TextStyle(
+            color: Colors.white.withAlpha(232),
+            fontSize: 13,
+            height: 1.38,
+          ),
+        ),
+        const SizedBox(height: 14),
+        // Quick Duration Pills inside Hero
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [15, 25, 45, 60, 90].map((m) {
+            final bool sel = _config.focusMinutes == m;
+            return SpringTapScale(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                _updateConfig(_config.copyWith(focusMinutes: m));
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: sel ? Colors.white : Colors.white.withAlpha(32),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: sel ? Colors.white : Colors.white.withAlpha(90),
+                  ),
+                ),
+                child: Text(
+                  '${m}m',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: sel ? primary : Colors.white,
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            SpringTapScale(
+              child: ElevatedButton.icon(
+                onPressed: () => _startStudySession(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: primary,
+                  elevation: 5,
+                  shadowColor: Colors.black.withAlpha(70),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                ),
+                icon: const Icon(Icons.lock_rounded, size: 19),
+                label: Text(
+                  'Lock & Start (${_config.focusMinutes}m)',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 14.5,
+                  ),
+                ),
+              ),
+            ),
+            SpringTapScale(
+              child: OutlinedButton.icon(
+                onPressed: () => PostStudyTestScreen.openHistory(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  backgroundColor: Colors.white.withAlpha(28),
+                  side: BorderSide(color: Colors.white.withAlpha(140)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                ),
+                icon: const Icon(Icons.quiz_outlined, size: 17),
+                label: const Text(
+                  '1–10 Ratings',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            SpringTapScale(
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    PostStudyTestScreen.openMistakeNotebook(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  backgroundColor: Colors.white.withAlpha(28),
+                  side: BorderSide(color: Colors.white.withAlpha(140)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                ),
+                icon: const Icon(Icons.bookmark_remove_outlined, size: 17),
+                label: Text(
+                  'Mistakes (${AssessmentStore.instance.activeMistakeCount})',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            if (_linkedTarget != null)
+              SpringTapScale(
+                child: OutlinedButton.icon(
+                  onPressed: () => setState(() => _linkedTarget = null),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(color: Colors.white.withAlpha(120)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                  ),
+                  icon: const Icon(Icons.link_off_rounded, size: 17),
+                  label: const Text('Unlink'),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+
+    return NeonCometBorder(
+      primaryColor: Colors.white.withAlpha(215),
+      secondaryColor: Colors.amberAccent,
+      borderRadius: 26,
+      strokeWidth: 2.2,
+      child: ShimmerSweep(
+        borderRadius: BorderRadius.circular(26),
+        duration: const Duration(milliseconds: 4500),
+        child: Container(
+          width: double.infinity,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [primary, mid, endCol],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: [
+              BoxShadow(
+                color: primary.withAlpha(88),
+                blurRadius: 26,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                top: -45,
+                right: -35,
+                child: Container(
+                  width: 185,
+                  height: 185,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withAlpha(24),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: -55,
+                left: -30,
+                child: Container(
+                  width: 155,
+                  height: 155,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.amberAccent.withAlpha(30),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(22),
+                child: isWide
+                    ? Row(
+                        children: [
+                          Expanded(child: heroDetails),
+                          const SizedBox(width: 24),
+                          GentleFloat(distance: 4.5, child: dialPreview),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              GentleFloat(distance: 3.5, child: dialPreview),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _heroGlassTag(
+                                      Icons.lock_rounded,
+                                      'Passcode Lock',
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      _linkedTarget != null
+                                          ? _linkedTarget!.displayTitle
+                                          : _activeTag,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      missingPerms == 0
+                                          ? 'Focus Shield Ready'
+                                          : '$missingPerms permission(s) to grant',
+                                      style: TextStyle(
+                                        color: Colors.amberAccent.withAlpha(240),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [15, 25, 45, 60, 90].map((m) {
+                              final bool sel = _config.focusMinutes == m;
+                              return SpringTapScale(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  _updateConfig(
+                                      _config.copyWith(focusMinutes: m));
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: sel
+                                        ? Colors.white
+                                        : Colors.white.withAlpha(32),
+                                    borderRadius: BorderRadius.circular(11),
+                                    border: Border.all(
+                                      color: sel
+                                          ? Colors.white
+                                          : Colors.white.withAlpha(90),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '${m}m',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: sel ? primary : Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: double.infinity,
+                            child: SpringTapScale(
+                              child: ElevatedButton.icon(
+                                onPressed: () => _startStudySession(),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: primary,
+                                  elevation: 4,
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: 14, horizontal: 18),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.lock_rounded, size: 19),
+                                label: Text(
+                                  'Lock & Enter Study Mode (${_config.focusMinutes}m)',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 14.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () =>
+                                      PostStudyTestScreen.openHistory(context),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    backgroundColor: Colors.white.withAlpha(24),
+                                    side: BorderSide(
+                                        color: Colors.white.withAlpha(130)),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(13),
+                                    ),
+                                  ),
+                                  icon:
+                                      const Icon(Icons.quiz_outlined, size: 16),
+                                  label: const Text('1–10 Ratings'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () =>
+                                      PostStudyTestScreen.openMistakeNotebook(
+                                          context),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    backgroundColor: Colors.white.withAlpha(24),
+                                    side: BorderSide(
+                                        color: Colors.white.withAlpha(130)),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(13),
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                      Icons.bookmark_remove_outlined,
+                                      size: 16),
+                                  label: Text(
+                                    'Mistakes (${AssessmentStore.instance.activeMistakeCount})',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _permissionRow({
-    required String title,
-    required String subtitle,
-    required bool granted,
-    required String actionLabel,
-    required VoidCallback onGrant,
-  }) {
-    final Color statusCol =
-        granted ? AppStatusColors.success : AppStatusColors.warning;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+  Widget _heroGlassTag(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withAlpha(38),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Colors.white.withAlpha(75)),
+      ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            granted ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
-            size: 20,
-            color: statusCol,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: statusCol,
-                  ),
-                ),
-              ],
+          Icon(icon, color: Colors.amberAccent, size: 14),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          if (!granted)
-            SpringTapScale(
-              child: FilledButton.tonal(
-                onPressed: onGrant,
-                child: Text(actionLabel),
-              ),
-            ),
         ],
       ),
     );
   }
 
-  Widget _buildFocusGuardStatusCard(BuildContext context) {
-    final theme = Theme.of(context);
-    final primary = theme.colorScheme.primary;
+  // ---- COMPACT, EXPANDABLE FOCUS SHIELD & PERMISSIONS CARD ----
+
+  Widget _buildCompactFocusShieldCard(BuildContext context) {
+    final bool allCoreGranted = (!_config.autoDnd || _status.dndGranted) &&
+        _status.overlayGranted &&
+        _status.usageStatsGranted;
+    final Color shieldColor =
+        allCoreGranted ? AppStatusColors.success : AppStatusColors.warning;
 
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: _glassBox(context, accent: AppStatusColors.warning),
+      decoration: _glassPanel(context, accent: shieldColor),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2074,24 +2708,32 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             children: [
               _gradientIconBadge(
                 Icons.shield_rounded,
-                AppStatusColors.warning,
-                AppStatusColors.danger,
+                shieldColor,
+                allCoreGranted ? AppStatusColors.info : AppStatusColors.danger,
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Passcode-Locked Focus Guard',
+                    const Text(
+                      'Focus Guard Shield',
                       style: TextStyle(
-                        fontSize: 17,
+                        fontSize: 16.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
-                      'New session passcode required every time to lock & unlock',
-                      style: TextStyle(fontSize: 12),
+                      allCoreGranted
+                          ? 'All shields armed • DND + App Blocker ready'
+                          : 'Tap any amber pill below to grant permission',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: allCoreGranted
+                            ? AppStatusColors.success
+                            : AppStatusColors.warning,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
@@ -2099,131 +2741,169 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               IconButton(
                 tooltip: 'Refresh Permissions',
                 onPressed: _syncNativeStatus,
-                icon: const Icon(Icons.refresh_rounded),
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+              ),
+              IconButton(
+                tooltip: _showGuardDetails ? 'Collapse' : 'Configure DND',
+                onPressed: () =>
+                    setState(() => _showGuardDetails = !_showGuardDetails),
+                icon: Icon(
+                  _showGuardDetails
+                      ? Icons.expand_less_rounded
+                      : Icons.tune_rounded,
+                  size: 20,
+                ),
               ),
             ],
           ),
-          const Divider(height: 22),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text(
-              'Automatic Do Not Disturb (DND)',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: Text(
-              _status.dndGranted
-                  ? 'Permission Ready'
-                  : 'Tap Grant to allow Auto-DND',
-              style: TextStyle(
-                fontSize: 12,
-                color: _status.dndGranted
-                    ? AppStatusColors.success
-                    : AppStatusColors.warning,
+          const SizedBox(height: 12),
+
+          // Compact 1-tap Shield Status Pills
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _shieldStatusChip(
+                context: context,
+                label: 'Auto-DND',
+                granted: !_config.autoDnd || _status.dndGranted,
+                onTap: () {
+                  if (!_status.dndGranted) {
+                    FocusGuardService.openDndSettings();
+                  } else {
+                    setState(() => _showGuardDetails = !_showGuardDetails);
+                  }
+                },
               ),
-            ),
-            value: _config.autoDnd,
-            onChanged: (v) => _updateConfig(_config.copyWith(autoDnd: v)),
+              _shieldStatusChip(
+                context: context,
+                label: 'Lock Shield',
+                granted: _status.overlayGranted,
+                onTap: FocusGuardService.openOverlaySettings,
+              ),
+              _shieldStatusChip(
+                context: context,
+                label: 'App Monitor',
+                granted: _status.usageStatsGranted,
+                onTap: FocusGuardService.openUsageAccessSettings,
+              ),
+              _shieldStatusChip(
+                context: context,
+                label: 'Split-Screen Guard',
+                granted: _status.accessibilityConnected,
+                optional: true,
+                onTap: FocusGuardService.openAccessibilitySettings,
+              ),
+            ],
           ),
-          if (_config.autoDnd) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('Alarms Only'),
-                        selected: _config.dndLevel == 0,
-                        onSelected: (_) =>
-                            _updateConfig(_config.copyWith(dndLevel: 0)),
-                      ),
-                      ChoiceChip(
-                        label: const Text('Priority'),
-                        selected: _config.dndLevel == 1,
-                        onSelected: (_) =>
-                            _updateConfig(_config.copyWith(dndLevel: 1)),
-                      ),
-                      ChoiceChip(
-                        label: const Text('Total Silence'),
-                        selected: _config.dndLevel == 2,
-                        onSelected: (_) =>
-                            _updateConfig(_config.copyWith(dndLevel: 2)),
-                      ),
-                    ],
-                  ),
+
+          if (_showGuardDetails || !allCoreGranted) ...[
+            const Divider(height: 22),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text(
+                'Automatic Do Not Disturb (DND)',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              ),
+              subtitle: Text(
+                _status.dndGranted
+                    ? 'Silences notifications during study'
+                    : 'Tap Grant to allow Auto-DND',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: _status.dndGranted
+                      ? AppStatusColors.success
+                      : AppStatusColors.warning,
                 ),
-                if (!_status.dndGranted)
-                  FilledButton.tonal(
-                    onPressed: FocusGuardService.openDndSettings,
-                    child: const Text('Grant'),
-                  ),
-              ],
+              ),
+              value: _config.autoDnd,
+              onChanged: (v) => _updateConfig(_config.copyWith(autoDnd: v)),
             ),
-          ],
-          const Divider(height: 22),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  primary.withAlpha(26),
-                  AppStatusColors.warning.withAlpha(18),
+            if (_config.autoDnd) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _focusPill(
+                    context: context,
+                    label: 'Alarms Only',
+                    selected: _config.dndLevel == 0,
+                    color: Theme.of(context).colorScheme.primary,
+                    onTap: () => _updateConfig(_config.copyWith(dndLevel: 0)),
+                  ),
+                  _focusPill(
+                    context: context,
+                    label: 'Priority',
+                    selected: _config.dndLevel == 1,
+                    color: Theme.of(context).colorScheme.primary,
+                    onTap: () => _updateConfig(_config.copyWith(dndLevel: 1)),
+                  ),
+                  _focusPill(
+                    context: context,
+                    label: 'Total Silence',
+                    selected: _config.dndLevel == 2,
+                    color: Theme.of(context).colorScheme.primary,
+                    onTap: () => _updateConfig(_config.copyWith(dndLevel: 2)),
+                  ),
                 ],
               ),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: primary.withAlpha(65)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.lock_rounded, color: primary, size: 20),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Strict Passcode Lock Always Active: You will set a fresh passcode on Start — Study Mode cannot be ended or minimized without it.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          _permissionRow(
-            title: 'Lock Shield (Display over other apps)',
-            subtitle: _status.overlayGranted
-                ? 'Granted — Prevents minimizing without passcode'
-                : 'Required so StudyPrep blocks Home & other apps',
-            granted: _status.overlayGranted,
-            actionLabel: 'Grant',
-            onGrant: FocusGuardService.openOverlaySettings,
-          ),
-          _permissionRow(
-            title: 'App Monitor (Usage Access)',
-            subtitle: _status.usageStatsGranted
-                ? 'Granted — Works every session on HyperOS!'
-                : 'Required so blocking never stops after Session 1',
-            granted: _status.usageStatsGranted,
-            actionLabel: 'Grant',
-            onGrant: FocusGuardService.openUsageAccessSettings,
-          ),
-          _permissionRow(
-            title: 'Accessibility Booster (Optional)',
-            subtitle: _status.accessibilityConnected
-                ? 'Live & Connected (split-screen guard active)'
-                : 'Not connected — Primary Overlay + Usage Guard handles blocking',
-            granted: _status.accessibilityConnected,
-            actionLabel: 'Open',
-            onGrant: FocusGuardService.openAccessibilitySettings,
-          ),
+            ],
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _shieldStatusChip({
+    required BuildContext context,
+    required String label,
+    required bool granted,
+    bool optional = false,
+    required VoidCallback onTap,
+  }) {
+    final Color c = granted
+        ? AppStatusColors.success
+        : (optional ? AppStatusColors.info : AppStatusColors.warning);
+
+    return SpringTapScale(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          color: c.withAlpha(26),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.withAlpha(95)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              granted
+                  ? Icons.check_circle_rounded
+                  : Icons.warning_amber_rounded,
+              size: 15,
+              color: c,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              granted ? label : '$label • Grant',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: c,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildTimerConfigCard(BuildContext context) {
     final theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
     final primary = theme.colorScheme.primary;
     final presets = [1, 5, 15, 25, 45, 60, 90, 120];
     final List<PlannedTask> pendingToday = (widget.planner?.todayTasks ?? [])
@@ -2232,7 +2912,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: _glassBox(context, accent: primary),
+      decoration: _glassPanel(context, accent: primary),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2245,43 +2925,50 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ),
               const SizedBox(width: 12),
               const Expanded(
-                child: Text(
-                  'Session Customization',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Session Customization',
+                      style:
+                          TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      'Tune timer, study tag, and focus soundscape',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ],
                 ),
-              ),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Deep Focus')),
-                  ButtonSegment(value: true, label: Text('Pomodoro')),
-                ],
-                selected: {_config.pomodoroMode},
-                onSelectionChanged: (s) =>
-                    _updateConfig(_config.copyWith(pomodoroMode: s.first)),
               ),
             ],
           ),
+          const SizedBox(height: 14),
+          _glassModeToggle(
+            context: context,
+            isPomodoro: _config.pomodoroMode,
+            onChanged: (v) => _updateConfig(_config.copyWith(pomodoroMode: v)),
+          ),
           if (pendingToday.isNotEmpty) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             const Text(
               'Link a Planned Task From Today',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
             ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
-              runSpacing: 6,
+              runSpacing: 8,
               children: pendingToday.take(5).map((task) {
                 final bool isLinked = _linkedTarget?.plannerTaskId == task.id;
-                return ChoiceChip(
-                  avatar: const Icon(Icons.event_note_rounded, size: 16),
-                  label: Text(
-                    '${task.subjectName}: ${task.title} (${task.durationMinutes}m)',
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                return _focusPill(
+                  context: context,
+                  label:
+                      '${task.subjectName}: ${task.title} (${task.durationMinutes}m)',
+                  icon: Icons.event_note_rounded,
                   selected: isLinked,
-                  onSelected: (sel) {
-                    if (sel) {
+                  color: task.color,
+                  onTap: () {
+                    if (!isLinked) {
                       final target = StudyFocusTarget(
                         subject: task.subjectName,
                         chapter: task.chapterTitle,
@@ -2313,17 +3000,19 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           const SizedBox(height: 16),
           const Text(
             'Study Tag',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
           ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            runSpacing: 6,
+            runSpacing: 8,
             children: _quickTags.map((tag) {
-              return ChoiceChip(
-                label: Text(tag),
+              return _focusPill(
+                context: context,
+                label: tag,
                 selected: _activeTag == tag,
-                onSelected: (_) {
+                color: primary,
+                onTap: () {
                   setState(() => _activeTag = tag);
                   _updateConfig(_config.copyWith(lastTag: tag));
                 },
@@ -2335,8 +3024,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Focus Duration',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                'Custom Focus Duration',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
               ),
               Container(
                 padding:
@@ -2351,7 +3040,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   '${_config.focusMinutes} min',
                   style: const TextStyle(
                     fontWeight: FontWeight.w900,
-                    fontSize: 14,
+                    fontSize: 13.5,
                     color: Colors.white,
                   ),
                 ),
@@ -2368,33 +3057,100 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 _updateConfig(_config.copyWith(focusMinutes: v.round())),
           ),
           Wrap(
-            spacing: 8,
-            runSpacing: 6,
+            spacing: 7,
+            runSpacing: 7,
             children: presets.map((m) {
-              return ChoiceChip(
-                label: Text('${m}m'),
+              return _focusPill(
+                context: context,
+                label: '${m}m',
                 selected: _config.focusMinutes == m,
-                onSelected: (_) =>
-                    _updateConfig(_config.copyWith(focusMinutes: m)),
+                color: primary,
+                onTap: () => _updateConfig(_config.copyWith(focusMinutes: m)),
               );
             }).toList(),
           ),
           const Divider(height: 24),
           const Text(
             'Offline Ambient Focus Sound',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
+          const SizedBox(height: 10),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 2.6,
             children: _ambientOptions.map((opt) {
-              return ChoiceChip(
-                avatar: Icon(opt.icon, size: 16),
-                label: Text(opt.label),
-                selected: _config.ambientSoundMode == opt.mode,
-                onSelected: (_) => _updateConfig(
-                  _config.copyWith(ambientSoundMode: opt.mode),
+              final bool sel = _config.ambientSoundMode == opt.mode;
+              return SpringTapScale(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _updateConfig(_config.copyWith(ambientSoundMode: opt.mode));
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    gradient: sel
+                        ? LinearGradient(
+                            colors: [
+                              opt.tint,
+                              Color.lerp(opt.tint, primary, 0.45) ?? opt.tint,
+                            ],
+                          )
+                        : null,
+                    color: sel
+                        ? null
+                        : (isDark
+                            ? Colors.white.withAlpha(14)
+                            : Colors.white.withAlpha(200)),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: sel ? opt.tint : opt.tint.withAlpha(55),
+                      width: sel ? 1.6 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        opt.icon,
+                        size: 19,
+                        color: sel ? Colors.white : opt.tint,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              opt.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.2,
+                                fontWeight: FontWeight.w800,
+                                color: sel ? Colors.white : null,
+                              ),
+                            ),
+                            Text(
+                              opt.sub,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: sel
+                                    ? Colors.white.withAlpha(215)
+                                    : theme.hintColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }).toList(),
@@ -2404,7 +3160,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             contentPadding: EdgeInsets.zero,
             title: const Text(
               'Keep Screen Awake During Study',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
             ),
             subtitle: const Text(
               'Prevents tablet display from sleeping while timer runs',
@@ -2417,7 +3173,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             contentPadding: EdgeInsets.zero,
             title: const Text(
               'Completion Chime & Vibration',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
             ),
             subtitle: const Text(
               'Plays a gentle 3-note chime when study or break ends',
@@ -2490,92 +3246,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     );
   }
 
-  Widget _buildStartButton(BuildContext context) {
-    final Color primary = Theme.of(context).colorScheme.primary;
-    final Color secondary = Theme.of(context).colorScheme.secondary;
-    final endPreview = DateTime.now().millisecondsSinceEpoch +
-        (_config.focusMinutes * 60 * 1000);
-    return Column(
-      children: [
-        PulseGlowWrapper(
-          glowColor: primary,
-          borderRadius: BorderRadius.circular(20),
-          child: SpringTapScale(
-            onTap: () => _startStudySession(),
-            child: ShimmerSweep(
-              borderRadius: BorderRadius.circular(20),
-              duration: const Duration(milliseconds: 3600),
-              child: Container(
-                width: double.infinity,
-                height: 58,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [primary, AppStatusColors.violet, secondary],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.lock_rounded,
-                        color: Colors.white, size: 22),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        'Enter Study Mode (${_config.focusMinutes}m • Ends ${_formatClockTime(endPreview)})',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: SpringTapScale(
-                child: OutlinedButton.icon(
-                  onPressed: () => PostStudyTestScreen.openHistory(context),
-                  icon: const Icon(Icons.quiz_outlined, size: 18),
-                  label: const Text('1–10 Ratings'),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: SpringTapScale(
-                child: OutlinedButton.icon(
-                  onPressed: () =>
-                      PostStudyTestScreen.openMistakeNotebook(context),
-                  icon: const Icon(Icons.bookmark_remove_outlined, size: 18),
-                  label: Text(
-                    'Mistakes (${AssessmentStore.instance.activeMistakeCount})',
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   Widget _buildAllowedAppsCard(BuildContext context) {
     final theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: _glassBox(context, accent: AppStatusColors.success),
+      decoration: _glassPanel(context, accent: AppStatusColors.success),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2615,7 +3291,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.tune_rounded, size: 18),
-                  label: const Text('Select Apps'),
+                  label: const Text('Select'),
                 ),
               ),
             ],
@@ -2626,13 +3302,17 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               width: double.infinity,
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest
-                    .withValues(alpha: 0.45),
+                color: isDark
+                    ? Colors.white.withAlpha(12)
+                    : AppStatusColors.success.withAlpha(20),
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppStatusColors.success.withAlpha(65),
+                ),
               ),
               child: const Text(
-                'Strict Zero-Apps Mode: Only StudyPrep will be allowed. Tap "Select Apps" to allow Calculator, Notes, PDF Reader, etc.',
-                style: TextStyle(fontSize: 12.5),
+                'Strict Zero-Apps Mode: Only StudyPrep will be allowed. Tap "Select" to allow Calculator, Notes, PDF Reader, etc.',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
               ),
             )
           else
@@ -2699,7 +3379,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: _glassBox(context, accent: AppStatusColors.info),
+      decoration: _glassPanel(context, accent: AppStatusColors.info),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2851,7 +3531,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     final List<StudyDoubtNote> doubts = _sessionStore.doubts;
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: _glassBox(context, accent: AppStatusColors.pink),
+      decoration: _glassPanel(context, accent: AppStatusColors.pink),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2924,14 +3604,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: isDark
-                  ? [color.withAlpha(48), theme.colorScheme.surface]
-                  : [Colors.white.withAlpha(242), color.withAlpha(24)],
+                  ? [color.withAlpha(56), const Color(0xCC121A34)]
+                  : [Colors.white.withAlpha(242), color.withAlpha(28)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: color.withAlpha(isDark ? 88 : 65),
+              color: color.withAlpha(isDark ? 95 : 72),
             ),
           ),
           child: Row(
