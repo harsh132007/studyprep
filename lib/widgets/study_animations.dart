@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -2848,4 +2849,529 @@ class _LiquidWavePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LiquidWavePainter old) =>
       old.rawT != rawT || old.progress != progress || old.color != color;
+}
+
+
+/// 22. Apple-Grade Smooth Rolling Digits (Slot-Machine / Odometer Text).
+/// Only animates digits that actually change; keeps colons/punctuation rock-steady
+/// and enforces tabular figures so adjacent digits never shift horizontally.
+class RollingDigitText extends StatefulWidget {
+  final String text;
+  final TextStyle? style;
+  final Duration duration;
+  final bool rollDown;
+  final bool autoDirection;
+
+  const RollingDigitText({
+    super.key,
+    required this.text,
+    this.style,
+    this.duration = const Duration(milliseconds: 260),
+    this.rollDown = true,
+    this.autoDirection = false,
+  });
+
+  @override
+  State<RollingDigitText> createState() => _RollingDigitTextState();
+}
+
+class _RollingDigitTextState extends State<RollingDigitText> {
+  late bool _currentRollDown;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentRollDown = widget.rollDown;
+  }
+
+  @override
+  void didUpdateWidget(covariant RollingDigitText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.autoDirection && oldWidget.text != widget.text) {
+      final int? oldVal = _extractNum(oldWidget.text);
+      final int? newVal = _extractNum(widget.text);
+      if (oldVal != null && newVal != null && oldVal != newVal) {
+        _currentRollDown = newVal < oldVal;
+      }
+    } else if (!widget.autoDirection) {
+      _currentRollDown = widget.rollDown;
+    }
+  }
+
+  int? _extractNum(String s) {
+    final String digits = s.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return null;
+    return int.tryParse(digits);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle baseStyle = (widget.style ?? const TextStyle()).copyWith(
+      fontFeatures: const [ui.FontFeature.tabularFigures()],
+    );
+    final String value = widget.text;
+    final int len = value.length;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: List<Widget>.generate(len, (int i) {
+        final String ch = value[i];
+        final bool isDigit = ch.codeUnitAt(0) >= 48 && ch.codeUnitAt(0) <= 57;
+        if (!isDigit) {
+          return Text(ch, style: baseStyle);
+        }
+        final int rightPos = len - 1 - i;
+        return _RollingDigitSlot(
+          key: ValueKey<int>(rightPos),
+          digit: ch,
+          style: baseStyle,
+          duration: widget.duration,
+          rollDown: _currentRollDown,
+        );
+      }),
+    );
+  }
+}
+
+class _RollingDigitSlot extends StatelessWidget {
+  final String digit;
+  final TextStyle style;
+  final Duration duration;
+  final bool rollDown;
+
+  const _RollingDigitSlot({
+    super.key,
+    required this.digit,
+    required this.style,
+    required this.duration,
+    required this.rollDown,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: duration,
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
+          return Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
+              ...previousChildren,
+              if (currentChild != null) currentChild,
+            ],
+          );
+        },
+        transitionBuilder: (Widget child, Animation<double> animation) {
+          final bool isIncoming = child.key == ValueKey<String>(digit);
+          final double dir = rollDown ? 1.0 : -1.0;
+          final Offset beginOffset = isIncoming
+              ? Offset(0, -0.68 * dir)
+              : Offset(0, 0.68 * dir);
+          return SlideTransition(
+            position: Tween<Offset>(
+              begin: beginOffset,
+              end: Offset.zero,
+            ).animate(animation),
+            child: FadeTransition(
+              opacity: CurvedAnimation(
+                parent: animation,
+                curve: const Interval(0.15, 1.0, curve: Curves.easeOut),
+              ),
+              child: child,
+            ),
+          );
+        },
+        child: Text(
+          digit,
+          key: ValueKey<String>(digit),
+          style: style,
+        ),
+      ),
+    );
+  }
+}
+
+/// 23. Apple-Grade Vector Checkmark Draw Badge.
+/// Smoothly blooms the circular fill and draws the checkmark path stroke
+/// when toggled; supports an optional In-Progress half-ring state for Syllabus.
+class AnimatedCheckBadge extends StatefulWidget {
+  final bool isChecked;
+  final bool isInProgress;
+  final Color checkedColor;
+  final Color uncheckedColor;
+  final Color? inProgressColor;
+  final double size;
+  final VoidCallback? onTap;
+
+  const AnimatedCheckBadge({
+    super.key,
+    required this.isChecked,
+    this.isInProgress = false,
+    this.checkedColor = const Color(0xFF10B981),
+    required this.uncheckedColor,
+    this.inProgressColor,
+    this.size = 24.0,
+    this.onTap,
+  });
+
+  @override
+  State<AnimatedCheckBadge> createState() => _AnimatedCheckBadgeState();
+}
+
+class _AnimatedCheckBadgeState extends State<AnimatedCheckBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _popScale;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+      value: widget.isChecked ? 1.0 : 0.0,
+    );
+    _popScale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.0, end: 0.86)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 22,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.86, end: 1.14)
+            .chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 42,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.14, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 36,
+      ),
+    ]).animate(_ctrl);
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedCheckBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isChecked != widget.isChecked) {
+      if (widget.isChecked) {
+        _ctrl.forward(from: 0.0);
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget badge = RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, _) {
+          final double scale = _ctrl.status == AnimationStatus.forward
+              ? _popScale.value
+              : 1.0;
+          return Transform.scale(
+            scale: scale,
+            child: SizedBox(
+              width: widget.size,
+              height: widget.size,
+              child: CustomPaint(
+                painter: _AnimatedCheckPainter(
+                  progress: _ctrl.value,
+                  isInProgress: widget.isInProgress && !widget.isChecked,
+                  checkedColor: widget.checkedColor,
+                  uncheckedColor: widget.uncheckedColor,
+                  inProgressColor: widget.inProgressColor ?? widget.uncheckedColor,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (widget.onTap == null) return badge;
+    return InkWell(
+      onTap: widget.onTap,
+      borderRadius: BorderRadius.circular(99),
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: badge,
+      ),
+    );
+  }
+}
+
+class _AnimatedCheckPainter extends CustomPainter {
+  final double progress;
+  final bool isInProgress;
+  final Color checkedColor;
+  final Color uncheckedColor;
+  final Color inProgressColor;
+
+  const _AnimatedCheckPainter({
+    required this.progress,
+    required this.isInProgress,
+    required this.checkedColor,
+    required this.uncheckedColor,
+    required this.inProgressColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset center = Offset(size.width / 2, size.height / 2);
+    final double radius = (size.width / 2) - 1.5;
+    final double fillT = Curves.easeOutCubic.transform(
+      (progress / 0.58).clamp(0.0, 1.0),
+    );
+    final double checkT = Curves.easeOutCubic.transform(
+      ((progress - 0.28) / 0.72).clamp(0.0, 1.0),
+    );
+
+    // Outer ring (interpolates seamlessly to checkedColor)
+    final Color ringColor = isInProgress
+        ? inProgressColor
+        : (Color.lerp(uncheckedColor, checkedColor, fillT) ?? checkedColor);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = ringColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+
+    // Optional In-Progress semi-filled arc for 3-state Syllabus topics
+    if (isInProgress && progress < 0.05) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius - 3.0),
+        -pi / 2,
+        pi,
+        true,
+        Paint()..color = inProgressColor.withAlpha(215),
+      );
+    }
+
+    // Blooming solid circle fill
+    if (fillT > 0.005) {
+      canvas.drawCircle(
+        center,
+        radius * fillT,
+        Paint()..color = checkedColor.withAlpha((fillT * 255).round()),
+      );
+    }
+
+    // Progressive vector checkmark stroke draw
+    if (checkT > 0.005) {
+      final Path checkPath = Path()
+        ..moveTo(size.width * 0.27, size.height * 0.52)
+        ..lineTo(size.width * 0.44, size.height * 0.69)
+        ..lineTo(size.width * 0.75, size.height * 0.34);
+
+      final Paint strokePaint = Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (size.width * 0.115).clamp(1.9, 3.0)
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+
+      for (final ui.PathMetric metric in checkPath.computeMetrics()) {
+        final Path extract = metric.extractPath(0.0, metric.length * checkT);
+        canvas.drawPath(extract, strokePaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AnimatedCheckPainter old) =>
+      old.progress != progress ||
+      old.isInProgress != isInProgress ||
+      old.checkedColor != checkedColor ||
+      old.uncheckedColor != uncheckedColor;
+}
+
+/// 24. Smooth Left-to-Right Strike-Through Sweep Text for Tasks & Topics.
+/// Measures exact line metrics so wrapped multi-line titles sweep cleanly line by line.
+class AnimatedStrikeText extends StatefulWidget {
+  final String text;
+  final bool isCompleted;
+  final TextStyle? style;
+  final Color? completedColor;
+  final Color? strikeColor;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final Duration duration;
+
+  const AnimatedStrikeText({
+    super.key,
+    required this.text,
+    required this.isCompleted,
+    this.style,
+    this.completedColor,
+    this.strikeColor,
+    this.maxLines,
+    this.overflow,
+    this.duration = const Duration(milliseconds: 300),
+  });
+
+  @override
+  State<AnimatedStrikeText> createState() => _AnimatedStrikeTextState();
+}
+
+class _AnimatedStrikeTextState extends State<AnimatedStrikeText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _curve;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: widget.isCompleted ? 1.0 : 0.0,
+    );
+    _curve = CurvedAnimation(
+      parent: _ctrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedStrikeText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isCompleted != widget.isCompleted) {
+      if (widget.isCompleted) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle defaultStyle = DefaultTextStyle.of(context).style;
+    final TextStyle merged = defaultStyle.merge(widget.style).copyWith(
+      decoration: TextDecoration.none,
+    );
+    final Color activeColor = merged.color ?? defaultStyle.color ?? Colors.black;
+    final Color mutedColor =
+        widget.completedColor ?? activeColor.withAlpha(145);
+    final Color lineColor = widget.strikeColor ?? mutedColor;
+    final TextDirection textDir = Directionality.of(context);
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+
+    return AnimatedBuilder(
+      animation: _curve,
+      builder: (context, _) {
+        final double t = _curve.value;
+        final TextStyle animatedStyle = merged.copyWith(
+          color: Color.lerp(activeColor, mutedColor, t),
+        );
+        return CustomPaint(
+          foregroundPainter: _StrikeSweepPainter(
+            text: widget.text,
+            style: animatedStyle,
+            progress: t,
+            lineColor: lineColor,
+            textDirection: textDir,
+            textScaler: scaler,
+            maxLines: widget.maxLines,
+          ),
+          child: Text(
+            widget.text,
+            style: animatedStyle,
+            maxLines: widget.maxLines,
+            overflow: widget.overflow,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _StrikeSweepPainter extends CustomPainter {
+  final String text;
+  final TextStyle style;
+  final double progress;
+  final Color lineColor;
+  final TextDirection textDirection;
+  final TextScaler textScaler;
+  final int? maxLines;
+
+  const _StrikeSweepPainter({
+    required this.text,
+    required this.style,
+    required this.progress,
+    required this.lineColor,
+    required this.textDirection,
+    required this.textScaler,
+    this.maxLines,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0.005 || text.isEmpty || size.width <= 0) return;
+
+    final TextPainter tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: textDirection,
+      textScaler: textScaler,
+      maxLines: maxLines,
+    )..layout(maxWidth: size.width);
+
+    final List<ui.LineMetrics> lines = tp.computeLineMetrics();
+    if (lines.isEmpty) return;
+
+    double totalWidth = 0.0;
+    for (final ui.LineMetrics lm in lines) {
+      totalWidth += lm.width;
+    }
+    if (totalWidth <= 0) return;
+
+    double remainingDraw = totalWidth * progress;
+    final double fontSize = style.fontSize ?? 14.0;
+    final Paint paint = Paint()
+      ..color = lineColor.withAlpha((progress.clamp(0.25, 1.0) * 235).round())
+      ..strokeWidth = (fontSize * 0.11).clamp(1.3, 2.2)
+      ..strokeCap = StrokeCap.round;
+
+    for (final ui.LineMetrics lm in lines) {
+      if (remainingDraw <= 0) break;
+      final double drawLen = min(lm.width, remainingDraw);
+      final double y = lm.baseline - (lm.ascent * 0.34);
+      canvas.drawLine(
+        Offset(lm.left, y),
+        Offset(lm.left + drawLen, y),
+        paint,
+      );
+      remainingDraw -= lm.width;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StrikeSweepPainter old) =>
+      old.progress != progress ||
+      old.text != text ||
+      old.lineColor != lineColor ||
+      old.style != style;
 }
