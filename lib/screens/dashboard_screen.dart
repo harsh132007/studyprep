@@ -1,11 +1,13 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
+import '../models/flashcard_models.dart';
 import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/study_animations.dart';
+import 'flashcards_screen.dart';
 
 class _DailyAnalyticsPoint {
   final DateTime date;
@@ -51,6 +53,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final FocusSessionController _focusStore = FocusSessionController.instance;
+  final FlashcardsController _flashcards = FlashcardsController.instance;
   final CelebrationController _celebration = CelebrationController();
   int _selectedChartDayIndex = 6;
 
@@ -62,12 +65,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _focusStore.ensureLoaded();
+    _flashcards.ensureLoaded();
   }
 
   @override
   void dispose() {
     _celebration.dispose();
     super.dispose();
+  }
+
+  void _openFlashcardsVault() {
+    FlashcardsScreen.open(
+      context,
+      settings: widget.settings,
+      syllabus: widget.syllabus,
+    );
   }
 
   Map<String, ({int minutes, int sessions})> _buildRealDailyTotals(
@@ -232,6 +244,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           widget.syllabus,
           widget.planner,
           _focusStore,
+          _flashcards,
         ]),
         builder: (context, _) {
           final AppSettingsController s = widget.settings;
@@ -263,7 +276,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               final double horizontalPadding = isWide ? 28 : 16;
 
               return RefreshIndicator(
-                onRefresh: () => _focusStore.ensureLoaded(forceReload: true),
+                onRefresh: () async {
+                  await _focusStore.ensureLoaded(forceReload: true);
+                  await _flashcards.ensureLoaded(forceReload: true);
+                },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: EdgeInsets.symmetric(
@@ -293,10 +309,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     s.daysUntilSecondaryExam,
                                 totalTodayCount: pl.todayTasks.length,
                                 pendingCount: pl.pendingTodayCount,
+                                dueFlashcardsCount: _flashcards.totalDueCards,
                                 isWide: isWide,
                                 primary: primary,
                                 secondary: secondary,
                                 onStartStudyMode: widget.onStartStudyMode,
+                                onOpenFlashcards: _openFlashcardsVault,
                                 onOpenCustomize: widget.onOpenCustomize,
                               ),
                             ),
@@ -319,9 +337,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                           ),
                           SizedBox(height: sectionGap),
+                          // 3D FLASHCARDS VAULT LAUNCH CARD
+                          StaggeredEntrance(
+                            delayMs: 120,
+                            child: _buildFlashcardsVaultBanner(
+                              palette: palette,
+                              primary: primary,
+                              isDark: isDark,
+                              cardPad: cardPad,
+                            ),
+                          ),
+                          SizedBox(height: sectionGap),
                           if (s.showInsightsBanner) ...[
                             StaggeredEntrance(
-                              delayMs: 140,
+                              delayMs: 160,
                               child: _buildSmartInsightBanner(
                                 palette: palette,
                                 primary: primary,
@@ -338,7 +367,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ],
                           if (s.showWeeklyChart) ...[
                             StaggeredEntrance(
-                              delayMs: 200,
+                              delayMs: 210,
                               child: _buildWeeklyAnalyticsCard(
                                 palette: palette,
                                 primary: primary,
@@ -447,6 +476,171 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildFlashcardsVaultBanner({
+    required AppPalette palette,
+    required Color primary,
+    required bool isDark,
+    required double cardPad,
+  }) {
+    final int decks = _flashcards.decks.length;
+    final int cards = _flashcards.totalCards;
+    final int due = _flashcards.totalDueCards;
+    final int pct = (_flashcards.overallMastery * 100).round();
+
+    return TiltPressCard(
+      onTap: _openFlashcardsVault,
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.all(cardPad),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isDark
+                ? [
+                    AppStatusColors.violet.withAlpha(64),
+                    AppStatusColors.pink.withAlpha(40),
+                    palette.surface,
+                  ]
+                : [
+                    Colors.white.withAlpha(244),
+                    AppStatusColors.violet.withAlpha(26),
+                    AppStatusColors.pink.withAlpha(22),
+                  ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: AppStatusColors.violet.withAlpha(isDark ? 115 : 85),
+            width: 1.25,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: AppStatusColors.violet.withAlpha(isDark ? 34 : 24),
+              blurRadius: 18,
+              offset: const Offset(0, 7),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [primary, AppStatusColors.pink],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(15),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppStatusColors.pink.withAlpha(80),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.threed_rotation_rounded,
+                color: Colors.white,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Flexible(
+                        child: Text(
+                          '3D Flashcards Vault',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (due > 0
+                                  ? AppStatusColors.warning
+                                  : AppStatusColors.violet)
+                              .withAlpha(32),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          due > 0 ? '$due Due' : 'NEW 3D',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: due > 0
+                                ? AppStatusColors.warning
+                                : AppStatusColors.violet,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    decks == 0
+                        ? 'Flip formulas & named reactions in 3D with Spaced Repetition & Starter Packs.'
+                        : '$decks deck(s) • $cards cards • $pct% mastered — tap to launch 3D flip session.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: palette.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [primary, AppStatusColors.violet],
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Open',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  SizedBox(width: 4),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    color: Colors.white,
+                    size: 15,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1321,10 +1515,12 @@ class _WelcomeHeroCard extends StatelessWidget {
   final int daysUntilSecondaryExam;
   final int totalTodayCount;
   final int pendingCount;
+  final int dueFlashcardsCount;
   final bool isWide;
   final Color primary;
   final Color secondary;
   final VoidCallback onStartStudyMode;
+  final VoidCallback onOpenFlashcards;
   final VoidCallback onOpenCustomize;
 
   const _WelcomeHeroCard({
@@ -1340,10 +1536,12 @@ class _WelcomeHeroCard extends StatelessWidget {
     required this.daysUntilSecondaryExam,
     required this.totalTodayCount,
     required this.pendingCount,
+    required this.dueFlashcardsCount,
     required this.isWide,
     required this.primary,
     required this.secondary,
     required this.onStartStudyMode,
+    required this.onOpenFlashcards,
     required this.onOpenCustomize,
   });
 
@@ -1352,7 +1550,7 @@ class _WelcomeHeroCard extends StatelessWidget {
     final String subtitleText;
     if (totalTodayCount == 0) {
       subtitleText =
-          'No sessions scheduled yet today. Sync your Syllabus Roadmap, build a plan, or jump straight into Study Mode!';
+          'No sessions scheduled yet today. Sync your Syllabus Roadmap, practice 3D Flashcards, or jump straight into Study Mode!';
     } else if (pendingCount == 0) {
       subtitleText =
           'All $totalTodayCount scheduled session(s) for today are done. Outstanding discipline!';
@@ -1530,12 +1728,33 @@ class _WelcomeHeroCard extends StatelessWidget {
         ),
         SpringTapScale(
           child: OutlinedButton.icon(
+            onPressed: onOpenFlashcards,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: Colors.white.withAlpha(34),
+              side: BorderSide(color: Colors.white.withAlpha(165)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+            ),
+            icon: const Icon(Icons.style_rounded, size: 18),
+            label: Text(
+              dueFlashcardsCount > 0
+                  ? '3D Vault ($dueFlashcardsCount)'
+                  : '3D Vault',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+        SpringTapScale(
+          child: OutlinedButton.icon(
             onPressed: onOpenCustomize,
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
-              backgroundColor: Colors.white.withAlpha(28),
-              side: BorderSide(color: Colors.white.withAlpha(150)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              backgroundColor: Colors.white.withAlpha(24),
+              side: BorderSide(color: Colors.white.withAlpha(140)),
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(15),
               ),
