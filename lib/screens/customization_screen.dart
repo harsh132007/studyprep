@@ -7,6 +7,7 @@ import '../services/focus_guard_service.dart';
 import '../services/reminder_service.dart';
 import '../services/student_sync_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/study_animations.dart';
 import 'developers_screen.dart';
 
 class CustomizationScreen extends StatefulWidget {
@@ -125,7 +126,8 @@ class _CustomizationScreenState extends State<CustomizationScreen>
       if (!granted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Please allow notifications first so reminders can show.'),
+            content:
+                Text('Please allow notifications first so reminders can show.'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -523,16 +525,49 @@ class _CustomizationScreenState extends State<CustomizationScreen>
       builder: (context, _) {
         final AppSettingsController s = widget.settings;
         final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
+        final bool isDark = s.isDarkOrAmoled;
+        final bool isAmoled = s.themeModeIndex == 2;
+        final Color primary = s.accentColor;
+        final Color secondary = s.secondaryColor;
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text(
-              'Customization Studio',
-              style: TextStyle(fontWeight: FontWeight.w700),
+            title: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [primary, AppStatusColors.pink],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.tune_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Text(
+                  'Customization Studio',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ],
             ),
             bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Divider(height: 1, color: palette.border),
+              preferredSize: const Size.fromHeight(2.5),
+              child: AnimatedGradientBar(
+                height: 2.5,
+                colors: [
+                  primary.withAlpha(190),
+                  AppStatusColors.pink.withAlpha(145),
+                  secondary.withAlpha(175),
+                ],
+              ),
             ),
             actions: [
               TextButton.icon(
@@ -543,695 +578,892 @@ class _CustomizationScreenState extends State<CustomizationScreen>
               const SizedBox(width: 8),
             ],
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // SECTION 1: SMART NOTIFICATIONS & 24-HOUR INACTIVITY REMINDER
-                    _SectionCard(
-                      title: 'Smart Notifications & 24h Reminders',
-                      subtitle:
-                          'Stay consistent with daily nudges and an automatic reminder if you skip opening StudyPrep for 24 hours.',
-                      icon: Icons.notifications_active_rounded,
-                      accentColor: s.accentColor,
-                      palette: palette,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: (_notifPermissionGranted
-                                      ? AppStatusColors.success
-                                      : AppStatusColors.warning)
-                                  .withAlpha(24),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: (_notifPermissionGranted
-                                        ? AppStatusColors.success
-                                        : AppStatusColors.warning)
-                                    .withAlpha(85),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  _notifPermissionGranted
-                                      ? Icons.check_circle_rounded
-                                      : Icons.notifications_off_rounded,
-                                  color: _notifPermissionGranted
-                                      ? AppStatusColors.success
-                                      : AppStatusColors.warning,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    _notifPermissionGranted
-                                        ? 'Notification Permission Active'
-                                        : 'Allow notifications so StudyPrep can remind you!',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                if (!_notifPermissionGranted)
-                                  FilledButton.tonal(
-                                    onPressed: _requestNotificationPermission,
-                                    child: const Text('Grant'),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text(
-                              'Daily Study Reminder',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            subtitle: Text(
-                              s.dailyReminderEnabled
-                                  ? 'Reminds you every day at ${s.dailyReminderTimeLabel}'
-                                  : 'Turned off',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            value: s.dailyReminderEnabled,
-                            onChanged: (v) => s.setDailyReminder(enabled: v),
-                          ),
-                          if (s.dailyReminderEnabled)
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: OutlinedButton.icon(
-                                onPressed: _pickDailyReminderTime,
-                                icon: const Icon(Icons.access_time_rounded,
-                                    size: 18),
-                                label: Text(
-                                  'Reminder Time: ${s.dailyReminderTimeLabel}',
-                                ),
-                              ),
-                            ),
-                          const Divider(height: 22),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text(
-                              '24-Hour Inactivity Reminder',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            subtitle: Text(
-                              s.inactivityReminderEnabled
-                                  ? 'Sends a comeback reminder if you don\'t enter StudyPrep for ${s.inactivityHours} hours'
-                                  : 'Turned off',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            value: s.inactivityReminderEnabled,
-                            onChanged: (v) =>
-                                s.setInactivityReminder(enabled: v),
-                          ),
-                          if (s.inactivityReminderEnabled) ...[
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              children: [12, 24, 48].map((hrs) {
-                                return ChoiceChip(
-                                  label: Text(
-                                    hrs == 24
-                                        ? '24 Hours (Recommended)'
-                                        : '$hrs Hours',
-                                  ),
-                                  selected: s.inactivityHours == hrs,
-                                  onSelected: (_) =>
-                                      s.setInactivityReminder(hours: hrs),
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                          const SizedBox(height: 14),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            children: [
-                              FilledButton.tonalIcon(
-                                onPressed: _sendTestNotification,
-                                icon: const Icon(
-                                    Icons.send_time_extension_rounded,
-                                    size: 18),
-                                label: const Text('Send Test Notification'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed:
-                                    ReminderService.openNotificationSettings,
-                                icon: const Icon(Icons.settings_outlined,
-                                    size: 18),
-                                label: const Text('Android Sound Settings'),
-                              ),
-                            ],
-                          ),
-                        ],
+          body: AmbientAuraBackdrop(
+            primary: primary,
+            secondary: secondary,
+            isDark: isDark,
+            isAmoled: isAmoled,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 820),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // LIVE SCHOLAR PASS PREVIEW HERO
+                      StaggeredEntrance(
+                        delayMs: 0,
+                        child: _buildLiveScholarPass(s, primary, secondary),
                       ),
-                    ),
-                    const SizedBox(height: 18),
+                      const SizedBox(height: 18),
 
-                    // SECTION 2: APPEARANCE & THEME
-                    _SectionCard(
-                      title: 'Appearance & Theme',
-                      subtitle:
-                          'Changes apply immediately and save automatically.',
-                      icon: Icons.palette_rounded,
-                      accentColor: s.accentColor,
-                      palette: palette,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Theme Mode',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
+                      // SECTION 1: SMART NOTIFICATIONS & 24-HOUR INACTIVITY REMINDER
+                      StaggeredEntrance(
+                        delayMs: 60,
+                        child: _SectionCard(
+                          title: 'Smart Notifications & 24h Reminders',
+                          subtitle:
+                              'Stay consistent with daily nudges and an automatic reminder if you skip opening StudyPrep for 24 hours.',
+                          icon: Icons.notifications_active_rounded,
+                          accentColor: AppStatusColors.warning,
+                          gradientEnd: AppStatusColors.pink,
+                          palette: palette,
+                          isDark: isDark,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: _ThemeModeOption(
-                                  label: 'Light',
-                                  icon: Icons.light_mode_rounded,
-                                  isSelected: s.themeModeIndex == 0,
-                                  accentColor: s.accentColor,
-                                  palette: palette,
-                                  onTap: () => s.setThemeMode(0),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _ThemeModeOption(
-                                  label: 'Dark',
-                                  icon: Icons.dark_mode_rounded,
-                                  isSelected: s.themeModeIndex == 1,
-                                  accentColor: s.accentColor,
-                                  palette: palette,
-                                  onTap: () => s.setThemeMode(1),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _ThemeModeOption(
-                                  label: 'AMOLED',
-                                  icon: Icons.contrast_rounded,
-                                  isSelected: s.themeModeIndex == 2,
-                                  accentColor: s.accentColor,
-                                  palette: palette,
-                                  onTap: () => s.setThemeMode(2),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            'Brand Accent Color (${s.currentAccent.name})',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: List.generate(kAccentPresets.length, (i) {
-                              final AccentPreset preset = kAccentPresets[i];
-                              final bool selected = i == s.accentColorIndex;
-                              return InkWell(
-                                onTap: () => s.setAccentColor(i),
-                                borderRadius: BorderRadius.circular(14),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 180),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? preset.color.withAlpha(32)
-                                        : palette.surfaceAlt,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: selected
-                                          ? preset.color
-                                          : palette.border,
-                                      width: selected ? 2 : 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 18,
-                                        height: 18,
-                                        decoration: BoxDecoration(
-                                          color: preset.color,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: selected
-                                            ? const Icon(
-                                                Icons.check_rounded,
-                                                color: Colors.white,
-                                                size: 13,
-                                              )
-                                            : null,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        preset.name,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: selected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            }),
-                          ),
-                          const SizedBox(height: 16),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text(
-                              'Compact Dashboard Density',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            subtitle: Text(
-                              'Tighter spacing so more stats fit on your tablet screen.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            value: s.isCompactDensity,
-                            onChanged: s.setCompactDensity,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-
-                    // SECTION 3: STUDENT PROFILE, BUDDY & DUAL COUNTDOWNS
-                    _SectionCard(
-                      title: 'Student Profile, Ambition & Countdowns',
-                      subtitle:
-                          'Personalize your Study Buddy, class, dream ambition, and exam goals.',
-                      icon: Icons.flag_rounded,
-                      accentColor: s.accentColor,
-                      palette: palette,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Study Buddy Avatar',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: List.generate(kStudyBuddies.length, (i) {
-                              final StudyBuddyPreset b = kStudyBuddies[i];
-                              final bool sel = i == s.avatarIndex;
-                              return ChoiceChip(
-                                label: Text('${b.emoji} ${b.name}'),
-                                selected: sel,
-                                onSelected: (_) => s.setAvatarIndex(i),
-                              );
-                            }),
-                          ),
-                          const SizedBox(height: 14),
-                          TextField(
-                            controller: _nameController,
-                            decoration: const InputDecoration(
-                              labelText: 'Your Name',
-                              prefixIcon: Icon(Icons.person_outline_rounded),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _classController,
-                            decoration: const InputDecoration(
-                              labelText: 'Class / Grade / Course',
-                              hintText: 'e.g., Class 12, B.Tech 2nd Year',
-                              prefixIcon: Icon(Icons.class_outlined),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _ambitionController,
-                            decoration: const InputDecoration(
-                              labelText: 'Your Big Ambition / Dream',
-                              hintText:
-                                  'e.g., Become a Doctor, IIT Engineer, IAS Officer',
-                              prefixIcon: Icon(Icons.stars_rounded),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _examController,
-                            decoration: const InputDecoration(
-                              labelText:
-                                  'Primary Target Exam (e.g., JEE, NEET, UPSC, Boards)',
-                              prefixIcon: Icon(Icons.school_outlined),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _taglineController,
-                            decoration: const InputDecoration(
-                              labelText: 'Personal Motivational Tagline',
-                              prefixIcon: Icon(Icons.auto_awesome_outlined),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: s.accentColor.withAlpha(28),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(
-                                Icons.event_rounded,
-                                color: s.accentColor,
-                              ),
-                            ),
-                            title: const Text(
-                              'Primary Exam Date',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            subtitle: Text(
-                              '${_formatDate(s.examDate)} • ${s.daysUntilExam} days remaining',
-                              style: TextStyle(color: palette.textSecondary),
-                            ),
-                            trailing: OutlinedButton(
-                              onPressed: () =>
-                                  _pickExamDate(isSecondary: false),
-                              child: const Text('Change'),
-                            ),
-                          ),
-                          const Divider(height: 22),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text(
-                              'Secondary Exam / Milestone Countdown',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            subtitle: Text(
-                              'Show a second countdown badge on Home (e.g., Pre-Boards or Mock Test)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            value: s.hasSecondaryExam,
-                            onChanged: (v) => s.setSecondaryExam(enabled: v),
-                          ),
-                          if (s.hasSecondaryExam) ...[
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: _secondaryExamController,
-                              decoration: const InputDecoration(
-                                labelText: 'Secondary Milestone Name',
-                                prefixIcon: Icon(Icons.flag_outlined),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: s.secondaryColor.withAlpha(28),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Icon(
-                                  Icons.event_available_rounded,
-                                  color: s.secondaryColor,
-                                ),
-                              ),
-                              title: const Text(
-                                'Secondary Milestone Date',
-                                style: TextStyle(fontWeight: FontWeight.w600),
-                              ),
-                              subtitle: Text(
-                                '${_formatDate(s.secondaryExamDate)} • ${s.daysUntilSecondaryExam} days remaining',
-                                style: TextStyle(color: palette.textSecondary),
-                              ),
-                              trailing: OutlinedButton(
-                                onPressed: () =>
-                                    _pickExamDate(isSecondary: true),
-                                child: const Text('Change'),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            alignment: WrapAlignment.end,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  s.replayOnboarding();
-                                },
-                                icon: const Icon(Icons.waving_hand_rounded,
-                                    size: 18),
-                                label: const Text('Replay Welcome Screen'),
-                              ),
-                              FilledButton.icon(
-                                onPressed:
-                                    _syncing ? null : _saveProfileDetails,
-                                icon: _syncing
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : const Icon(Icons.save_rounded, size: 18),
-                                label: Text(
-                                  _syncing
-                                      ? 'Syncing...'
-                                      : 'Save & Sync to Sheet',
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 28),
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Daily Study Target',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
                               Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 5,
-                                ),
+                                padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: s.accentColor.withAlpha(28),
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                                child: Text(
-                                  _formatMinutes(s.dailyTargetMinutes),
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: s.accentColor,
+                                  color: (_notifPermissionGranted
+                                          ? AppStatusColors.success
+                                          : AppStatusColors.warning)
+                                      .withAlpha(24),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: (_notifPermissionGranted
+                                            ? AppStatusColors.success
+                                            : AppStatusColors.warning)
+                                        .withAlpha(85),
                                   ),
                                 ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _notifPermissionGranted
+                                          ? Icons.check_circle_rounded
+                                          : Icons.notifications_off_rounded,
+                                      color: _notifPermissionGranted
+                                          ? AppStatusColors.success
+                                          : AppStatusColors.warning,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        _notifPermissionGranted
+                                            ? 'Notification Permission Active'
+                                            : 'Allow notifications so StudyPrep can remind you!',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    if (!_notifPermissionGranted)
+                                      SpringTapScale(
+                                        child: FilledButton.tonal(
+                                          onPressed:
+                                              _requestNotificationPermission,
+                                          child: const Text('Grant'),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'Daily Study Reminder',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: Text(
+                                  s.dailyReminderEnabled
+                                      ? 'Reminds you every day at ${s.dailyReminderTimeLabel}'
+                                      : 'Turned off',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                value: s.dailyReminderEnabled,
+                                onChanged: (v) =>
+                                    s.setDailyReminder(enabled: v),
+                              ),
+                              if (s.dailyReminderEnabled)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: SpringTapScale(
+                                    child: OutlinedButton.icon(
+                                      onPressed: _pickDailyReminderTime,
+                                      icon: const Icon(
+                                          Icons.access_time_rounded,
+                                          size: 18),
+                                      label: Text(
+                                        'Reminder Time: ${s.dailyReminderTimeLabel}',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              const Divider(height: 22),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  '24-Hour Inactivity Reminder',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: Text(
+                                  s.inactivityReminderEnabled
+                                      ? 'Sends a comeback reminder if you don\'t enter StudyPrep for ${s.inactivityHours} hours'
+                                      : 'Turned off',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                value: s.inactivityReminderEnabled,
+                                onChanged: (v) =>
+                                    s.setInactivityReminder(enabled: v),
+                              ),
+                              if (s.inactivityReminderEnabled) ...[
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  children: [12, 24, 48].map((hrs) {
+                                    return ChoiceChip(
+                                      label: Text(
+                                        hrs == 24
+                                            ? '24 Hours (Recommended)'
+                                            : '$hrs Hours',
+                                      ),
+                                      selected: s.inactivityHours == hrs,
+                                      onSelected: (_) =>
+                                          s.setInactivityReminder(hours: hrs),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                children: [
+                                  SpringTapScale(
+                                    child: FilledButton.tonalIcon(
+                                      onPressed: _sendTestNotification,
+                                      icon: const Icon(
+                                        Icons.send_time_extension_rounded,
+                                        size: 18,
+                                      ),
+                                      label:
+                                          const Text('Send Test Notification'),
+                                    ),
+                                  ),
+                                  SpringTapScale(
+                                    child: OutlinedButton.icon(
+                                      onPressed: ReminderService
+                                          .openNotificationSettings,
+                                      icon: const Icon(Icons.settings_outlined,
+                                          size: 18),
+                                      label:
+                                          const Text('Android Sound Settings'),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                          Slider(
-                            value: s.dailyTargetMinutes.toDouble(),
-                            min: 60,
-                            max: 720,
-                            divisions: 22,
-                            label: _formatMinutes(s.dailyTargetMinutes),
-                            onChanged: (val) =>
-                                s.setDailyTargetMinutes(val.round()),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-
-                    // SECTION 4: DASHBOARD WIDGETS
-                    _SectionCard(
-                      title: 'Dashboard Widgets',
-                      subtitle:
-                          'Show only the sections you want on your Home screen.',
-                      icon: Icons.dashboard_customize_rounded,
-                      accentColor: s.accentColor,
-                      palette: palette,
-                      child: Column(
-                        children: [
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Exam Countdown Banner'),
-                            subtitle: Text(
-                              'Welcome header with exam days left & Study Mode launch',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            value: s.showHeroCountdown,
-                            onChanged: (v) => s.setWidgetVisibility(hero: v),
-                          ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('7-Day Focus Analytics Chart'),
-                            subtitle: Text(
-                              'Interactive daily focus bar chart with tap inspector',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            value: s.showWeeklyChart,
-                            onChanged: (v) =>
-                                s.setWidgetVisibility(weeklyChart: v),
-                          ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Smart Study Insight Banner'),
-                            subtitle: Text(
-                              'Actionable daily study pace and subject focus advice',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            value: s.showInsightsBanner,
-                            onChanged: (v) =>
-                                s.setWidgetVisibility(insights: v),
-                          ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Syllabus Snapshot Card'),
-                            subtitle: Text(
-                              'Quick progress bars for each subject',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            value: s.showSubjectBreakdown,
-                            onChanged: (v) =>
-                                s.setWidgetVisibility(subjects: v),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-
-                    // SECTION 5: DATA, BACKUP & SELECTIVE RESET
-                    _SectionCard(
-                      title: 'Data, Backup & Selective Reset',
-                      subtitle:
-                          'Keep your study progress safe across reinstalls or tablets.',
-                      icon: Icons.cloud_done_rounded,
-                      accentColor: s.accentColor,
-                      palette: palette,
-                      child: Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: _exportBackupJson,
-                            icon: const Icon(Icons.backup_rounded, size: 18),
-                            label: const Text('Export Backup JSON'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _restoreBackupJson,
-                            icon: const Icon(Icons.restore_page_rounded,
-                                size: 18),
-                            label: const Text('Restore From Backup'),
-                          ),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppStatusColors.danger,
-                            ),
-                            onPressed: _resetFocusAndTestHistoryOnly,
-                            icon: const Icon(Icons.delete_sweep_rounded,
-                                size: 18),
-                            label: const Text('Clear Focus & Test History'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-
-                    // SECTION 6: DEVELOPERS SPACE
-                    _SectionCard(
-                      title: 'Developers Space',
-                      subtitle:
-                          'Crafted by Harsh Vardhan Patel & Saket Mishra • JNV Class 12th (Batch 2020–2027).',
-                      icon: Icons.code_rounded,
-                      accentColor: s.accentColor,
-                      palette: palette,
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.tonalIcon(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => DevelopersScreen(settings: s),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                          label: const Text('Meet the Developers'),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
+                      const SizedBox(height: 18),
+
+                      // SECTION 2: APPEARANCE & THEME
+                      StaggeredEntrance(
+                        delayMs: 120,
+                        child: _SectionCard(
+                          title: 'Appearance & Theme',
+                          subtitle:
+                              'Changes apply immediately and save automatically.',
+                          icon: Icons.palette_rounded,
+                          accentColor: primary,
+                          gradientEnd: AppStatusColors.violet,
+                          palette: palette,
+                          isDark: isDark,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Theme Mode',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _ThemeModeOption(
+                                      label: 'Light',
+                                      icon: Icons.light_mode_rounded,
+                                      isSelected: s.themeModeIndex == 0,
+                                      accentColor: primary,
+                                      palette: palette,
+                                      onTap: () => s.setThemeMode(0),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _ThemeModeOption(
+                                      label: 'Cosmic Dark',
+                                      icon: Icons.dark_mode_rounded,
+                                      isSelected: s.themeModeIndex == 1,
+                                      accentColor: primary,
+                                      palette: palette,
+                                      onTap: () => s.setThemeMode(1),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _ThemeModeOption(
+                                      label: 'AMOLED',
+                                      icon: Icons.contrast_rounded,
+                                      isSelected: s.themeModeIndex == 2,
+                                      accentColor: primary,
+                                      palette: palette,
+                                      onTap: () => s.setThemeMode(2),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 20),
+                              Text(
+                                'Brand Accent Color (${s.currentAccent.name})',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                children:
+                                    List.generate(kAccentPresets.length, (i) {
+                                  final AccentPreset preset = kAccentPresets[i];
+                                  final bool selected = i == s.accentColorIndex;
+                                  return SpringTapScale(
+                                    onTap: () => s.setAccentColor(i),
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 200),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: selected
+                                            ? preset.color.withAlpha(36)
+                                            : palette.surfaceAlt,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: selected
+                                              ? preset.color
+                                              : palette.border,
+                                          width: selected ? 2 : 1,
+                                        ),
+                                        boxShadow: selected
+                                            ? [
+                                                BoxShadow(
+                                                  color: preset.color
+                                                      .withAlpha(65),
+                                                  blurRadius: 12,
+                                                ),
+                                              ]
+                                            : null,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 18,
+                                            height: 18,
+                                            decoration: BoxDecoration(
+                                              color: preset.color,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: selected
+                                                ? const Icon(
+                                                    Icons.check_rounded,
+                                                    color: Colors.white,
+                                                    size: 13,
+                                                  )
+                                                : null,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            preset.name,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: selected
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ),
+                              const SizedBox(height: 16),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'Compact Dashboard Density',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: Text(
+                                  'Tighter spacing so more stats fit on your tablet screen.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                value: s.isCompactDensity,
+                                onChanged: s.setCompactDensity,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
+                      // SECTION 3: STUDENT PROFILE, BUDDY & DUAL COUNTDOWNS
+                      StaggeredEntrance(
+                        delayMs: 180,
+                        child: _SectionCard(
+                          title: 'Student Profile, Ambition & Countdowns',
+                          subtitle:
+                              'Personalize your Study Buddy, class, dream ambition, and exam goals.',
+                          icon: Icons.flag_rounded,
+                          accentColor: AppStatusColors.info,
+                          gradientEnd: primary,
+                          palette: palette,
+                          isDark: isDark,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Study Buddy Avatar',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children:
+                                    List.generate(kStudyBuddies.length, (i) {
+                                  final StudyBuddyPreset b = kStudyBuddies[i];
+                                  final bool sel = i == s.avatarIndex;
+                                  return ChoiceChip(
+                                    label: Text('${b.emoji} ${b.name}'),
+                                    selected: sel,
+                                    onSelected: (_) => s.setAvatarIndex(i),
+                                  );
+                                }),
+                              ),
+                              const SizedBox(height: 14),
+                              TextField(
+                                controller: _nameController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Your Name',
+                                  prefixIcon:
+                                      Icon(Icons.person_outline_rounded),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _classController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Class / Grade / Course',
+                                  hintText: 'e.g., Class 12, B.Tech 2nd Year',
+                                  prefixIcon: Icon(Icons.class_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _ambitionController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Your Big Ambition / Dream',
+                                  hintText:
+                                      'e.g., Become a Doctor, IIT Engineer, IAS Officer',
+                                  prefixIcon: Icon(Icons.stars_rounded),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _examController,
+                                decoration: const InputDecoration(
+                                  labelText:
+                                      'Primary Target Exam (e.g., JEE, NEET, UPSC, Boards)',
+                                  prefixIcon: Icon(Icons.school_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _taglineController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Personal Motivational Tagline',
+                                  prefixIcon: Icon(Icons.auto_awesome_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: BoxDecoration(
+                                    color: primary.withAlpha(28),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    Icons.event_rounded,
+                                    color: primary,
+                                  ),
+                                ),
+                                title: const Text(
+                                  'Primary Exam Date',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: Text(
+                                  '${_formatDate(s.examDate)} • ${s.daysUntilExam} days remaining',
+                                  style:
+                                      TextStyle(color: palette.textSecondary),
+                                ),
+                                trailing: OutlinedButton(
+                                  onPressed: () =>
+                                      _pickExamDate(isSecondary: false),
+                                  child: const Text('Change'),
+                                ),
+                              ),
+                              const Divider(height: 22),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'Secondary Exam / Milestone Countdown',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: Text(
+                                  'Show a second countdown badge on Home (e.g., Pre-Boards or Mock Test)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                value: s.hasSecondaryExam,
+                                onChanged: (v) =>
+                                    s.setSecondaryExam(enabled: v),
+                              ),
+                              if (s.hasSecondaryExam) ...[
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: _secondaryExamController,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Secondary Milestone Name',
+                                    prefixIcon: Icon(Icons.flag_outlined),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(
+                                      color: secondary.withAlpha(28),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(
+                                      Icons.event_available_rounded,
+                                      color: secondary,
+                                    ),
+                                  ),
+                                  title: const Text(
+                                    'Secondary Milestone Date',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    '${_formatDate(s.secondaryExamDate)} • ${s.daysUntilSecondaryExam} days remaining',
+                                    style:
+                                        TextStyle(color: palette.textSecondary),
+                                  ),
+                                  trailing: OutlinedButton(
+                                    onPressed: () =>
+                                        _pickExamDate(isSecondary: true),
+                                    child: const Text('Change'),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.end,
+                                children: [
+                                  SpringTapScale(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () {
+                                        Navigator.of(context).pop();
+                                        s.replayOnboarding();
+                                      },
+                                      icon: const Icon(
+                                          Icons.waving_hand_rounded,
+                                          size: 18),
+                                      label:
+                                          const Text('Replay Welcome Screen'),
+                                    ),
+                                  ),
+                                  SpringTapScale(
+                                    child: FilledButton.icon(
+                                      onPressed:
+                                          _syncing ? null : _saveProfileDetails,
+                                      icon: _syncing
+                                          ? const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : const Icon(Icons.save_rounded,
+                                              size: 18),
+                                      label: Text(
+                                        _syncing
+                                            ? 'Syncing...'
+                                            : 'Save & Sync to Sheet',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 28),
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'Daily Study Target',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [primary, secondary],
+                                      ),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      _formatMinutes(s.dailyTargetMinutes),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Slider(
+                                value: s.dailyTargetMinutes.toDouble(),
+                                min: 60,
+                                max: 720,
+                                divisions: 22,
+                                label: _formatMinutes(s.dailyTargetMinutes),
+                                onChanged: (val) =>
+                                    s.setDailyTargetMinutes(val.round()),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
+                      // SECTION 4: DASHBOARD WIDGETS
+                      StaggeredEntrance(
+                        delayMs: 240,
+                        child: _SectionCard(
+                          title: 'Dashboard Widgets',
+                          subtitle:
+                              'Show only the sections you want on your Home screen.',
+                          icon: Icons.dashboard_customize_rounded,
+                          accentColor: AppStatusColors.violet,
+                          gradientEnd: AppStatusColors.pink,
+                          palette: palette,
+                          isDark: isDark,
+                          child: Column(
+                            children: [
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Exam Countdown Banner'),
+                                subtitle: Text(
+                                  'Welcome header with exam days left & Study Mode launch',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                value: s.showHeroCountdown,
+                                onChanged: (v) =>
+                                    s.setWidgetVisibility(hero: v),
+                              ),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title:
+                                    const Text('7-Day Focus Analytics Chart'),
+                                subtitle: Text(
+                                  'Interactive daily focus bar chart with tap inspector',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                value: s.showWeeklyChart,
+                                onChanged: (v) =>
+                                    s.setWidgetVisibility(weeklyChart: v),
+                              ),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Smart Study Insight Banner'),
+                                subtitle: Text(
+                                  'Actionable daily study pace and subject focus advice',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                value: s.showInsightsBanner,
+                                onChanged: (v) =>
+                                    s.setWidgetVisibility(insights: v),
+                              ),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Syllabus Snapshot Card'),
+                                subtitle: Text(
+                                  'Quick progress bars for each subject',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                value: s.showSubjectBreakdown,
+                                onChanged: (v) =>
+                                    s.setWidgetVisibility(subjects: v),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
+                      // SECTION 5: DATA, BACKUP & SELECTIVE RESET
+                      StaggeredEntrance(
+                        delayMs: 300,
+                        child: _SectionCard(
+                          title: 'Data, Backup & Selective Reset',
+                          subtitle:
+                              'Keep your study progress safe across reinstalls or tablets.',
+                          icon: Icons.cloud_done_rounded,
+                          accentColor: AppStatusColors.success,
+                          gradientEnd: AppStatusColors.info,
+                          palette: palette,
+                          isDark: isDark,
+                          child: Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              SpringTapScale(
+                                child: FilledButton.tonalIcon(
+                                  onPressed: _exportBackupJson,
+                                  icon:
+                                      const Icon(Icons.backup_rounded, size: 18),
+                                  label: const Text('Export Backup JSON'),
+                                ),
+                              ),
+                              SpringTapScale(
+                                child: OutlinedButton.icon(
+                                  onPressed: _restoreBackupJson,
+                                  icon: const Icon(Icons.restore_page_rounded,
+                                      size: 18),
+                                  label: const Text('Restore From Backup'),
+                                ),
+                              ),
+                              SpringTapScale(
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppStatusColors.danger,
+                                  ),
+                                  onPressed: _resetFocusAndTestHistoryOnly,
+                                  icon: const Icon(Icons.delete_sweep_rounded,
+                                      size: 18),
+                                  label:
+                                      const Text('Clear Focus & Test History'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
+                      // SECTION 6: DEVELOPERS SPACE
+                      StaggeredEntrance(
+                        delayMs: 360,
+                        child: _SectionCard(
+                          title: 'Developers Space',
+                          subtitle:
+                              'Crafted by Harsh Vardhan Patel & Saket Mishra • JNV Class 12th (Batch 2020–2027).',
+                          icon: Icons.code_rounded,
+                          accentColor: AppStatusColors.pink,
+                          gradientEnd: AppStatusColors.violet,
+                          palette: palette,
+                          isDark: isDark,
+                          child: SpringTapScale(
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.tonalIcon(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    SmoothPageRoute(
+                                      style: SmoothRouteStyle.bloom,
+                                      builder: (_) =>
+                                          DevelopersScreen(settings: s),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.auto_awesome_rounded,
+                                    size: 18),
+                                label: const Text('Meet the Developers'),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildLiveScholarPass(
+    AppSettingsController s,
+    Color primary,
+    Color secondary,
+  ) {
+    final Color mid =
+        Color.lerp(primary, AppStatusColors.violet, 0.5) ?? primary;
+    return NeonCometBorder(
+      primaryColor: Colors.white.withAlpha(210),
+      secondaryColor: Colors.amberAccent,
+      borderRadius: 24,
+      strokeWidth: 2.0,
+      child: ShimmerSweep(
+        borderRadius: BorderRadius.circular(24),
+        duration: const Duration(milliseconds: 4400),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [primary, mid, secondary],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: primary.withAlpha(80),
+                blurRadius: 22,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              GentleFloat(
+                distance: 4.0,
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withAlpha(46),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withAlpha(140),
+                      width: 2,
+                    ),
+                  ),
+                  child: Text(
+                    s.currentBuddy.emoji,
+                    style: const TextStyle(fontSize: 28),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'LIVE THEME & PROFILE PREVIEW',
+                      style: TextStyle(
+                        color: Colors.white.withAlpha(200),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      s.studentName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text(
+                      '${s.examName} (${s.daysUntilExam}d left) • ${s.themeModeLabel} • ${s.currentAccent.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withAlpha(228),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1241,7 +1473,9 @@ class _SectionCard extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final Color accentColor;
+  final Color gradientEnd;
   final AppPalette palette;
+  final bool isDark;
   final Widget child;
 
   const _SectionCard({
@@ -1249,7 +1483,9 @@ class _SectionCard extends StatelessWidget {
     required this.subtitle,
     required this.icon,
     required this.accentColor,
+    required this.gradientEnd,
     required this.palette,
+    required this.isDark,
     required this.child,
   });
 
@@ -1260,8 +1496,18 @@ class _SectionCard extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: isDark ? accentColor.withAlpha(72) : accentColor.withAlpha(50),
+          width: 1.15,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: accentColor.withAlpha(isDark ? 24 : 20),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1272,10 +1518,21 @@ class _SectionCard extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: accentColor.withAlpha(28),
+                  gradient: LinearGradient(
+                    colors: [accentColor, gradientEnd],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
                   borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accentColor.withAlpha(72),
+                      blurRadius: 9,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
                 ),
-                child: Icon(icon, color: accentColor, size: 22),
+                child: Icon(icon, color: Colors.white, size: 21),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1286,7 +1543,7 @@ class _SectionCard extends StatelessWidget {
                       title,
                       style: const TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -1329,19 +1586,26 @@ class _ThemeModeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return SpringTapScale(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
         decoration: BoxDecoration(
-          color: isSelected ? accentColor.withAlpha(28) : palette.surfaceAlt,
-          borderRadius: BorderRadius.circular(14),
+          color: isSelected ? accentColor.withAlpha(32) : palette.surfaceAlt,
+          borderRadius: BorderRadius.circular(15),
           border: Border.all(
             color: isSelected ? accentColor : palette.border,
             width: isSelected ? 2 : 1,
           ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: accentColor.withAlpha(65),
+                    blurRadius: 12,
+                  ),
+                ]
+              : null,
         ),
         child: Column(
           children: [
@@ -1352,9 +1616,11 @@ class _ThemeModeOption extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                fontSize: 12.5,
+                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
                 color: isSelected ? accentColor : palette.textPrimary,
               ),
             ),
