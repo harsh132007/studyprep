@@ -19,6 +19,8 @@ class DoubtMessage {
   final String engineLabel;
   final int timestampMillis;
   final bool isBookmarked;
+  final bool hasImage;
+  final String? imageBase64;
 
   const DoubtMessage({
     required this.id,
@@ -29,6 +31,8 @@ class DoubtMessage {
     required this.engineLabel,
     required this.timestampMillis,
     this.isBookmarked = false,
+    this.hasImage = false,
+    this.imageBase64,
   });
 
   DoubtMessage copyWith({
@@ -44,6 +48,8 @@ class DoubtMessage {
       engineLabel: engineLabel,
       timestampMillis: timestampMillis,
       isBookmarked: isBookmarked ?? this.isBookmarked,
+      hasImage: hasImage,
+      imageBase64: imageBase64,
     );
   }
 
@@ -56,6 +62,7 @@ class DoubtMessage {
         'engineLabel': engineLabel,
         'timestampMillis': timestampMillis,
         'isBookmarked': isBookmarked,
+        'hasImage': hasImage,
       };
 
   factory DoubtMessage.fromJson(Map<String, dynamic> json) {
@@ -70,6 +77,7 @@ class DoubtMessage {
           ? (json['timestampMillis'] as num).toInt()
           : 0,
       isBookmarked: json['isBookmarked'] == true,
+      hasImage: json['hasImage'] == true,
     );
   }
 }
@@ -140,8 +148,13 @@ class DoubtChatController extends ChangeNotifier {
     required String studentName,
     required String studentClass,
     required String targetExam,
+    String? imageBase64,
+    String imageMimeType = 'image/jpeg',
   }) async {
-    final String cleanQ = question.trim();
+    final bool hasImg = imageBase64 != null && imageBase64.trim().isNotEmpty;
+    final String cleanQ = question.trim().isNotEmpty
+        ? question.trim()
+        : (hasImg ? 'Solve the question shown in this photo step-by-step.' : '');
     if (cleanQ.isEmpty || _isThinking) return;
 
     await ensureLoaded();
@@ -156,6 +169,8 @@ class DoubtChatController extends ChangeNotifier {
       mode: mode,
       engineLabel: '',
       timestampMillis: now,
+      hasImage: hasImg,
+      imageBase64: hasImg ? imageBase64 : null,
     );
 
     final List<Map<String, String>> recentHistory = _messages
@@ -185,6 +200,8 @@ class DoubtChatController extends ChangeNotifier {
       targetExam: targetExam,
       history: recentHistory,
       personalApiKey: AssessmentStore.instance.geminiApiKey,
+      imageBase64: hasImg ? imageBase64 : null,
+      imageMimeType: imageMimeType,
     );
 
     final DoubtMessage aiMsg = DoubtMessage(
@@ -268,8 +285,12 @@ class _DoubtAiEngine {
     required String targetExam,
     required List<Map<String, String>> history,
     required String personalApiKey,
+    String? imageBase64,
+    String imageMimeType = 'image/jpeg',
   }) async {
-    // LAYER 1: Cloud AI Relay (Full multi-turn Gemini AI — zero key needed for students)
+    final bool hasImage = imageBase64 != null && imageBase64.trim().isNotEmpty;
+
+    // LAYER 1: Cloud AI Relay (Full multi-turn Gemini Vision AI — zero key needed for students)
     final String? relayAnswer = await _askViaCloudRelay(
       question: question,
       subject: subject,
@@ -278,15 +299,17 @@ class _DoubtAiEngine {
       studentClass: studentClass,
       targetExam: targetExam,
       history: history,
+      imageBase64: imageBase64,
+      imageMimeType: imageMimeType,
     );
     if (relayAnswer != null && relayAnswer.trim().isNotEmpty) {
       return _AiDoubtReply(
         text: relayAnswer.trim(),
-        engineLabel: 'StudyPrep Cloud AI',
+        engineLabel: hasImage ? 'Cloud AI Vision' : 'StudyPrep Cloud AI',
       );
     }
 
-    // LAYER 2: Optional Personal Gemini Key
+    // LAYER 2: Optional Personal Gemini Key (supports full Multimodal Photo Vision!)
     if (personalApiKey.trim().isNotEmpty) {
       final String? geminiAnswer = await _askDirectGemini(
         apiKey: personalApiKey.trim(),
@@ -297,13 +320,27 @@ class _DoubtAiEngine {
         studentClass: studentClass,
         targetExam: targetExam,
         history: history,
+        imageBase64: imageBase64,
+        imageMimeType: imageMimeType,
       );
       if (geminiAnswer != null && geminiAnswer.trim().isNotEmpty) {
         return _AiDoubtReply(
           text: geminiAnswer.trim(),
-          engineLabel: 'Gemini AI Tutor',
+          engineLabel: hasImage ? 'Gemini Vision Tutor' : 'Gemini AI Tutor',
         );
       }
+    }
+
+    if (hasImage) {
+      return const _AiDoubtReply(
+        text:
+            '**Photo Received — Vision Engine Needs AI Connection**\n\n'
+            'Reading handwritten/printed numericals directly from photos requires the **Cloud AI Relay (Vision)** or a free personal **Gemini API Key**.\n\n'
+            '• Check that your mobile internet is ON.\n'
+            '• Make sure your Google Apps Script relay handles `imageBase64` (or add a free Gemini API key in settings).\n'
+            '• Meanwhile, you can also type the main formula or equation below and I will solve it right away!',
+        engineLabel: 'Photo Scan Helper',
+      );
     }
 
     // LAYER 3: Built-in Instant Math Solver
@@ -373,6 +410,8 @@ class _DoubtAiEngine {
     required String studentClass,
     required String targetExam,
     required List<Map<String, String>> history,
+    String? imageBase64,
+    String imageMimeType = 'image/jpeg',
   }) async {
     if (!StudentSyncService.isConfigured) return null;
     final String url = StudentSyncService.webAppUrl.trim();
@@ -387,6 +426,10 @@ class _DoubtAiEngine {
       'studentClass': studentClass,
       'targetExam': targetExam,
       'history': history,
+      if (imageBase64 != null && imageBase64.trim().isNotEmpty) ...{
+        'imageBase64': imageBase64.trim(),
+        'imageMimeType': imageMimeType,
+      },
     };
 
     final List<int> bodyBytes = utf8.encode(jsonEncode(payload));
@@ -447,6 +490,8 @@ class _DoubtAiEngine {
     required String studentClass,
     required String targetExam,
     required List<Map<String, String>> history,
+    String? imageBase64,
+    String imageMimeType = 'image/jpeg',
   }) async {
     final String classLine =
         studentClass.isNotEmpty ? studentClass : 'High School / Exam Aspirant';
@@ -494,7 +539,14 @@ Formatting Rules:
               {
                 'role': 'user',
                 'parts': [
-                  {'text': prompt}
+                  {'text': prompt},
+                  if (imageBase64 != null && imageBase64.trim().isNotEmpty)
+                    {
+                      'inlineData': {
+                        'mimeType': imageMimeType,
+                        'data': imageBase64.trim(),
+                      }
+                    },
                 ]
               }
             ],
