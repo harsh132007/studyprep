@@ -50,6 +50,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -946,7 +947,10 @@ object FocusGuardManager {
             FocusShieldOverlay.hideImmediate(appCtx)
             return
         }
-        if (isScreenOffOrLocked(appCtx)) {
+        if (isScreenOffOrLocked(appCtx) ||
+            isInPhoneCall(appCtx) ||
+            isPhoneCallApp(appCtx, offenderPkg)
+        ) {
             FocusShieldOverlay.hideImmediate(appCtx)
             return
         }
@@ -1038,6 +1042,49 @@ object FocusGuardManager {
             pkg == "com.android.permissioncontroller" ||
             pkg == "com.android.packageinstaller" ||
             pkg == "com.android.packageinstaller"
+    }
+
+    fun isInPhoneCall(context: Context): Boolean {
+        return try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val mode = am.mode
+            mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isPhoneCallApp(context: Context, pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        if (pkg == "com.android.incallui" ||
+            pkg == "com.android.server.telecom" ||
+            pkg == "com.android.phone" ||
+            pkg == "com.android.dialer" ||
+            pkg == "com.google.android.dialer" ||
+            pkg == "com.samsung.android.incallui" ||
+            pkg == "com.samsung.android.dialer" ||
+            pkg == "com.miui.dialer" ||
+            pkg == "com.xiaomi.dialer" ||
+            pkg == "com.oneplus.dialer" ||
+            pkg == "com.oplus.dialer" ||
+            pkg == "com.coloros.incallui" ||
+            pkg == "com.vivo.dialer" ||
+            pkg == "com.android.emergency" ||
+            pkg == "com.google.android.apps.safetyhub"
+        ) {
+            return true
+        }
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                val defaultDialer = tm?.defaultDialerPackage
+                !defaultDialer.isNullOrBlank() && pkg == defaultDialer
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun isEnabledKeyboard(context: Context, pkg: String): Boolean {
@@ -1578,7 +1625,9 @@ class StudyGuardForegroundService : Service() {
     private fun checkForegroundViaUsageStats() {
         val ctx = applicationContext
 
-        if (FocusGuardManager.isScreenOffOrLocked(ctx)) {
+        if (FocusGuardManager.isScreenOffOrLocked(ctx) ||
+            FocusGuardManager.isInPhoneCall(ctx)
+        ) {
             FocusShieldOverlay.hideImmediate(ctx)
             return
         }
@@ -1628,7 +1677,10 @@ class StudyGuardForegroundService : Service() {
 
         val currentPkg = FocusGuardManager.currentTrackedForegroundPkg
 
-        if (currentPkg.isNotBlank() && FocusGuardManager.isExplicitlyAllowedApp(ctx, currentPkg)) {
+        if (currentPkg.isNotBlank() &&
+            (FocusGuardManager.isExplicitlyAllowedApp(ctx, currentPkg) ||
+                FocusGuardManager.isPhoneCallApp(ctx, currentPkg))
+        ) {
             FocusShieldOverlay.hideImmediate(ctx)
             return
         }
@@ -1735,7 +1787,12 @@ class FocusAccessibilityService : AccessibilityService() {
         if (!FocusGuardManager.shouldEnforceLock(this)) {
             return
         }
-        if (FocusGuardManager.isScreenOffOrLocked(this)) return
+        if (FocusGuardManager.isScreenOffOrLocked(this) ||
+            FocusGuardManager.isInPhoneCall(this)
+        ) {
+            FocusShieldOverlay.hideImmediate(this)
+            return
+        }
 
         val eventPkg = event.packageName?.toString().orEmpty()
         val eventCls = event.className?.toString().orEmpty()
@@ -1774,7 +1831,9 @@ class FocusAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (FocusGuardManager.isExplicitlyAllowedApp(this, eventPkg)) {
+        if (FocusGuardManager.isExplicitlyAllowedApp(this, eventPkg) ||
+            FocusGuardManager.isPhoneCallApp(this, eventPkg)
+        ) {
             FocusShieldOverlay.hideImmediate(this)
             return
         }
@@ -1799,7 +1858,9 @@ class FocusAccessibilityService : AccessibilityService() {
                 ) {
                     continue
                 }
-                if (!FocusGuardManager.isExplicitlyAllowedApp(this, pkg)) {
+                if (!FocusGuardManager.isExplicitlyAllowedApp(this, pkg) &&
+                    !FocusGuardManager.isPhoneCallApp(this, pkg)
+                ) {
                     return pkg
                 }
             }
@@ -2045,7 +2106,8 @@ class MainActivity : FlutterActivity() {
         if (FocusGuardManager.shouldEnforceLock(this) &&
             !FocusGuardManager.isInAllowedSwitchWindow() &&
             !FocusGuardManager.isInStartGraceWindow() &&
-            !FocusGuardManager.isScreenOffOrLocked(this)
+            !FocusGuardManager.isScreenOffOrLocked(this) &&
+            !FocusGuardManager.isInPhoneCall(this)
         ) {
             FocusGuardManager.isStudyPrepInForeground = false
             FocusGuardManager.isStudyPrepWindowFocused = false
