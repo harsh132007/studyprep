@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: build-studyprep-apk
   cancel-in-progress: true
@@ -95,3 +98,23 @@ jobs:
           name: StudyPrep-32bit
           path: StudyPrep-32bit.apk
           archive: false
+
+      - name: Publish Direct Download Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat <<EOF > release_notes.md
+          Direct download for **StudyPrep** (no GitHub login required).
+
+          - Tap **StudyPrep-64bit.apk** below for modern Android phones and tablets (use 32-bit only for very old devices).
+          - If Google Play Protect shows a warning on first install, tap **More details -> Install anyway**.
+
+          *Auto-updated: $(date -u '+%d %b %Y, %H:%M UTC')*
+          EOF
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest StudyPrep-64bit.apk StudyPrep-32bit.apk --clobber
+            gh release edit latest --title "StudyPrep Latest APK" --notes-file release_notes.md --latest
+          else
+            gh release create latest StudyPrep-64bit.apk StudyPrep-32bit.apk               --title "StudyPrep Latest APK"               --notes-file release_notes.md               --latest
+          fi
