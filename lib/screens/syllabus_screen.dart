@@ -7,6 +7,8 @@ import '../models/syllabus_models.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/study_animations.dart';
+import 'board_papers_screen.dart';
+import 'flashcards_screen.dart';
 
 class SyllabusScreen extends StatefulWidget {
   final AppSettingsController settings;
@@ -3924,6 +3926,108 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                             _showChapterDialog(subjectId: subject.id),
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: Text('Add ${syl.labels.chapterLabel}'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    SpringTapScale(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        FlashcardsScreen.open(
+                          context,
+                          settings: widget.settings,
+                          syllabus: widget.syllabus,
+                          initialSubject: subject.name,
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6.5,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              AppStatusColors.violet.withAlpha(isDark ? 65 : 32),
+                              AppStatusColors.pink.withAlpha(isDark ? 48 : 22),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: AppStatusColors.violet.withAlpha(95),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.threed_rotation_rounded,
+                              size: 15,
+                              color: AppStatusColors.violet,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              '3D Flashcards',
+                              style: TextStyle(
+                                fontSize: 11.8,
+                                fontWeight: FontWeight.w800,
+                                color: AppStatusColors.violet,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SpringTapScale(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        BoardPapersScreen.open(
+                          context,
+                          settings: widget.settings,
+                          initialSubject: subject.name,
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6.5,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              AppStatusColors.warning.withAlpha(isDark ? 60 : 30),
+                              AppStatusColors.danger.withAlpha(isDark ? 42 : 20),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: AppStatusColors.warning.withAlpha(105),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.history_edu_rounded,
+                              size: 15,
+                              color: AppStatusColors.warning,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              '10-Yr Board PYQs',
+                              style: TextStyle(
+                                fontSize: 11.8,
+                                fontWeight: FontWeight.w800,
+                                color: AppStatusColors.warning,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
