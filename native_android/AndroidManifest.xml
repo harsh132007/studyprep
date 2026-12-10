@@ -5,15 +5,13 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Auto Do Not Disturb permission -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
-    <!-- List installed apps for Allowed Apps picker -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Study Mode alerts, Daily Study Reminders & 24h Inactivity Reminders -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keeps Daily & 24h Inactivity Reminders scheduled after device reboot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Un-bypassable Lock Shield Overlay & instant snap-back on Android 10-15 / HyperOS -->
+    <!-- Lock Shield Overlay & snap-back during Study Mode -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- HyperOS-proof foreground app monitor -->
+    <!-- Foreground app monitor for Study Mode (Play Protect Fraud-Safe) -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -44,21 +42,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Engine 2: Accessibility Booster -->
-        <service
-            android:name=".FocusAccessibilityService"
-            android:label="StudyPrep Focus Guard"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/focus_accessibility_config" />
-        </service>
-
-        <!-- Engine 1: HyperOS-Proof Foreground Guard + Usage Access + Overlay Lock Shield -->
+        <!-- Foreground Guard + Usage Access + Overlay Lock Shield -->
         <service
             android:name=".StudyGuardForegroundService"
             android:exported="false"
