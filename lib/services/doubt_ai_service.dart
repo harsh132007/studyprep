@@ -109,8 +109,8 @@ class DoubtChatController extends ChangeNotifier {
   List<DoubtMessage> get bookmarkedMessages =>
       _messages.where((m) => !m.isUser && m.isBookmarked).toList();
 
-  Future<void> ensureLoaded() async {
-    if (_loaded) return;
+  Future<void> ensureLoaded({bool forceReload = false}) async {
+    if (_loaded && !forceReload) return;
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       final String? raw = prefs.getString(_storageKey);
@@ -120,6 +120,8 @@ class DoubtChatController extends ChangeNotifier {
             .whereType<Map>()
             .map((m) => DoubtMessage.fromJson(Map<String, dynamic>.from(m)))
             .toList();
+      } else {
+        _messages = [];
       }
     } catch (_) {
       _messages = [];
