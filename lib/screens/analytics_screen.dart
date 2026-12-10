@@ -10,6 +10,7 @@ import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/study_animations.dart';
 import 'post_study_test_screen.dart';
 
 Color _alpha(Color c, double opacity) {
@@ -522,6 +523,52 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   String _formatShortDate(DateTime d) =>
       '${d.day} ${_monthShorts[d.month - 1]}';
 
+  BoxDecoration _glassDecoration({
+    required AppPalette palette,
+    required Color accent,
+    required bool isDark,
+    double radius = 22,
+  }) {
+    return BoxDecoration(
+      color: palette.surface,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: isDark ? accent.withAlpha(72) : accent.withAlpha(52),
+        width: 1.15,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: accent.withAlpha(isDark ? 26 : 22),
+          blurRadius: 20,
+          offset: const Offset(0, 8),
+        ),
+      ],
+    );
+  }
+
+  Widget _gradientIconBadge(IconData icon, Color start, Color end) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [start, end],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: start.withAlpha(75),
+            blurRadius: 9,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Icon(icon, color: Colors.white, size: 20),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -542,6 +589,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         final PlannerController pl = widget.planner;
         final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
         final Color primary = s.accentColor;
+        final Color secondary = s.secondaryColor;
+        final bool isDark = s.isDarkOrAmoled;
 
         final Map<String, _DayActivity> activity84 = _buildDailyActivityMap(84);
         final PlanFeasibilityReport feasibility = pl.computeFeasibility(
@@ -570,152 +619,205 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildStudioHeader(
-                          palette: palette,
-                          primary: primary,
-                          dueRevisionsCount: dueRevisionsCount,
-                          isWide: isWide,
+                        StaggeredEntrance(
+                          delayMs: 0,
+                          child: _buildStudioHeader(
+                            palette: palette,
+                            primary: primary,
+                            secondary: secondary,
+                            isDark: isDark,
+                            dueRevisionsCount: dueRevisionsCount,
+                            isWide: isWide,
+                          ),
                         ),
                         const SizedBox(height: 16),
                         if (_sectionIndex == 0) ...[
-                          _buildReadinessHeroCard(
-                            palette: palette,
-                            primary: primary,
-                            s: s,
-                            feasibility: feasibility,
-                            readiness: readiness,
-                            isWide: isWide,
-                          ),
-                          const SizedBox(height: 16),
-                          _buildKpiRow(
-                            palette: palette,
-                            primary: primary,
-                            syl: syl,
-                            streaks: streaks,
-                            isWide: isWide,
-                          ),
-                          const SizedBox(height: 16),
-                          _buildPlannedVsActualChartCard(
-                            palette: palette,
-                            primary: primary,
-                            s: s,
-                            activity84: activity84,
-                          ),
-                          const SizedBox(height: 16),
-                          if (isWide)
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  flex: 6,
-                                  child: _buildConsistencyHeatmapCard(
-                                    palette: palette,
-                                    primary: primary,
-                                    s: s,
-                                    activity84: activity84,
-                                    streaks: streaks,
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  flex: 4,
-                                  child: _buildTimeOfDayCard(
-                                    palette: palette,
-                                    primary: primary,
-                                  ),
-                                ),
-                              ],
-                            )
-                          else ...[
-                            _buildConsistencyHeatmapCard(
+                          StaggeredEntrance(
+                            delayMs: 60,
+                            child: _buildReadinessHeroCard(
                               palette: palette,
                               primary: primary,
+                              secondary: secondary,
+                              isDark: isDark,
+                              s: s,
+                              feasibility: feasibility,
+                              readiness: readiness,
+                              isWide: isWide,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          StaggeredEntrance(
+                            delayMs: 120,
+                            child: _buildKpiRow(
+                              palette: palette,
+                              primary: primary,
+                              secondary: secondary,
+                              isDark: isDark,
+                              syl: syl,
+                              streaks: streaks,
+                              isWide: isWide,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          StaggeredEntrance(
+                            delayMs: 180,
+                            child: _buildPlannedVsActualChartCard(
+                              palette: palette,
+                              primary: primary,
+                              isDark: isDark,
                               s: s,
                               activity84: activity84,
-                              streaks: streaks,
                             ),
-                            const SizedBox(height: 16),
-                            _buildTimeOfDayCard(
-                              palette: palette,
-                              primary: primary,
-                            ),
-                          ],
+                          ),
+                          const SizedBox(height: 16),
+                          StaggeredEntrance(
+                            delayMs: 240,
+                            child: isWide
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        flex: 6,
+                                        child: _buildConsistencyHeatmapCard(
+                                          palette: palette,
+                                          primary: primary,
+                                          isDark: isDark,
+                                          s: s,
+                                          activity84: activity84,
+                                          streaks: streaks,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 16),
+                                      Expanded(
+                                        flex: 4,
+                                        child: _buildTimeOfDayCard(
+                                          palette: palette,
+                                          primary: primary,
+                                          isDark: isDark,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    children: [
+                                      _buildConsistencyHeatmapCard(
+                                        palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
+                                        s: s,
+                                        activity84: activity84,
+                                        streaks: streaks,
+                                      ),
+                                      const SizedBox(height: 16),
+                                      _buildTimeOfDayCard(
+                                        palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
+                                      ),
+                                    ],
+                                  ),
+                          ),
                         ],
                         if (_sectionIndex == 1) ...[
-                          if (isWide)
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  flex: 6,
-                                  child: _buildTestRatingTrendCard(
-                                    palette: palette,
-                                    primary: primary,
+                          StaggeredEntrance(
+                            delayMs: 60,
+                            child: isWide
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        flex: 6,
+                                        child: _buildTestRatingTrendCard(
+                                          palette: palette,
+                                          primary: primary,
+                                          isDark: isDark,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 16),
+                                      Expanded(
+                                        flex: 4,
+                                        child: _buildSkillAccuracyCard(
+                                          palette: palette,
+                                          primary: primary,
+                                          isDark: isDark,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    children: [
+                                      _buildTestRatingTrendCard(
+                                        palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
+                                      ),
+                                      const SizedBox(height: 16),
+                                      _buildSkillAccuracyCard(
+                                        palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  flex: 4,
-                                  child: _buildSkillAccuracyCard(
-                                    palette: palette,
-                                    primary: primary,
-                                  ),
-                                ),
-                              ],
-                            )
-                          else ...[
-                            _buildTestRatingTrendCard(
-                              palette: palette,
-                              primary: primary,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildSkillAccuracyCard(
-                              palette: palette,
-                              primary: primary,
-                            ),
-                          ],
+                          ),
                           const SizedBox(height: 16),
-                          if (isWide)
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  flex: 6,
-                                  child: _buildSubjectMasteryMatrixCard(
-                                    palette: palette,
-                                    primary: primary,
-                                    syl: syl,
+                          StaggeredEntrance(
+                            delayMs: 140,
+                            child: isWide
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        flex: 6,
+                                        child: _buildSubjectMasteryMatrixCard(
+                                          palette: palette,
+                                          primary: primary,
+                                          isDark: isDark,
+                                          syl: syl,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 16),
+                                      Expanded(
+                                        flex: 4,
+                                        child: _buildDistractionAuditCard(
+                                          palette: palette,
+                                          primary: primary,
+                                          isDark: isDark,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    children: [
+                                      _buildSubjectMasteryMatrixCard(
+                                        palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
+                                        syl: syl,
+                                      ),
+                                      const SizedBox(height: 16),
+                                      _buildDistractionAuditCard(
+                                        palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  flex: 4,
-                                  child: _buildDistractionAuditCard(
-                                    palette: palette,
-                                    primary: primary,
-                                  ),
-                                ),
-                              ],
-                            )
-                          else ...[
-                            _buildSubjectMasteryMatrixCard(
-                              palette: palette,
-                              primary: primary,
-                              syl: syl,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildDistractionAuditCard(
-                              palette: palette,
-                              primary: primary,
-                            ),
-                          ],
+                          ),
                         ],
                         if (_sectionIndex == 2) ...[
-                          _buildRevisionStudioCard(
-                            palette: palette,
-                            primary: primary,
-                            queue: revisionQueue,
-                            dueCount: dueRevisionsCount,
+                          StaggeredEntrance(
+                            delayMs: 60,
+                            child: _buildRevisionStudioCard(
+                              palette: palette,
+                              primary: primary,
+                              isDark: isDark,
+                              queue: revisionQueue,
+                              dueCount: dueRevisionsCount,
+                            ),
                           ),
                         ],
                         const SizedBox(height: 28),
@@ -734,20 +836,30 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildStudioHeader({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
+    required bool isDark,
     required int dueRevisionsCount,
     required bool isWide,
   }) {
-    final Widget titleBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final Widget titleBlock = Row(
       children: [
-        const Text(
-          'Pro Analytics & Revision Studio',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          'Live insights across Syllabus, Planner, Focus Guard & 1–10 Topic Tests',
-          style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
+        _gradientIconBadge(Icons.insights_rounded, primary, AppStatusColors.violet),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Pro Analytics & Revision Studio',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Live insights across Syllabus, Planner, Focus Guard & 1–10 Topic Tests',
+                style: TextStyle(fontSize: 12, color: palette.textSecondary),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -776,41 +888,53 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       onSelectionChanged: (sel) => setState(() => _sectionIndex = sel.first),
     );
 
-    final Widget mistakeBtn = OutlinedButton.icon(
-      onPressed: () => PostStudyTestScreen.openMistakeNotebook(context),
-      icon: const Icon(Icons.bookmark_remove_rounded, size: 17),
-      label: Text('Mistakes (${_assessments.activeMistakeCount})'),
+    final Widget mistakeBtn = SpringTapScale(
+      child: OutlinedButton.icon(
+        onPressed: () => PostStudyTestScreen.openMistakeNotebook(context),
+        icon: const Icon(Icons.bookmark_remove_rounded, size: 17),
+        label: Text('Mistakes (${_assessments.activeMistakeCount})'),
+      ),
     );
 
-    if (isWide) {
-      return Row(
-        children: [
-          Expanded(child: titleBlock),
-          mistakeBtn,
-          const SizedBox(width: 10),
-          switcher,
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(child: titleBlock),
-            mistakeBtn,
-          ],
-        ),
-        const SizedBox(height: 12),
-        SizedBox(width: double.infinity, child: switcher),
-      ],
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: AppStatusColors.violet,
+        isDark: isDark,
+      ),
+      child: isWide
+          ? Row(
+              children: [
+                Expanded(child: titleBlock),
+                const SizedBox(width: 10),
+                mistakeBtn,
+                const SizedBox(width: 10),
+                switcher,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                titleBlock,
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    mistakeBtn,
+                    const SizedBox(width: 8),
+                    Expanded(child: switcher),
+                  ],
+                ),
+              ],
+            ),
     );
   }
 
   Widget _buildReadinessHeroCard({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
+    required bool isDark,
     required AppSettingsController s,
     required PlanFeasibilityReport feasibility,
     required ({
@@ -831,35 +955,35 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 ? AppStatusColors.warning
                 : AppStatusColors.danger));
 
-    final Widget gauge = SizedBox(
-      width: 132,
-      height: 132,
-      child: CustomPaint(
-        painter: _CircularScorePainter(
-          progress: readiness.readinessScore / 100.0,
-          color: scoreColor,
-          trackColor: _alpha(scoreColor, 0.16),
-          strokeWidth: 12,
-        ),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${readiness.readinessScore}%',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w900,
-                  color: scoreColor,
-                ),
-              ),
-              Text(
-                'Readiness',
-                style: TextStyle(fontSize: 11, color: palette.textSecondary),
-              ),
-            ],
+    final double progress = (readiness.readinessScore / 100.0).clamp(0.0, 1.0);
+
+    final Widget gauge = LiquidWaveProgress(
+      progress: progress,
+      color: scoreColor,
+      size: 132,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedCounterText(
+            value: readiness.readinessScore,
+            formatter: (v) => '${v.round()}%',
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w900,
+              color: progress > 0.55 ? Colors.white : scoreColor,
+            ),
           ),
-        ),
+          Text(
+            'Readiness',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: progress > 0.55
+                  ? Colors.white.withAlpha(225)
+                  : palette.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
 
@@ -881,7 +1005,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
             _AnalyticsPill(
               label:
-                  'Pace: ${feasibility.statusLabel} (${_formatMinutes(feasibility.requiredMinutesPerStudyDay)}/day needed)',
+                  'Pace: ${feasibility.statusLabel} (${_formatMinutes(feasibility.requiredMinutesPerStudyDay)}/day)',
               color: AppStatusColors.info,
             ),
           ],
@@ -919,29 +1043,53 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       ],
     );
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: _alpha(scoreColor, 0.35), width: 1.4),
-      ),
-      child: isWide
-          ? Row(
-              children: [
-                gauge,
-                const SizedBox(width: 24),
-                Expanded(child: pillars),
-              ],
-            )
-          : Column(
-              children: [
-                gauge,
-                const SizedBox(height: 18),
-                pillars,
-              ],
+    return NeonCometBorder(
+      primaryColor: scoreColor,
+      secondaryColor: secondary,
+      borderRadius: 24,
+      strokeWidth: 2.0,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isDark
+                ? [
+                    scoreColor.withAlpha(36),
+                    palette.surface,
+                  ]
+                : [
+                    Colors.white.withAlpha(246),
+                    scoreColor.withAlpha(22),
+                  ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              color: scoreColor.withAlpha(isDark ? 34 : 26),
+              blurRadius: 22,
+              offset: const Offset(0, 8),
             ),
+          ],
+        ),
+        child: isWide
+            ? Row(
+                children: [
+                  gauge,
+                  const SizedBox(width: 24),
+                  Expanded(child: pillars),
+                ],
+              )
+            : Column(
+                children: [
+                  gauge,
+                  const SizedBox(height: 18),
+                  pillars,
+                ],
+              ),
+      ),
     );
   }
 
@@ -962,7 +1110,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 label,
                 style: const TextStyle(
                   fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -976,14 +1124,19 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 5),
         ClipRRect(
           borderRadius: BorderRadius.circular(99),
-          child: LinearProgressIndicator(
-            value: value.clamp(0.0, 1.0),
-            minHeight: 7,
-            backgroundColor: _alpha(color, 0.16),
-            valueColor: AlwaysStoppedAnimation<Color>(color),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: value.clamp(0.0, 1.0)),
+            duration: const Duration(milliseconds: 520),
+            curve: Curves.easeOutCubic,
+            builder: (_, val, __) => LinearProgressIndicator(
+              value: val,
+              minHeight: 7.5,
+              backgroundColor: _alpha(color, 0.16),
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
           ),
         ),
       ],
@@ -993,6 +1146,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildKpiRow({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
+    required bool isDark,
     required SyllabusController syl,
     required ({int currentStreak, int bestStreak, int activeDays}) streaks,
     required bool isWide,
@@ -1007,37 +1162,61 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         : '${_assessments.averageRating.toStringAsFixed(1)}/10';
 
     final List<Widget> tiles = [
-      _KpiBox(
-        title: 'Current Streak',
-        value: '${streaks.currentStreak}d',
-        subtitle: 'Best: ${streaks.bestStreak}d • ${streaks.activeDays} active',
-        icon: Icons.local_fire_department_rounded,
-        color: AppStatusColors.warning,
-        palette: palette,
+      TiltPressCard(
+        borderRadius: BorderRadius.circular(20),
+        child: _KpiBox(
+          title: 'Current Streak',
+          value: '${streaks.currentStreak}d',
+          subtitle: 'Best: ${streaks.bestStreak}d • ${streaks.activeDays} active',
+          icon: Icons.local_fire_department_rounded,
+          customIcon: const AnimatedFlameBadge(color: Colors.white, size: 20),
+          color: AppStatusColors.warning,
+          gradientEnd: AppStatusColors.danger,
+          palette: palette,
+          isDark: isDark,
+        ),
       ),
-      _KpiBox(
-        title: 'Avg Test Rating',
-        value: avgRatingText,
-        subtitle: '${_assessments.reports.length} chapter test(s)',
-        icon: Icons.workspace_premium_rounded,
-        color: AppStatusColors.success,
-        palette: palette,
+      TiltPressCard(
+        onTap: () => PostStudyTestScreen.openHistory(context),
+        borderRadius: BorderRadius.circular(20),
+        child: _KpiBox(
+          title: 'Avg Test Rating',
+          value: avgRatingText,
+          subtitle: '${_assessments.reports.length} chapter test(s)',
+          icon: Icons.workspace_premium_rounded,
+          color: AppStatusColors.success,
+          gradientEnd: secondary,
+          palette: palette,
+          isDark: isDark,
+        ),
       ),
-      _KpiBox(
-        title: 'Deep Focus Time',
-        value: _formatMinutes(totalFocusMins),
-        subtitle: '${focusHistory.length} Study Mode sessions',
-        icon: Icons.timer_rounded,
-        color: primary,
-        palette: palette,
+      TiltPressCard(
+        onTap: widget.onOpenStudyMode,
+        borderRadius: BorderRadius.circular(20),
+        child: _KpiBox(
+          title: 'Deep Focus Time',
+          value: _formatMinutes(totalFocusMins),
+          subtitle: '${focusHistory.length} Study Mode sessions',
+          icon: Icons.timer_rounded,
+          color: primary,
+          gradientEnd: AppStatusColors.violet,
+          palette: palette,
+          isDark: isDark,
+        ),
       ),
-      _KpiBox(
-        title: 'Distractions Stopped',
-        value: '$totalBlocked',
-        subtitle: '${syl.weakTopicsCount} weak syllabus topics',
-        icon: Icons.gpp_good_rounded,
-        color: AppStatusColors.info,
-        palette: palette,
+      TiltPressCard(
+        onTap: widget.onOpenSyllabus,
+        borderRadius: BorderRadius.circular(20),
+        child: _KpiBox(
+          title: 'Distractions Stopped',
+          value: '$totalBlocked',
+          subtitle: '${syl.weakTopicsCount} weak syllabus topics',
+          icon: Icons.gpp_good_rounded,
+          color: AppStatusColors.info,
+          gradientEnd: const Color(0xFF06B6D4),
+          palette: palette,
+          isDark: isDark,
+        ),
       ),
     ];
 
@@ -1079,6 +1258,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildPlannedVsActualChartCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required AppSettingsController s,
     required Map<String, _DayActivity> activity84,
   }) {
@@ -1120,16 +1300,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: primary,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              _gradientIconBadge(
+                Icons.bar_chart_rounded,
+                primary,
+                AppStatusColors.info,
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1213,9 +1399,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       decoration: BoxDecoration(
                         color: isSel
-                            ? _alpha(primary, 0.10)
+                            ? _alpha(primary, 0.14)
                             : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
+                        border: isSel
+                            ? Border.all(color: _alpha(primary, 0.45))
+                            : null,
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.end,
@@ -1230,7 +1419,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                                 fontWeight: isSel
                                     ? FontWeight.w800
                                     : FontWeight.w500,
-                                color: palette.textSecondary,
+                                color: isSel ? primary : palette.textSecondary,
                               ),
                             ),
                           const SizedBox(height: 4),
@@ -1240,24 +1429,36 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 AnimatedContainer(
-                                  duration: const Duration(milliseconds: 220),
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: Curves.easeOutCubic,
                                   width: _rangeDays == 7 ? 12 : 9,
                                   height: item.plannedMinutes == 0 ? 4 : plannedH,
                                   decoration: BoxDecoration(
-                                    color: _alpha(AppStatusColors.info, 0.45),
-                                    borderRadius: BorderRadius.circular(5),
+                                    color: _alpha(AppStatusColors.info, 0.48),
+                                    borderRadius: BorderRadius.circular(6),
                                   ),
                                 ),
                                 const SizedBox(width: 3),
                                 AnimatedContainer(
-                                  duration: const Duration(milliseconds: 220),
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: Curves.easeOutCubic,
                                   width: _rangeDays == 7 ? 14 : 10,
                                   height: item.actualMinutes == 0 ? 4 : actualH,
                                   decoration: BoxDecoration(
-                                    color: hitGoal
-                                        ? AppStatusColors.success
-                                        : primary,
-                                    borderRadius: BorderRadius.circular(5),
+                                    gradient: LinearGradient(
+                                      colors: hitGoal
+                                          ? const [
+                                              AppStatusColors.success,
+                                              Color(0xFF06B6D4),
+                                            ]
+                                          : [
+                                              primary,
+                                              AppStatusColors.violet,
+                                            ],
+                                      begin: Alignment.bottomCenter,
+                                      end: Alignment.topCenter,
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
                                   ),
                                 ),
                               ],
@@ -1290,8 +1491,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: palette.surfaceAlt,
+              gradient: LinearGradient(
+                colors: [
+                  primary.withAlpha(isDark ? 34 : 18),
+                  AppStatusColors.info.withAlpha(isDark ? 24 : 14),
+                ],
+              ),
               borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: primary.withAlpha(55)),
             ),
             child: Row(
               children: [
@@ -1317,6 +1524,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildConsistencyHeatmapCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required AppSettingsController s,
     required Map<String, _DayActivity> activity84,
     required ({int currentStreak, int bestStreak, int activeDays}) streaks,
@@ -1341,22 +1549,28 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: AppStatusColors.success,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              _gradientIconBadge(
+                Icons.grid_view_rounded,
+                AppStatusColors.success,
+                AppStatusColors.info,
+              ),
+              const SizedBox(width: 12),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '12-Week Study Consistency Heatmap',
+                      '12-Week Consistency Heatmap',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
@@ -1460,6 +1674,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildTimeOfDayCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
   }) {
     final List<StudySessionRecord> focusHistory = _focusStore.history;
     int morning = 0;
@@ -1533,24 +1748,43 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: AppStatusColors.warning,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Peak Focus Time-of-Day',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            total == 0
-                ? 'Complete a Study Mode session to discover your peak focus window.'
-                : 'Your strongest focus window is ${bestBucket.label} (${_formatMinutes(bestBucket.mins)}).',
-            style: TextStyle(fontSize: 12, color: palette.textSecondary),
+          Row(
+            children: [
+              _gradientIconBadge(
+                Icons.schedule_rounded,
+                AppStatusColors.warning,
+                AppStatusColors.pink,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Peak Focus Time-of-Day',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      total == 0
+                          ? 'Complete a Study Mode session to discover your peak focus window.'
+                          : 'Strongest window: ${bestBucket.label} (${_formatMinutes(bestBucket.mins)}).',
+                      style:
+                          TextStyle(fontSize: 12, color: palette.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           ...buckets.map((b) {
@@ -1592,12 +1826,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   const SizedBox(height: 5),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(99),
-                    child: LinearProgressIndicator(
-                      value: frac.clamp(0.0, 1.0),
-                      minHeight: 7,
-                      backgroundColor: _alpha(primary, 0.14),
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        isBest ? primary : _alpha(primary, 0.55),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: frac.clamp(0.0, 1.0)),
+                      duration: const Duration(milliseconds: 480),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, val, __) => LinearProgressIndicator(
+                        value: val,
+                        minHeight: 7,
+                        backgroundColor: _alpha(primary, 0.14),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isBest ? primary : _alpha(primary, 0.55),
+                        ),
                       ),
                     ),
                   ),
@@ -1613,6 +1852,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildTestRatingTrendCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
   }) {
     final List<AssessmentReport> chronological =
         _assessments.reports.reversed.toList();
@@ -1620,16 +1860,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: primary,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              _gradientIconBadge(
+                Icons.show_chart_rounded,
+                primary,
+                AppStatusColors.pink,
+              ),
+              const SizedBox(width: 12),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1648,13 +1894,15 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   ],
                 ),
               ),
-              FilledButton.tonalIcon(
-                onPressed: () => PostStudyTestScreen.launch(
-                  context,
-                  triggeredFromStudyEnd: false,
+              SpringTapScale(
+                child: FilledButton.tonalIcon(
+                  onPressed: () => PostStudyTestScreen.launch(
+                    context,
+                    triggeredFromStudyEnd: false,
+                  ),
+                  icon: const Icon(Icons.quiz_rounded, size: 17),
+                  label: const Text('Take Test'),
                 ),
-                icon: const Icon(Icons.quiz_rounded, size: 17),
-                label: const Text('Take Test'),
               ),
             ],
           ),
@@ -1666,6 +1914,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               decoration: BoxDecoration(
                 color: palette.surfaceAlt,
                 borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: palette.border),
               ),
               child: Column(
                 children: [
@@ -1679,7 +1928,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   Text(
                     'Finish a Study Mode session or tap "Take Test" to see your 1–10 mastery curve here.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
+                    style:
+                        TextStyle(fontSize: 12.5, color: palette.textSecondary),
                   ),
                 ],
               ),
@@ -1726,8 +1976,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   height: 36,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: _alpha(c, 0.14),
+                    color: _alpha(c, 0.16),
                     borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: _alpha(c, 0.45)),
                   ),
                   child: Text(
                     r.ratingOutOf10.toStringAsFixed(1),
@@ -1745,7 +1996,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 ),
                 subtitle: Text(
                   '${r.subject} • ${r.correctCount}/${r.totalQuestions} (${r.accuracyPercent.round()}%)',
-                  style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
+                  style:
+                      TextStyle(fontSize: 11.5, color: palette.textSecondary),
                 ),
                 trailing: TextButton(
                   onPressed: () => PostStudyTestScreen.launch(
@@ -1767,6 +2019,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildSkillAccuracyCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
   }) {
     final Map<String, ({int ok, int total})> skillStats = {};
     for (final AssessmentReport rep in _assessments.reports) {
@@ -1791,22 +2044,40 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: AppStatusColors.info,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Skill Accuracy Breakdown',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            'Ranked weakest-first across all chapter tests',
-            style: TextStyle(fontSize: 12, color: palette.textSecondary),
+          Row(
+            children: [
+              _gradientIconBadge(
+                Icons.radar_rounded,
+                AppStatusColors.info,
+                AppStatusColors.violet,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Skill Accuracy Breakdown',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      'Ranked weakest-first across all chapter tests',
+                      style:
+                          TextStyle(fontSize: 12, color: palette.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           if (sorted.isEmpty)
@@ -1852,11 +2123,16 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     const SizedBox(height: 5),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(99),
-                      child: LinearProgressIndicator(
-                        value: acc.clamp(0.0, 1.0),
-                        minHeight: 8,
-                        backgroundColor: _alpha(barCol, 0.16),
-                        valueColor: AlwaysStoppedAnimation<Color>(barCol),
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween<double>(begin: 0, end: acc.clamp(0.0, 1.0)),
+                        duration: const Duration(milliseconds: 480),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, val, __) => LinearProgressIndicator(
+                          value: val,
+                          minHeight: 8,
+                          backgroundColor: _alpha(barCol, 0.16),
+                          valueColor: AlwaysStoppedAnimation<Color>(barCol),
+                        ),
                       ),
                     ),
                   ],
@@ -1865,14 +2141,16 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             }),
           if (_assessments.activeMistakeCount > 0) ...[
             const Divider(height: 22),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                onPressed: () =>
-                    PostStudyTestScreen.launchMistakeDrill(context),
-                icon: const Icon(Icons.quiz_rounded, size: 18),
-                label: Text(
-                  'Quiz My Past Mistakes (${_assessments.activeMistakeCount})',
+            SpringTapScale(
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  onPressed: () =>
+                      PostStudyTestScreen.launchMistakeDrill(context),
+                  icon: const Icon(Icons.quiz_rounded, size: 18),
+                  label: Text(
+                    'Quiz My Past Mistakes (${_assessments.activeMistakeCount})',
+                  ),
                 ),
               ),
             ),
@@ -1885,6 +2163,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildSubjectMasteryMatrixCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required SyllabusController syl,
   }) {
     final Map<String, List<double>> ratingsBySubject = {};
@@ -1897,16 +2176,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: AppStatusColors.success,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              _gradientIconBadge(
+                Icons.menu_book_rounded,
+                AppStatusColors.success,
+                primary,
+              ),
+              const SizedBox(width: 12),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1951,15 +2236,23 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
                   color: palette.surfaceAlt,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: palette.border),
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(color: sub.color.withAlpha(65)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(sub.icon, color: sub.color, size: 19),
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: sub.color.withAlpha(32),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(sub.icon, color: sub.color, size: 16),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -1984,11 +2277,19 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     const SizedBox(height: 8),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(99),
-                      child: LinearProgressIndicator(
-                        value: sub.progress.clamp(0.0, 1.0),
-                        minHeight: 7,
-                        backgroundColor: _alpha(sub.color, 0.16),
-                        valueColor: AlwaysStoppedAnimation<Color>(sub.color),
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween<double>(
+                          begin: 0,
+                          end: sub.progress.clamp(0.0, 1.0),
+                        ),
+                        duration: const Duration(milliseconds: 500),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, val, __) => LinearProgressIndicator(
+                          value: val,
+                          minHeight: 7,
+                          backgroundColor: _alpha(sub.color, 0.16),
+                          valueColor: AlwaysStoppedAnimation<Color>(sub.color),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -2011,6 +2312,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildDistractionAuditCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
   }) {
     final List<StudySessionRecord> focusHistory = _focusStore.history;
     final int totalSessions = focusHistory.length;
@@ -2032,22 +2334,28 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: AppStatusColors.warning,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              _gradientIconBadge(
+                Icons.shield_rounded,
+                AppStatusColors.warning,
+                AppStatusColors.danger,
+              ),
+              const SizedBox(width: 12),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Focus Guard Distraction Audit',
+                      'Focus Guard Audit',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
@@ -2089,6 +2397,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               decoration: BoxDecoration(
                 color: palette.surfaceAlt,
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: palette.border),
               ),
               child: Text(
                 totalSessions == 0
@@ -2152,30 +2461,27 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildRevisionStudioCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required List<_RevisionQueueItem> queue,
     required int dueCount,
   }) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassDecoration(
+        palette: palette,
+        accent: AppStatusColors.pink,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: _alpha(primary, 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(Icons.auto_fix_high_rounded, color: primary),
+              _gradientIconBadge(
+                Icons.auto_fix_high_rounded,
+                primary,
+                AppStatusColors.pink,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -2183,14 +2489,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Smart Spaced-Repetition Revision Queue',
+                      'Smart Spaced-Repetition Queue',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
-                      'Combines weak/hard Syllabus topics + chapters rated below 8.0/10 • Intervals: 1d → 3d → 7d → 14d',
+                      'Weak/hard Syllabus topics + chapters rated below 8.0/10 • 1d → 3d → 7d → 14d',
                       style: TextStyle(
                         fontSize: 12,
                         color: palette.textSecondary,
@@ -2213,9 +2519,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: _alpha(AppStatusColors.warning, 0.12),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(15),
                 border: Border.all(
-                  color: _alpha(AppStatusColors.warning, 0.38),
+                  color: _alpha(AppStatusColors.warning, 0.42),
                 ),
               ),
               child: Row(
@@ -2234,10 +2540,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       ),
                     ),
                   ),
-                  FilledButton.tonal(
-                    onPressed: () =>
-                        PostStudyTestScreen.launchMistakeDrill(context),
-                    child: const Text('Quiz Mistakes'),
+                  SpringTapScale(
+                    child: FilledButton.tonal(
+                      onPressed: () =>
+                          PostStudyTestScreen.launchMistakeDrill(context),
+                      child: const Text('Quiz Mistakes'),
+                    ),
                   ),
                 ],
               ),
@@ -2251,6 +2559,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               decoration: BoxDecoration(
                 color: palette.surfaceAlt,
                 borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: palette.border),
               ),
               child: Column(
                 children: [
@@ -2289,7 +2598,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: item.isDueNow
-                        ? _alpha(item.badgeColor, 0.45)
+                        ? _alpha(item.badgeColor, 0.5)
                         : palette.border,
                   ),
                 ),
@@ -2338,27 +2647,33 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        FilledButton.tonalIcon(
-                          onPressed: () =>
-                              _markItemRevised(item.id, item.chapter),
-                          icon: const Icon(Icons.check_rounded, size: 17),
-                          label: const Text('Mark Revised'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => _scheduleRevisionIntoPlanner(item),
-                          icon: const Icon(Icons.event_available_rounded,
-                              size: 17),
-                          label: const Text('Add to Today'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => PostStudyTestScreen.launch(
-                            context,
-                            initialSubject: item.subject,
-                            initialTopic: item.chapter,
-                            triggeredFromStudyEnd: false,
+                        SpringTapScale(
+                          child: FilledButton.tonalIcon(
+                            onPressed: () =>
+                                _markItemRevised(item.id, item.chapter),
+                            icon: const Icon(Icons.check_rounded, size: 17),
+                            label: const Text('Mark Revised'),
                           ),
-                          icon: const Icon(Icons.quiz_outlined, size: 17),
-                          label: const Text('Test Now'),
+                        ),
+                        SpringTapScale(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _scheduleRevisionIntoPlanner(item),
+                            icon: const Icon(Icons.event_available_rounded,
+                                size: 17),
+                            label: const Text('Add to Today'),
+                          ),
+                        ),
+                        SpringTapScale(
+                          child: OutlinedButton.icon(
+                            onPressed: () => PostStudyTestScreen.launch(
+                              context,
+                              initialSubject: item.subject,
+                              initialTopic: item.chapter,
+                              triggeredFromStudyEnd: false,
+                            ),
+                            icon: const Icon(Icons.quiz_outlined, size: 17),
+                            label: const Text('Test Now'),
+                          ),
                         ),
                       ],
                     ),
@@ -2370,51 +2685,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       ),
     );
   }
-}
-
-class _CircularScorePainter extends CustomPainter {
-  final double progress;
-  final Color color;
-  final Color trackColor;
-  final double strokeWidth;
-
-  const _CircularScorePainter({
-    required this.progress,
-    required this.color,
-    required this.trackColor,
-    this.strokeWidth = 10,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Offset center = Offset(size.width / 2, size.height / 2);
-    final double radius = (min(size.width, size.height) / 2) - strokeWidth / 2;
-
-    final Paint track = Paint()
-      ..color = trackColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    final Paint arc = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawCircle(center, radius, track);
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -pi / 2,
-      2 * pi * progress.clamp(0.0, 1.0),
-      false,
-      arc,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _CircularScorePainter old) =>
-      old.progress != progress || old.color != color;
 }
 
 class _RatingTrendLinePainter extends CustomPainter {
@@ -2540,71 +2810,142 @@ class _KpiBox extends StatelessWidget {
   final String value;
   final String subtitle;
   final IconData icon;
+  final Widget? customIcon;
   final Color color;
+  final Color gradientEnd;
   final AppPalette palette;
+  final bool isDark;
 
   const _KpiBox({
     required this.title,
     required this.value,
     required this.subtitle,
     required this.icon,
+    this.customIcon,
     required this.color,
+    required this.gradientEnd,
     required this.palette,
+    required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(15),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: palette.border),
+        gradient: LinearGradient(
+          colors: isDark
+              ? [
+                  color.withAlpha(54),
+                  palette.surface,
+                ]
+              : [
+                  Colors.white.withAlpha(244),
+                  color.withAlpha(24),
+                ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: color.withAlpha(isDark ? 92 : 68),
+          width: 1.15,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: color.withAlpha(isDark ? 26 : 22),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: _alpha(color, 0.16),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: color, size: 19),
+          Positioned(
+            right: -18,
+            bottom: -18,
+            child: Container(
+              width: 68,
+              height: 68,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color.withAlpha(isDark ? 26 : 22),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [color, gradientEnd],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(11),
+                        boxShadow: [
+                          BoxShadow(
+                            color: color.withAlpha(72),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: customIcon ??
+                          Icon(icon, color: Colors.white, size: 19),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDark
+                              ? Colors.white.withAlpha(220)
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  child: Text(
+                    value,
+                    key: ValueKey<String>(value),
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.4,
+                      color: isDark ? Colors.white : palette.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: palette.textSecondary,
+                    color: color.withAlpha(isDark ? 220 : 205),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.4,
+              ],
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
           ),
         ],
       ),
@@ -2623,8 +2964,9 @@ class _AnalyticsPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: _alpha(color, 0.14),
+        color: _alpha(color, 0.16),
         borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: _alpha(color, 0.32)),
       ),
       child: Text(
         label,
