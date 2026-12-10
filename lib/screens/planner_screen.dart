@@ -2796,30 +2796,23 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                 Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    InkWell(
-                                      onTap: () {
-                                        HapticFeedback.selectionClick();
-                                        pl.toggleTaskCompletion(
-                                          task.id,
-                                          syllabus: widget.syllabus,
-                                        );
-                                      },
-                                      borderRadius: BorderRadius.circular(99),
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: 2,
-                                          right: 10,
-                                        ),
-                                        child: Icon(
-                                          task.isCompleted
-                                              ? Icons.check_circle_rounded
-                                              : Icons
-                                                  .radio_button_unchecked_rounded,
-                                          color: task.isCompleted
-                                              ? AppStatusColors.success
-                                              : task.color,
-                                          size: 24,
-                                        ),
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: 1,
+                                        right: 8,
+                                      ),
+                                      child: AnimatedCheckBadge(
+                                        isChecked: task.isCompleted,
+                                        checkedColor: AppStatusColors.success,
+                                        uncheckedColor: task.color,
+                                        size: 24,
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          pl.toggleTaskCompletion(
+                                            task.id,
+                                            syllabus: widget.syllabus,
+                                          );
+                                        },
                                       ),
                                     ),
                                     Expanded(
@@ -2861,17 +2854,14 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                             ],
                                           ),
                                           const SizedBox(height: 8),
-                                          Text(
-                                            task.title,
-                                            style: TextStyle(
+                                          AnimatedStrikeText(
+                                            text: task.title,
+                                            isCompleted: task.isCompleted,
+                                            completedColor:
+                                                palette.textSecondary,
+                                            style: const TextStyle(
                                               fontSize: 14.5,
                                               fontWeight: FontWeight.w800,
-                                              decoration: task.isCompleted
-                                                  ? TextDecoration.lineThrough
-                                                  : TextDecoration.none,
-                                              color: task.isCompleted
-                                                  ? palette.textSecondary
-                                                  : null,
                                             ),
                                           ),
                                           if (task.chapterTitle.isNotEmpty) ...[
@@ -3042,34 +3032,45 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                     )
                                   else
                                     ...task.checklist.map(
-                                      (step) => Row(
-                                        children: [
-                                          Checkbox(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            value: step.isDone,
-                                            onChanged: (_) =>
-                                                pl.toggleChecklistItem(
+                                      (step) => Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 4,
+                                        ),
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            pl.toggleChecklistItem(
                                               task.id,
                                               step.id,
                                               syllabus: widget.syllabus,
-                                            ),
-                                          ),
-                                          Expanded(
-                                            child: Text(
-                                              step.title,
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                decoration: step.isDone
-                                                    ? TextDecoration.lineThrough
-                                                    : null,
-                                                color: step.isDone
-                                                    ? palette.textSecondary
-                                                    : null,
+                                            );
+                                          },
+                                          child: Row(
+                                            children: [
+                                              AnimatedCheckBadge(
+                                                isChecked: step.isDone,
+                                                checkedColor:
+                                                    AppStatusColors.success,
+                                                uncheckedColor: task.color,
+                                                size: 20,
                                               ),
-                                            ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: AnimatedStrikeText(
+                                                  text: step.title,
+                                                  isCompleted: step.isDone,
+                                                  completedColor:
+                                                      palette.textSecondary,
+                                                  style: const TextStyle(
+                                                    fontSize: 13,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                   Align(
