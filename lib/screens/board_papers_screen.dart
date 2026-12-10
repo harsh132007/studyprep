@@ -9,22 +9,28 @@ import '../widgets/study_animations.dart';
 
 class BoardPapersScreen extends StatefulWidget {
   final AppSettingsController settings;
+  final String? initialSubject;
 
   const BoardPapersScreen({
     super.key,
     required this.settings,
+    this.initialSubject,
   });
 
   /// Opens the Board PYQ & Sample Paper Vault with a smooth depth-bloom transition.
   static Future<void> open(
     BuildContext context, {
     required AppSettingsController settings,
+    String? initialSubject,
   }) {
     return Navigator.of(context).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 360),
         reverseTransitionDuration: const Duration(milliseconds: 260),
-        pageBuilder: (_, __, ___) => BoardPapersScreen(settings: settings),
+        pageBuilder: (_, __, ___) => BoardPapersScreen(
+          settings: settings,
+          initialSubject: initialSubject,
+        ),
         transitionsBuilder: (_, animation, __, child) {
           final Animation<double> curved = CurvedAnimation(
             parent: animation,
@@ -60,12 +66,49 @@ class _BoardPapersScreenState extends State<BoardPapersScreen> {
     _initStore();
   }
 
+  String? _matchBoardSubject(String raw, List<String> available) {
+    final String q = raw.trim().toLowerCase();
+    if (q.isEmpty) return null;
+    for (final String s in available) {
+      if (s.toLowerCase() == q) return s;
+    }
+    for (final String s in available) {
+      final String sl = s.toLowerCase();
+      if (sl.contains(q) || q.contains(sl)) return s;
+    }
+    final Map<String, List<String>> aliases = {
+      'Physics': ['phy', 'mechanics', 'electro'],
+      'Chemistry': ['chem', 'organic', 'inorganic'],
+      'Mathematics': ['math', 'calculus', 'algebra'],
+      'Biology': ['bio', 'botany', 'zoology'],
+      'Computer Science': ['comp', 'cs', 'python', 'coding', 'it'],
+      'Computer / IT': ['comp', 'cs', 'it'],
+      'English': ['eng', 'lit'],
+      'Economics': ['eco'],
+      'Accountancy': ['acc'],
+      'Business Studies': ['bus', 'bst'],
+      'Social Science': ['soc', 'hist', 'pol', 'geo', 'sst'],
+      'Science': ['sci'],
+      'Hindi': ['hin'],
+    };
+    for (final String s in available) {
+      final List<String> keys = aliases[s] ?? const [];
+      if (keys.any((k) => q.contains(k))) return s;
+    }
+    return null;
+  }
+
   Future<void> _initStore() async {
     await _store.ensureLoaded();
     if (!mounted) return;
     final List<String> subs =
         BoardPaperCatalog.subjectsForClass(_store.selectedClass);
-    if (!subs.contains(_selectedSubject) && subs.isNotEmpty) {
+    final String? requested = widget.initialSubject != null
+        ? _matchBoardSubject(widget.initialSubject!, subs)
+        : null;
+    if (requested != null) {
+      setState(() => _selectedSubject = requested);
+    } else if (!subs.contains(_selectedSubject) && subs.isNotEmpty) {
       setState(() => _selectedSubject = subs.first);
     }
   }
