@@ -3,6 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
+import '../models/assessment_models.dart';
+import '../models/board_papers_models.dart';
+import '../models/flashcard_models.dart';
+import '../models/planner_models.dart';
+import '../models/syllabus_models.dart';
+import '../services/doubt_ai_service.dart';
 import '../services/focus_guard_service.dart';
 import '../services/reminder_service.dart';
 import '../services/student_sync_service.dart';
@@ -12,10 +18,14 @@ import 'developers_screen.dart';
 
 class CustomizationScreen extends StatefulWidget {
   final AppSettingsController settings;
+  final SyllabusController? syllabus;
+  final PlannerController? planner;
 
   const CustomizationScreen({
     super.key,
     required this.settings,
+    this.syllabus,
+    this.planner,
   });
 
   @override
@@ -263,8 +273,22 @@ class _CustomizationScreenState extends State<CustomizationScreen>
     final Map<String, dynamic> dataMap =
         Map<String, dynamic>.from(decoded['data'] as Map);
 
+    // Clear stale app keys (except personal Gemini key) so restored backup is 100% faithful
+    final List<String> existingAppKeys = prefs
+        .getKeys()
+        .where((k) =>
+            (k.startsWith('sp_') || k.startsWith('studyprep_')) &&
+            k != 'studyprep_gemini_api_key')
+        .toList();
+    for (final String k in existingAppKeys) {
+      if (!dataMap.containsKey(k)) {
+        await prefs.remove(k);
+      }
+    }
+
     for (final MapEntry<String, dynamic> entry in dataMap.entries) {
       final String k = entry.key;
+      if (k == 'studyprep_gemini_api_key') continue;
       final dynamic v = entry.value;
       if (v is String) {
         await prefs.setString(k, v);
@@ -279,8 +303,26 @@ class _CustomizationScreenState extends State<CustomizationScreen>
       }
     }
 
-    await widget.settings.load();
-    await FocusSessionController.instance.ensureLoaded(forceReload: true);
+    // Hot-reload ALL controllers in memory so zero stale state can overwrite restored data!
+    await Future.wait([
+      widget.settings.load(),
+      if (widget.syllabus != null) widget.syllabus!.load(),
+      FocusSessionController.instance.ensureLoaded(forceReload: true),
+      FlashcardsController.instance.ensureLoaded(forceReload: true),
+      BoardPapersController.instance.ensureLoaded(forceReload: true),
+      AssessmentStore.instance.ensureLoaded(forceReload: true),
+      DoubtChatController.instance.ensureLoaded(forceReload: true),
+    ]);
+
+    if (widget.planner != null && widget.syllabus != null) {
+      await widget.planner!.load(
+        syllabus: widget.syllabus!,
+        examDate: widget.settings.examDate,
+      );
+    }
+
+    await widget.settings.syncRemindersToNative();
+
     if (mounted) {
       _nameController.text = widget.settings.studentName;
       _classController.text = widget.settings.studentClass;
@@ -329,7 +371,7 @@ class _CustomizationScreenState extends State<CustomizationScreen>
         SnackBar(
           content: Text(
             ok
-                ? 'Backup file restored! Restart app once if Syllabus/Planner need a fresh reload.'
+                ? 'Backup file restored & synced live across all tabs!'
                 : 'Invalid file — please pick a StudyPrep .json backup file.',
           ),
           behavior: SnackBarBehavior.floating,
@@ -513,58 +555,20 @@ class _CustomizationScreenState extends State<CustomizationScreen>
               FilledButton(
                 onPressed: () async {
                   try {
-                    final dynamic decoded = jsonDecode(jsonCtrl.text.trim());
-                    if (decoded is! Map ||
-                        decoded['app'] != 'StudyPrep' ||
-                        decoded['data'] is! Map) {
+                    final bool ok = await _applyBackupJsonString(jsonCtrl.text);
+                    if (!ok) {
                       setDialogState(() {
                         errMsg =
                             'Invalid backup format. Make sure you pasted a valid StudyPrep JSON backup.';
                       });
                       return;
                     }
-
-                    final SharedPreferences prefs =
-                        await SharedPreferences.getInstance();
-                    final Map<String, dynamic> dataMap =
-                        Map<String, dynamic>.from(decoded['data'] as Map);
-
-                    for (final MapEntry<String, dynamic> entry
-                        in dataMap.entries) {
-                      final String k = entry.key;
-                      final dynamic v = entry.value;
-                      if (v is String) {
-                        await prefs.setString(k, v);
-                      } else if (v is int) {
-                        await prefs.setInt(k, v);
-                      } else if (v is bool) {
-                        await prefs.setBool(k, v);
-                      } else if (v is double) {
-                        await prefs.setDouble(k, v);
-                      } else if (v is List) {
-                        await prefs.setStringList(
-                            k, v.map((e) => e.toString()).toList());
-                      }
-                    }
-
-                    await widget.settings.load();
-                    await FocusSessionController.instance
-                        .ensureLoaded(forceReload: true);
-
                     if (ctx.mounted) Navigator.pop(ctx);
                     if (mounted) {
-                      _nameController.text = widget.settings.studentName;
-                      _classController.text = widget.settings.studentClass;
-                      _ambitionController.text =
-                          widget.settings.studentAmbition;
-                      _examController.text = widget.settings.examName;
-                      _secondaryExamController.text =
-                          widget.settings.secondaryExamName;
-                      _taglineController.text = widget.settings.tagline;
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
-                            'Backup restored! Restart the app once if Syllabus/Planner items need a fresh reload.',
+                            'Backup restored & synced live across all tabs!',
                           ),
                           behavior: SnackBarBehavior.floating,
                         ),
@@ -619,6 +623,7 @@ class _CustomizationScreenState extends State<CustomizationScreen>
     await prefs.remove('studyprep_revision_log_v1');
     await prefs.remove('studyprep_doubt_notes_v1');
     await FocusSessionController.instance.ensureLoaded(forceReload: true);
+    await AssessmentStore.instance.ensureLoaded(forceReload: true);
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
