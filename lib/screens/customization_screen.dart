@@ -231,7 +231,10 @@ class _CustomizationScreenState extends State<CustomizationScreen>
     );
   }
 
-  Future<void> _exportBackupJson() async {
+  static const MethodChannel _nativeChannel =
+      MethodChannel('com.example.studyprep/focus_guard');
+
+  Future<String> _buildBackupJsonString() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final Map<String, dynamic> dataMap = {};
     for (final String key in prefs.getKeys()) {
@@ -240,13 +243,153 @@ class _CustomizationScreenState extends State<CustomizationScreen>
         dataMap[key] = prefs.get(key);
       }
     }
-
-    final String jsonStr = const JsonEncoder.withIndent('  ').convert({
+    return const JsonEncoder.withIndent('  ').convert({
       'app': 'StudyPrep',
       'version': 1,
       'exportedAt': DateTime.now().toIso8601String(),
       'data': dataMap,
     });
+  }
+
+  Future<bool> _applyBackupJsonString(String rawJson) async {
+    final dynamic decoded = jsonDecode(rawJson.trim());
+    if (decoded is! Map ||
+        decoded['app'] != 'StudyPrep' ||
+        decoded['data'] is! Map) {
+      return false;
+    }
+
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final Map<String, dynamic> dataMap =
+        Map<String, dynamic>.from(decoded['data'] as Map);
+
+    for (final MapEntry<String, dynamic> entry in dataMap.entries) {
+      final String k = entry.key;
+      final dynamic v = entry.value;
+      if (v is String) {
+        await prefs.setString(k, v);
+      } else if (v is int) {
+        await prefs.setInt(k, v);
+      } else if (v is bool) {
+        await prefs.setBool(k, v);
+      } else if (v is double) {
+        await prefs.setDouble(k, v);
+      } else if (v is List) {
+        await prefs.setStringList(k, v.map((e) => e.toString()).toList());
+      }
+    }
+
+    await widget.settings.load();
+    await FocusSessionController.instance.ensureLoaded(forceReload: true);
+    if (mounted) {
+      _nameController.text = widget.settings.studentName;
+      _classController.text = widget.settings.studentClass;
+      _ambitionController.text = widget.settings.studentAmbition;
+      _examController.text = widget.settings.examName;
+      _secondaryExamController.text = widget.settings.secondaryExamName;
+      _taglineController.text = widget.settings.tagline;
+    }
+    return true;
+  }
+
+  Future<void> _saveBackupToJsonFile() async {
+    final String jsonStr = await _buildBackupJsonString();
+    final DateTime now = DateTime.now();
+    final String stamp =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final String fileName = 'StudyPrep_Backup_$stamp.json';
+
+    try {
+      final bool? saved = await _nativeChannel.invokeMethod<bool>(
+        'exportBackupFile',
+        {'json': jsonStr, 'fileName': fileName},
+      );
+      if (!mounted) return;
+      if (saved == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Saved backup file "$fileName" cleanly!'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      await _exportBackupJson();
+    }
+  }
+
+  Future<void> _loadBackupFromJsonFile() async {
+    try {
+      final String? content =
+          await _nativeChannel.invokeMethod<String>('importBackupFile');
+      if (!mounted || content == null || content.trim().isEmpty) return;
+      final bool ok = await _applyBackupJsonString(content);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Backup file restored! Restart app once if Syllabus/Planner need a fresh reload.'
+                : 'Invalid file — please pick a StudyPrep .json backup file.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not read backup file. Try Paste Backup JSON instead.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _pinHomeScreenWidget() async {
+    HapticFeedback.selectionClick();
+    final AppSettingsController s = widget.settings;
+    try {
+      await _nativeChannel.invokeMethod<bool>('syncHomeWidget', {
+        'examName': s.examName,
+        'daysLeft': s.daysUntilExam,
+        'streakDays': 0,
+        'todayDone': 0,
+        'todayTotal': 0,
+        'studiedLabel': '0m',
+        'buddyEmoji': s.currentBuddy.emoji,
+        'dailyPct': 0,
+      });
+      final bool? pinned =
+          await _nativeChannel.invokeMethod<bool>('requestPinHomeWidget');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            pinned == true
+                ? 'Confirm "Add" in the popup to pin StudyPrep Countdown on your Home Screen!'
+                : 'Long-press your tablet/phone Home Screen → Widgets → StudyPrep Exam Countdown.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Long-press your Home Screen → Widgets → StudyPrep Exam Countdown.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _exportBackupJson() async {
+    final String jsonStr = await _buildBackupJsonString();
 
     await Clipboard.setData(ClipboardData(text: jsonStr));
     if (!mounted) return;
@@ -1272,13 +1415,146 @@ class _CustomizationScreenState extends State<CustomizationScreen>
                       ),
                       const SizedBox(height: 18),
 
+                      // SECTION 4B: ANDROID HOME SCREEN WIDGET
+                      StaggeredEntrance(
+                        delayMs: 280,
+                        child: _SectionCard(
+                          title: 'Android Home Screen Widget',
+                          subtitle:
+                              'Pin your live Exam Countdown, Streak & Today\'s Progress right onto your Home Screen.',
+                          icon: Icons.widgets_rounded,
+                          accentColor: AppStatusColors.violet,
+                          gradientEnd: AppStatusColors.pink,
+                          palette: palette,
+                          isDark: isDark,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFF111834),
+                                      Color(0xFF1E1B4B),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: primary.withAlpha(110),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'STUDYPREP • LIVE WIDGET PREVIEW',
+                                            style: TextStyle(
+                                              color: Color(0xFFA5B4FC),
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            '${s.currentBuddy.emoji} ${s.examName}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          const Text(
+                                            '🔥 Live Streak • Today\'s Progress',
+                                            style: TextStyle(
+                                              color: Color(0xFFFCD34D),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            primary,
+                                            AppStatusColors.pink,
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Column(
+                                        children: [
+                                          Text(
+                                            '${s.daysUntilExam}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                          const Text(
+                                            'DAYS LEFT',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              SpringTapScale(
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton.icon(
+                                    onPressed: _pinHomeScreenWidget,
+                                    icon: const Icon(
+                                      Icons.add_to_home_screen_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Add Widget to Home Screen',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
                       // SECTION 5: DATA, BACKUP & SELECTIVE RESET
                       StaggeredEntrance(
-                        delayMs: 300,
+                        delayMs: 320,
                         child: _SectionCard(
-                          title: 'Data, Backup & Selective Reset',
+                          title: 'Data, .json File Backup & Reset',
                           subtitle:
-                              'Keep your study progress safe across reinstalls or tablets.',
+                              'Save or restore a real .json backup file directly to Downloads or Google Drive.',
                           icon: Icons.cloud_done_rounded,
                           accentColor: AppStatusColors.success,
                           gradientEnd: AppStatusColors.info,
@@ -1289,19 +1565,34 @@ class _CustomizationScreenState extends State<CustomizationScreen>
                             runSpacing: 10,
                             children: [
                               SpringTapScale(
+                                child: FilledButton.icon(
+                                  onPressed: _saveBackupToJsonFile,
+                                  icon: const Icon(Icons.save_alt_rounded,
+                                      size: 18),
+                                  label: const Text('Save .json File'),
+                                ),
+                              ),
+                              SpringTapScale(
                                 child: FilledButton.tonalIcon(
+                                  onPressed: _loadBackupFromJsonFile,
+                                  icon: const Icon(Icons.folder_open_rounded,
+                                      size: 18),
+                                  label: const Text('Load .json File'),
+                                ),
+                              ),
+                              SpringTapScale(
+                                child: OutlinedButton.icon(
                                   onPressed: _exportBackupJson,
-                                  icon:
-                                      const Icon(Icons.backup_rounded, size: 18),
-                                  label: const Text('Export Backup JSON'),
+                                  icon: const Icon(Icons.copy_rounded, size: 17),
+                                  label: const Text('Copy Text'),
                                 ),
                               ),
                               SpringTapScale(
                                 child: OutlinedButton.icon(
                                   onPressed: _restoreBackupJson,
-                                  icon: const Icon(Icons.restore_page_rounded,
-                                      size: 18),
-                                  label: const Text('Restore From Backup'),
+                                  icon: const Icon(Icons.content_paste_rounded,
+                                      size: 17),
+                                  label: const Text('Paste Text'),
                                 ),
                               ),
                               SpringTapScale(
