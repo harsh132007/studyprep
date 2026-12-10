@@ -10,11 +10,13 @@ import '../widgets/study_animations.dart';
 class FlashcardsScreen extends StatefulWidget {
   final AppSettingsController settings;
   final SyllabusController syllabus;
+  final String? initialSubject;
 
   const FlashcardsScreen({
     super.key,
     required this.settings,
     required this.syllabus,
+    this.initialSubject,
   });
 
   /// Opens the 3D Flashcards Vault with a smooth depth-bloom transition.
@@ -22,6 +24,7 @@ class FlashcardsScreen extends StatefulWidget {
     BuildContext context, {
     required AppSettingsController settings,
     required SyllabusController syllabus,
+    String? initialSubject,
   }) {
     return Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -30,6 +33,7 @@ class FlashcardsScreen extends StatefulWidget {
         pageBuilder: (_, __, ___) => FlashcardsScreen(
           settings: settings,
           syllabus: syllabus,
+          initialSubject: initialSubject,
         ),
         transitionsBuilder: (_, animation, __, child) {
           final Animation<double> curved = CurvedAnimation(
@@ -54,13 +58,23 @@ class FlashcardsScreen extends StatefulWidget {
 
 class _FlashcardsScreenState extends State<FlashcardsScreen> {
   final FlashcardsController _vault = FlashcardsController.instance;
+  late final TextEditingController _searchCtrl;
   String _filter = 'all'; // all | due | starred
   String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
+    final String initSubj = (widget.initialSubject ?? '').trim();
+    _searchQuery = initSubj;
+    _searchCtrl = TextEditingController(text: initSubj);
     _vault.ensureLoaded();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   void _toast(String msg) {
@@ -656,13 +670,70 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
                               ),
                             )
                           else if (visibleDecks.isEmpty)
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(32),
-                                child: Text(
-                                  'No decks match your filter.',
-                                  style: TextStyle(color: palette.textSecondary),
-                                ),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(24),
+                              decoration: BoxDecoration(
+                                color: palette.surface,
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(color: primary.withAlpha(65)),
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(Icons.style_outlined,
+                                      size: 40, color: primary),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    _searchQuery.isNotEmpty
+                                        ? 'No decks found for "$_searchQuery" yet'
+                                        : 'No decks match your filter.',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Generate a deck from your Syllabus, import a Starter Pack, or view all decks.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      FilledButton.tonalIcon(
+                                        onPressed: _showSyncFromSyllabusSheet,
+                                        icon: const Icon(Icons.sync_rounded,
+                                            size: 17),
+                                        label: const Text('Sync From Syllabus'),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: _showStarterPacksSheet,
+                                        icon: const Icon(
+                                            Icons.auto_awesome_rounded,
+                                            size: 17),
+                                        label: const Text('Starter Packs'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          setState(() {
+                                            _searchQuery = '';
+                                            _filter = 'all';
+                                          });
+                                        },
+                                        child: const Text('Show All Decks'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             )
                           else
@@ -1063,9 +1134,20 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
     required bool isWide,
   }) {
     final Widget search = TextField(
+      controller: _searchCtrl,
       decoration: InputDecoration(
         hintText: 'Search decks, formulas, or answers...',
         prefixIcon: Icon(Icons.search_rounded, size: 20, color: primary),
+        suffixIcon: _searchQuery.isNotEmpty
+            ? IconButton(
+                tooltip: 'Clear filter',
+                icon: const Icon(Icons.close_rounded, size: 18),
+                onPressed: () {
+                  _searchCtrl.clear();
+                  setState(() => _searchQuery = '');
+                },
+              )
+            : null,
         isDense: true,
         filled: true,
         fillColor:
