@@ -3249,7 +3249,14 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                               ),
                               child: Row(
                                 children: [
-                                  InkWell(
+                                  AnimatedCheckBadge(
+                                    isChecked: done,
+                                    isInProgress: sl.topic.status ==
+                                        TopicStatus.inProgress,
+                                    checkedColor: AppStatusColors.success,
+                                    uncheckedColor: sl.subject.color,
+                                    inProgressColor: AppStatusColors.warning,
+                                    size: 22,
                                     onTap: () {
                                       HapticFeedback.selectionClick();
                                       final bool completingNow =
@@ -3262,31 +3269,20 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                                       );
                                       if (completingNow) _celebration.burst();
                                     },
-                                    child: Icon(
-                                      done
-                                          ? Icons.check_circle_rounded
-                                          : Icons
-                                              .radio_button_unchecked_rounded,
-                                      color: done
-                                          ? AppStatusColors.success
-                                          : sl.subject.color,
-                                      size: 22,
-                                    ),
                                   ),
-                                  const SizedBox(width: 10),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          sl.topic.title,
-                                          style: TextStyle(
+                                        AnimatedStrikeText(
+                                          text: sl.topic.title,
+                                          isCompleted: done,
+                                          completedColor: palette.textSecondary,
+                                          style: const TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w700,
-                                            decoration: done
-                                                ? TextDecoration.lineThrough
-                                                : null,
                                           ),
                                         ),
                                         Text(
@@ -4321,45 +4317,40 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        InkWell(
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            final bool completingNow =
-                                topic.status == TopicStatus.inProgress;
-                            syl.cycleTopicStatus(
-                              subjectId: subject.id,
-                              chapterId: chapter.id,
-                              topicId: topic.id,
-                            );
-                            if (completingNow) _celebration.burst();
-                          },
-                          borderRadius: BorderRadius.circular(99),
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 2, right: 8),
-                            child: Icon(
-                              isDone
-                                  ? Icons.check_circle_rounded
-                                  : topic.status == TopicStatus.inProgress
-                                      ? Icons.timelapse_rounded
-                                      : Icons.radio_button_unchecked_rounded,
-                              color: stColor,
-                              size: 24,
-                            ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1, right: 6),
+                          child: AnimatedCheckBadge(
+                            isChecked: isDone,
+                            isInProgress:
+                                topic.status == TopicStatus.inProgress,
+                            checkedColor: AppStatusColors.success,
+                            uncheckedColor: stColor,
+                            inProgressColor: AppStatusColors.warning,
+                            size: 24,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              final bool completingNow =
+                                  topic.status == TopicStatus.inProgress;
+                              syl.cycleTopicStatus(
+                                subjectId: subject.id,
+                                chapterId: chapter.id,
+                                topicId: topic.id,
+                              );
+                              if (completingNow) _celebration.burst();
+                            },
                           ),
                         ),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                topic.title,
-                                style: TextStyle(
+                              AnimatedStrikeText(
+                                text: topic.title,
+                                isCompleted: isDone,
+                                completedColor: palette.textSecondary,
+                                style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w800,
-                                  decoration: isDone
-                                      ? TextDecoration.lineThrough
-                                      : TextDecoration.none,
-                                  color: isDone ? palette.textSecondary : null,
                                 ),
                               ),
                               const SizedBox(height: 6),
@@ -4594,27 +4585,34 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ...topic.subtopics.map(
                         (sub) => Row(
                           children: [
-                            Checkbox(
-                              value: sub.isCompleted,
-                              onChanged: (_) => syl.toggleSubtopic(
-                                subjectId: subject.id,
-                                chapterId: chapter.id,
-                                topicId: topic.id,
-                                subtopicId: sub.id,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
+                              ),
+                              child: AnimatedCheckBadge(
+                                isChecked: sub.isCompleted,
+                                checkedColor: AppStatusColors.success,
+                                uncheckedColor: subject.color,
+                                size: 20,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  syl.toggleSubtopic(
+                                    subjectId: subject.id,
+                                    chapterId: chapter.id,
+                                    topicId: topic.id,
+                                    subtopicId: sub.id,
+                                  );
+                                },
                               ),
                             ),
+                            const SizedBox(width: 4),
                             Expanded(
-                              child: Text(
-                                sub.title,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  decoration: sub.isCompleted
-                                      ? TextDecoration.lineThrough
-                                      : TextDecoration.none,
-                                  color: sub.isCompleted
-                                      ? palette.textSecondary
-                                      : null,
-                                ),
+                              child: AnimatedStrikeText(
+                                text: sub.title,
+                                isCompleted: sub.isCompleted,
+                                completedColor: palette.textSecondary,
+                                style: const TextStyle(fontSize: 13),
                               ),
                             ),
                             IconButton(
