@@ -6,11 +6,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_settings.dart';
 import '../models/assessment_models.dart';
+import '../models/board_papers_models.dart';
+import '../models/flashcard_models.dart';
 import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/study_animations.dart';
+import 'board_papers_screen.dart';
+import 'flashcards_screen.dart';
 import 'post_study_test_screen.dart';
 
 Color _alpha(Color c, double opacity) {
@@ -127,6 +131,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
   final AssessmentStore _assessments = AssessmentStore.instance;
   final FocusSessionController _focusStore = FocusSessionController.instance;
+  final FlashcardsController _flashcards = FlashcardsController.instance;
+  final BoardPapersController _boardPapers = BoardPapersController.instance;
   Map<String, _RevisionLogEntry> _revisionLog = {};
   bool _loading = true;
 
@@ -152,6 +158,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Future<void> _refreshExternalData() async {
     await _assessments.ensureLoaded();
     await _focusStore.ensureLoaded(forceReload: true);
+    await _flashcards.ensureLoaded(forceReload: true);
+    await _boardPapers.ensureLoaded(forceReload: true);
     final Map<String, _RevisionLogEntry> revMap = await _loadRevisionLog();
 
     if (!mounted) return;
@@ -582,6 +590,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         widget.planner,
         _assessments,
         _focusStore,
+        _flashcards,
+        _boardPapers,
       ]),
       builder: (context, _) {
         final AppSettingsController s = widget.settings;
@@ -2300,6 +2310,92 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         color: palette.textSecondary,
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        SpringTapScale(
+                          onTap: () => FlashcardsScreen.open(
+                            context,
+                            settings: widget.settings,
+                            syllabus: widget.syllabus,
+                            initialSubject: sub.name,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppStatusColors.violet.withAlpha(26),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppStatusColors.violet.withAlpha(75),
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.threed_rotation_rounded,
+                                  size: 13.5,
+                                  color: AppStatusColors.violet,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  '3D Cards',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppStatusColors.violet,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SpringTapScale(
+                          onTap: () => BoardPapersScreen.open(
+                            context,
+                            settings: widget.settings,
+                            initialSubject: sub.name,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppStatusColors.warning.withAlpha(26),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppStatusColors.warning.withAlpha(80),
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.history_edu_rounded,
+                                  size: 13.5,
+                                  color: AppStatusColors.warning,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  '10-Yr PYQs',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppStatusColors.warning,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               );
@@ -2510,6 +2606,137 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 color: dueCount > 0
                     ? AppStatusColors.danger
                     : AppStatusColors.success,
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: TiltPressCard(
+                  onTap: () => FlashcardsScreen.open(
+                    context,
+                    settings: widget.settings,
+                    syllabus: widget.syllabus,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          AppStatusColors.violet.withAlpha(isDark ? 56 : 26),
+                          AppStatusColors.pink.withAlpha(isDark ? 36 : 16),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: AppStatusColors.violet.withAlpha(90),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        _gradientIconBadge(
+                          Icons.threed_rotation_rounded,
+                          AppStatusColors.violet,
+                          AppStatusColors.pink,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '3D Flashcards',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                _flashcards.totalDueCards > 0
+                                    ? '${_flashcards.totalDueCards} due now'
+                                    : '${_flashcards.totalCards} cards',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppStatusColors.violet,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TiltPressCard(
+                  onTap: () => BoardPapersScreen.open(
+                    context,
+                    settings: widget.settings,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          AppStatusColors.warning.withAlpha(isDark ? 54 : 26),
+                          AppStatusColors.danger.withAlpha(isDark ? 34 : 16),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: AppStatusColors.warning.withAlpha(95),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        _gradientIconBadge(
+                          Icons.history_edu_rounded,
+                          AppStatusColors.warning,
+                          AppStatusColors.danger,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '10-Yr PYQs',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                _boardPapers.totalSolvedPapersCount > 0
+                                    ? '${_boardPapers.totalSolvedPapersCount} solved'
+                                    : '2016–2025 Sets',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppStatusColors.warning,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
