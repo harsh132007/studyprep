@@ -1835,13 +1835,30 @@ class _WelcomeHeroCard extends StatelessWidget {
                   const SizedBox(width: 5),
                   Flexible(
                     child: Text(
-                      '$examName • $daysUntilExam Days Left',
+                      '$examName • ',
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
+                    ),
+                  ),
+                  RollingDigitText(
+                    text: '$daysUntilExam',
+                    autoDirection: true,
+                    style: const TextStyle(
+                      color: Colors.amberAccent,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const Text(
+                    ' Days Left',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -1880,13 +1897,30 @@ class _WelcomeHeroCard extends StatelessWidget {
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        '$secondaryExamName • $daysUntilSecondaryExam Days Left',
+                        '$secondaryExamName • ',
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
+                      ),
+                    ),
+                    RollingDigitText(
+                      text: '$daysUntilSecondaryExam',
+                      autoDirection: true,
+                      style: const TextStyle(
+                        color: Colors.amberAccent,
+                        fontSize: 12.2,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Text(
+                      ' Days Left',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
@@ -2222,11 +2256,12 @@ class _ColorfulMetricCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 260),
-                  child: Text(
-                    value,
-                    key: ValueKey<String>(value),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: RollingDigitText(
+                    text: value,
+                    autoDirection: true,
                     style: TextStyle(
                       fontSize: 23,
                       fontWeight: FontWeight.w900,
@@ -2291,20 +2326,11 @@ class _ScheduleTaskTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                transitionBuilder: (child, anim) =>
-                    ScaleTransition(scale: anim, child: child),
-                child: Icon(
-                  task.isCompleted
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  key: ValueKey<bool>(task.isCompleted),
-                  color: task.isCompleted
-                      ? AppStatusColors.success
-                      : task.color,
-                  size: 24,
-                ),
+              AnimatedCheckBadge(
+                isChecked: task.isCompleted,
+                checkedColor: AppStatusColors.success,
+                uncheckedColor: task.color,
+                size: 24,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -2346,16 +2372,13 @@ class _ScheduleTaskTile extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      task.title,
-                      style: TextStyle(
+                    AnimatedStrikeText(
+                      text: task.title,
+                      isCompleted: task.isCompleted,
+                      completedColor: palette.textSecondary,
+                      style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        decoration: task.isCompleted
-                            ? TextDecoration.lineThrough
-                            : TextDecoration.none,
-                        color:
-                            task.isCompleted ? palette.textSecondary : null,
                       ),
                     ),
                     if (task.chapterTitle.isNotEmpty) ...[
