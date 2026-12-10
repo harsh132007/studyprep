@@ -1,7 +1,6 @@
 package com.example.studyprep
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -31,7 +30,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
@@ -55,8 +53,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -739,23 +735,11 @@ object FocusGuardManager {
         }
     }
 
-    fun isAccessibilitySettingEnabled(context: Context): Boolean {
-        val enabledServices = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        val serviceSimple = FocusAccessibilityService::class.java.simpleName
-        val expectedFlat = "${context.packageName}/${FocusAccessibilityService::class.java.name}"
-        val expectedShort = "${context.packageName}/.$serviceSimple"
-        return enabledServices.split(':').any { entry ->
-            entry.equals(expectedFlat, ignoreCase = true) ||
-                entry.equals(expectedShort, ignoreCase = true) ||
-                (entry.contains(context.packageName, ignoreCase = true) &&
-                    entry.contains(serviceSimple, ignoreCase = true))
-        }
-    }
+    fun isAccessibilitySettingEnabled(context: Context): Boolean =
+        isOverlayGranted(context) && isUsageStatsGranted(context)
 
-    fun isAccessibilityConnected(): Boolean = FocusAccessibilityService.instance != null
+    fun isAccessibilityConnected(context: Context): Boolean =
+        isOverlayGranted(context) && isUsageStatsGranted(context)
 
     fun isActive(context: Context): Boolean {
         val p = prefs(context)
@@ -889,7 +873,6 @@ object FocusGuardManager {
         FocusShieldOverlay.hideImmediate(appCtx)
         scheduleEndAlarm(appCtx, endTimeMillis)
         startForegroundGuardService(appCtx)
-        FocusAccessibilityService.instance?.onGuardStarted()
     }
 
     fun stopFocusGuard(context: Context, showNotification: Boolean = false) {
@@ -914,7 +897,6 @@ object FocusGuardManager {
 
         cancelEndAlarm(appCtx)
         FocusShieldOverlay.hideImmediate(appCtx)
-        FocusAccessibilityService.instance?.onGuardStopped()
         stopForegroundGuardService(appCtx)
 
         if (wasDndEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1269,11 +1251,6 @@ object FocusShieldOverlay {
                 }
             }
 
-            val a11yService = FocusAccessibilityService.instance
-            if (a11yService != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-                val wm = a11yService.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                tryAttachShield(a11yService, wm, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, reason)
-            }
         }
     }
 
@@ -1581,7 +1558,7 @@ class StudyGuardForegroundService : Service() {
                 updateOngoingNotification()
             }
 
-            handler.postDelayed(this, 380L)
+            handler.postDelayed(this, 280L)
         }
     }
 
@@ -1662,10 +1639,7 @@ class StudyGuardForegroundService : Service() {
         }
 
         if (FocusGuardManager.isStudyPrepInForeground) {
-            val splitBlocked = FocusAccessibilityService.instance?.findBlockedWindowInStack()
-            if (splitBlocked != null) {
-                FocusGuardManager.enforceBlock(ctx, splitBlocked, isLauncher = false)
-            } else if (FocusGuardManager.isStudyPrepWindowFocused) {
+            if (FocusGuardManager.isStudyPrepWindowFocused) {
                 FocusShieldOverlay.scheduleSmoothHide(ctx, 120L)
             }
             return
@@ -1756,121 +1730,6 @@ class StudyGuardForegroundService : Service() {
 class StudyEndReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         FocusGuardManager.stopFocusGuard(context, showNotification = true)
-    }
-}
-
-class FocusAccessibilityService : AccessibilityService() {
-    companion object {
-        @Volatile
-        var instance: FocusAccessibilityService? = null
-    }
-
-    override fun onServiceConnected() {
-        super.onServiceConnected()
-        instance = this
-    }
-
-    override fun onDestroy() {
-        if (instance == this) instance = null
-        super.onDestroy()
-    }
-
-    fun onGuardStarted() {
-    }
-
-    fun onGuardStopped() {
-        FocusShieldOverlay.hideImmediate(this)
-    }
-
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
-        if (!FocusGuardManager.shouldEnforceLock(this)) {
-            return
-        }
-        if (FocusGuardManager.isScreenOffOrLocked(this) ||
-            FocusGuardManager.isInPhoneCall(this)
-        ) {
-            FocusShieldOverlay.hideImmediate(this)
-            return
-        }
-
-        val eventPkg = event.packageName?.toString().orEmpty()
-        val eventCls = event.className?.toString().orEmpty()
-
-        if (eventCls.contains("Recents", ignoreCase = true) ||
-            eventCls.contains("Overview", ignoreCase = true) ||
-            eventCls.contains("TaskStack", ignoreCase = true)
-        ) {
-            if (!FocusGuardManager.isInAllowedSwitchWindow() && !FocusGuardManager.isInStartGraceWindow()) {
-                FocusGuardManager.currentTrackedForegroundPkg = "recents"
-                FocusGuardManager.enforceBlock(this, "recents", isLauncher = true)
-            }
-            return
-        }
-
-        if (eventPkg.isBlank() ||
-            FocusGuardManager.isSystemSurface(eventPkg) ||
-            FocusGuardManager.isEnabledKeyboard(this, eventPkg)
-        ) {
-            return
-        }
-
-        FocusGuardManager.currentTrackedForegroundPkg = eventPkg
-
-        if (eventPkg == packageName) {
-            if (FocusGuardManager.isStudyPrepInForeground && FocusGuardManager.isStudyPrepWindowFocused) {
-                FocusShieldOverlay.scheduleSmoothHide(this, 120L)
-            }
-            return
-        }
-
-        if (FocusGuardManager.isHomeLauncher(this, eventPkg)) {
-            if (!FocusGuardManager.isInAllowedSwitchWindow() && !FocusGuardManager.isInStartGraceWindow()) {
-                FocusGuardManager.enforceBlock(this, eventPkg, isLauncher = true)
-            }
-            return
-        }
-
-        if (FocusGuardManager.isExplicitlyAllowedApp(this, eventPkg) ||
-            FocusGuardManager.isPhoneCallApp(this, eventPkg)
-        ) {
-            FocusShieldOverlay.hideImmediate(this)
-            return
-        }
-
-        FocusGuardManager.enforceBlock(this, eventPkg, isLauncher = false)
-    }
-
-    fun findBlockedWindowInStack(): String? {
-        try {
-            val windowList = windows ?: return null
-            for (w in windowList) {
-                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                val rect = Rect()
-                w.getBoundsInScreen(rect)
-                if (rect.width() < 150 || rect.height() < 150) continue
-                val pkg = w.root?.packageName?.toString().orEmpty()
-                if (pkg.isBlank() ||
-                    pkg == packageName ||
-                    FocusGuardManager.isSystemSurface(pkg) ||
-                    FocusGuardManager.isEnabledKeyboard(this, pkg) ||
-                    FocusGuardManager.isHomeLauncher(this, pkg)
-                ) {
-                    continue
-                }
-                if (!FocusGuardManager.isExplicitlyAllowedApp(this, pkg) &&
-                    !FocusGuardManager.isPhoneCallApp(this, pkg)
-                ) {
-                    return pkg
-                }
-            }
-        } catch (_: Exception) {
-        }
-        return null
-    }
-
-    override fun onInterrupt() {
-        FocusShieldOverlay.hideImmediate(this)
     }
 }
 
@@ -2124,10 +1983,10 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getStatus" -> {
                         val active = FocusGuardManager.isActive(this)
-                        val a11yConnected = FocusGuardManager.isAccessibilityConnected()
-                        val a11ySetting = FocusGuardManager.isAccessibilitySettingEnabled(this)
                         val overlayOk = FocusGuardManager.isOverlayGranted(this)
                         val usageOk = FocusGuardManager.isUsageStatsGranted(this)
+                        val a11yConnected = FocusGuardManager.isAccessibilityConnected(this)
+                        val a11ySetting = FocusGuardManager.isAccessibilitySettingEnabled(this)
 
                         result.success(
                             mapOf(
@@ -2269,8 +2128,9 @@ class MainActivity : FlutterActivity() {
 
                     "openAccessibilitySettings" -> {
                         try {
-                            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
                             startActivity(intent)
                             result.success(true)
                         } catch (_: Exception) {
