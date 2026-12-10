@@ -278,7 +278,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       CircularRevealRoute(
         origin: _centerOfKey(_customBtnKey),
         ringColor: widget.settings.accentColor,
-        builder: (_) => CustomizationScreen(settings: widget.settings),
+        builder: (_) => CustomizationScreen(
+          settings: widget.settings,
+          syllabus: widget.syllabus,
+          planner: widget.planner,
+        ),
       ),
     );
   }
