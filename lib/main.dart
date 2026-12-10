@@ -157,6 +157,54 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   final GlobalKey _customBtnKey = GlobalKey();
   final ThemeRippleController _themeRippleController = ThemeRippleController();
   final CelebrationController _logoBurstController = CelebrationController();
+  late final List<Widget> _cachedPages;
+
+  @override
+  void initState() {
+    super.initState();
+    _cachedPages = [
+      DashboardScreen(
+        settings: widget.settings,
+        syllabus: widget.syllabus,
+        planner: widget.planner,
+        onStartStudyMode: () => _goToTab(3),
+        onStartStudyWithTarget: _startStudyWithTarget,
+        onOpenPlanner: () => _goToTab(1),
+        onOpenSyllabus: () => _goToTab(2),
+        onOpenAnalytics: () => _goToTab(4),
+        onOpenCustomize: _openCustomizationStudio,
+      ),
+      PlannerScreen(
+        settings: widget.settings,
+        syllabus: widget.syllabus,
+        planner: widget.planner,
+        onStartStudyMode: () => _goToTab(3),
+        onStartStudyWithTarget: _startStudyWithTarget,
+      ),
+      SyllabusScreen(
+        settings: widget.settings,
+        syllabus: widget.syllabus,
+        onStartStudyMode: () => _goToTab(3),
+        onStartStudyWithTarget: _startStudyWithTarget,
+      ),
+      StudyModeScreen(
+        syllabus: widget.syllabus,
+        planner: widget.planner,
+      ),
+      AnalyticsScreen(
+        settings: widget.settings,
+        syllabus: widget.syllabus,
+        planner: widget.planner,
+        onOpenStudyMode: () => _goToTab(3),
+        onOpenPlanner: () => _goToTab(1),
+        onOpenSyllabus: () => _goToTab(2),
+      ),
+      DoubtAiScreen(
+        settings: widget.settings,
+        syllabus: widget.syllabus,
+      ),
+    ];
+  }
 
   static const List<_NavSection> _sections = [
     _NavSection(
@@ -277,48 +325,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         Color.lerp(primary, activeTabColor, 0.45) ?? primary;
     final bool isAmoled = s.themeModeIndex == 2;
 
-    final List<Widget> pages = [
-      DashboardScreen(
-        settings: s,
-        syllabus: widget.syllabus,
-        planner: widget.planner,
-        onStartStudyMode: () => _goToTab(3),
-        onStartStudyWithTarget: _startStudyWithTarget,
-        onOpenPlanner: () => _goToTab(1),
-        onOpenSyllabus: () => _goToTab(2),
-        onOpenAnalytics: () => _goToTab(4),
-        onOpenCustomize: _openCustomizationStudio,
-      ),
-      PlannerScreen(
-        settings: s,
-        syllabus: widget.syllabus,
-        planner: widget.planner,
-        onStartStudyMode: () => _goToTab(3),
-        onStartStudyWithTarget: _startStudyWithTarget,
-      ),
-      SyllabusScreen(
-        settings: s,
-        syllabus: widget.syllabus,
-        onStartStudyMode: () => _goToTab(3),
-        onStartStudyWithTarget: _startStudyWithTarget,
-      ),
-      StudyModeScreen(
-        syllabus: widget.syllabus,
-        planner: widget.planner,
-      ),
-      AnalyticsScreen(
-        settings: s,
-        syllabus: widget.syllabus,
-        planner: widget.planner,
-        onOpenStudyMode: () => _goToTab(3),
-        onOpenPlanner: () => _goToTab(1),
-        onOpenSyllabus: () => _goToTab(2),
-      ),
-      DoubtAiScreen(
-        settings: s,
-        syllabus: widget.syllabus,
-      ),
-    ];
+
 
     return ListenableBuilder(
       listenable: FocusSessionController.instance,
@@ -366,7 +373,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     },
                     child: AnimatedTabStack(
                       index: _currentIndex,
-                      children: pages,
+                      children: _cachedPages,
                     ),
                   );
 
