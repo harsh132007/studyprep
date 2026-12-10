@@ -690,7 +690,7 @@ class _AnimatedGlassNavRail extends StatelessWidget {
           child: Stack(
             children: [
               AnimatedPositioned(
-                duration: const Duration(milliseconds: 340),
+                duration: const Duration(milliseconds: 320),
                 curve: Curves.easeOutExpo,
                 top: (selectedIndex * _itemHeight) + 5,
                 left: 8,
@@ -699,16 +699,23 @@ class _AnimatedGlassNavRail extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 340),
                   decoration: BoxDecoration(
-                    color: activeColor.withAlpha(isDark ? 56 : 30),
+                    gradient: LinearGradient(
+                      colors: [
+                        activeColor.withAlpha(isDark ? 72 : 42),
+                        activeColor.withAlpha(isDark ? 36 : 18),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: activeColor.withAlpha(isDark ? 115 : 80),
-                      width: 1.2,
+                      color: activeColor.withAlpha(isDark ? 130 : 90),
+                      width: 1.25,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: activeColor.withAlpha(isDark ? 58 : 30),
-                        blurRadius: 14,
+                        color: activeColor.withAlpha(isDark ? 68 : 36),
+                        blurRadius: 15,
                         spreadRadius: 0.5,
                       ),
                     ],
@@ -716,23 +723,27 @@ class _AnimatedGlassNavRail extends StatelessWidget {
                 ),
               ),
               AnimatedPositioned(
-                duration: const Duration(milliseconds: 340),
+                duration: const Duration(milliseconds: 320),
                 curve: Curves.easeOutExpo,
-                top: (selectedIndex * _itemHeight) + 19,
+                top: (selectedIndex * _itemHeight) + 18,
                 left: 0,
-                width: 3.5,
-                height: 30,
+                width: 3.8,
+                height: 32,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 340),
                   decoration: BoxDecoration(
-                    color: activeColor,
+                    gradient: LinearGradient(
+                      colors: [activeColor, Colors.white.withAlpha(210), activeColor],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                    ),
                     borderRadius: const BorderRadius.horizontal(
                       right: Radius.circular(6),
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: activeColor.withAlpha(170),
-                        blurRadius: 8,
+                        color: activeColor.withAlpha(190),
+                        blurRadius: 10,
                       ),
                     ],
                   ),
@@ -878,7 +889,7 @@ class _AnimatedGlassBottomDock extends StatelessWidget {
               return Stack(
                 children: [
                   AnimatedPositioned(
-                    duration: const Duration(milliseconds: 340),
+                    duration: const Duration(milliseconds: 320),
                     curve: Curves.easeOutExpo,
                     left: (selectedIndex * itemWidth) + 2,
                     top: 6,
@@ -887,32 +898,51 @@ class _AnimatedGlassBottomDock extends StatelessWidget {
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 340),
                       decoration: BoxDecoration(
-                        color: activeColor.withAlpha(isDark ? 56 : 30),
+                        gradient: LinearGradient(
+                          colors: [
+                            activeColor.withAlpha(isDark ? 72 : 42),
+                            activeColor.withAlpha(isDark ? 34 : 18),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: activeColor.withAlpha(isDark ? 110 : 75),
+                          color: activeColor.withAlpha(isDark ? 128 : 88),
                         ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: activeColor.withAlpha(isDark ? 55 : 28),
+                            blurRadius: 12,
+                          ),
+                        ],
                       ),
                     ),
                   ),
                   AnimatedPositioned(
-                    duration: const Duration(milliseconds: 340),
+                    duration: const Duration(milliseconds: 320),
                     curve: Curves.easeOutExpo,
-                    left: (selectedIndex * itemWidth) + (itemWidth * 0.28),
+                    left: (selectedIndex * itemWidth) + (itemWidth * 0.26),
                     top: 0,
-                    width: itemWidth * 0.44,
-                    height: 3,
+                    width: itemWidth * 0.48,
+                    height: 3.4,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 340),
                       decoration: BoxDecoration(
-                        color: activeColor,
+                        gradient: LinearGradient(
+                          colors: [
+                            activeColor,
+                            Colors.white.withAlpha(220),
+                            activeColor,
+                          ],
+                        ),
                         borderRadius: const BorderRadius.vertical(
                           bottom: Radius.circular(6),
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: activeColor.withAlpha(170),
-                            blurRadius: 8,
+                            color: activeColor.withAlpha(195),
+                            blurRadius: 10,
                           ),
                         ],
                       ),
