@@ -35,6 +35,7 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
   String _selectedSubject = 'General';
   String _selectedMode = 'Step-by-Step';
   bool _showSavedOnly = false;
+  final Map<String, Uint8List> _decodedImageCache = {};
   String? _pendingImageBase64;
   String _pendingImageMime = 'image/jpeg';
   Uint8List? _pendingImageBytes;
@@ -1128,11 +1129,16 @@ class _DoubtAiScreenState extends State<DoubtAiScreen> {
               if (msg.imageBase64 != null && msg.imageBase64!.isNotEmpty) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.hardEdge,
                   child: Image.memory(
-                    base64Decode(msg.imageBase64!),
+                    _decodedImageCache.putIfAbsent(
+                      msg.id,
+                      () => base64Decode(msg.imageBase64!),
+                    ),
                     width: 220,
                     height: 150,
                     fit: BoxFit.cover,
+                    gaplessPlayback: true,
                   ),
                 ),
                 const SizedBox(height: 8),
