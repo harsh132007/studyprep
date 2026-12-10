@@ -1823,12 +1823,13 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        _formatRemaining(targetEnd),
+                      RollingDigitText(
+                        text: _formatRemaining(targetEnd),
+                        rollDown: true,
+                        duration: const Duration(milliseconds: 280),
                         style: const TextStyle(
                           fontSize: 48,
                           fontWeight: FontWeight.w900,
-                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -2217,8 +2218,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            '${_config.focusMinutes}',
+          RollingDigitText(
+            text: '${_config.focusMinutes}',
+            autoDirection: true,
+            duration: const Duration(milliseconds: 240),
             style: const TextStyle(
               color: Colors.white,
               fontSize: 34,
