@@ -71,6 +71,7 @@ class _StudyPrepAppState extends State<StudyPrepApp> {
         return MaterialApp(
           title: 'StudyPrep',
           debugShowCheckedModeBanner: false,
+          scrollBehavior: const StudyPrepScrollBehavior(),
           theme: AppTheme.build(s),
           home: AnimatedSwitcher(
             duration: const Duration(milliseconds: 520),
@@ -494,28 +495,12 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: 7),
-                                    AnimatedContainer(
-                                      duration:
-                                          const Duration(milliseconds: 360),
-                                      width: 7,
-                                      height: 7,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: isLocked
-                                            ? AppStatusColors.danger
-                                            : activeTabColor,
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: (isLocked
-                                                    ? AppStatusColors.danger
-                                                    : activeTabColor)
-                                                .withAlpha(150),
-                                            blurRadius: 8,
-                                            spreadRadius: 1,
-                                          ),
-                                        ],
-                                      ),
+                                    const SizedBox(width: 4),
+                                    LiveSonarDot(
+                                      color: isLocked
+                                          ? AppStatusColors.danger
+                                          : activeTabColor,
+                                      size: 7.0,
                                     ),
                                   ],
                                 ),
