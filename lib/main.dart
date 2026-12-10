@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'models/app_settings.dart';
@@ -61,6 +62,7 @@ class StudyPrepApp extends StatefulWidget {
 
 class _StudyPrepAppState extends State<StudyPrepApp> {
   bool _showSplash = true;
+  bool _showDedication = true;
 
   @override
   Widget build(BuildContext context) {
@@ -73,46 +75,58 @@ class _StudyPrepAppState extends State<StudyPrepApp> {
           debugShowCheckedModeBanner: false,
           scrollBehavior: const StudyPrepScrollBehavior(),
           theme: AppTheme.build(s),
-          home: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 520),
-            switchInCurve: Curves.easeOutExpo,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (Widget child, Animation<double> animation) {
-              final Animation<double> scale = Tween<double>(
-                begin: 0.96,
-                end: 1.0,
-              ).animate(animation);
-              return FadeTransition(
-                opacity: animation,
-                child: ScaleTransition(
-                  scale: scale,
-                  child: child,
-                ),
-              );
-            },
-            child: _showSplash
-                ? StudySplashIntro(
-                    key: const ValueKey('splash_intro'),
-                    primaryColor: s.accentColor,
-                    secondaryColor: s.secondaryColor,
-                    tagline: s.tagline,
-                    onFinished: () {
-                      if (mounted) {
-                        setState(() => _showSplash = false);
-                      }
-                    },
-                  )
-                : (s.hasCompletedOnboarding
-                    ? MainNavigationShell(
-                        key: const ValueKey('main_shell'),
-                        settings: s,
-                        syllabus: widget.syllabus,
-                        planner: widget.planner,
+          home: Stack(
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 520),
+                switchInCurve: Curves.easeOutExpo,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (Widget child, Animation<double> animation) {
+                  final Animation<double> scale = Tween<double>(
+                    begin: 0.96,
+                    end: 1.0,
+                  ).animate(animation);
+                  return FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: scale,
+                      child: child,
+                    ),
+                  );
+                },
+                child: _showSplash
+                    ? StudySplashIntro(
+                        key: const ValueKey('splash_intro'),
+                        primaryColor: s.accentColor,
+                        secondaryColor: s.secondaryColor,
+                        tagline: s.tagline,
+                        onFinished: () {
+                          if (mounted) {
+                            setState(() => _showSplash = false);
+                          }
+                        },
                       )
-                    : OnboardingScreen(
-                        key: const ValueKey('onboarding'),
-                        settings: s,
-                      )),
+                    : (s.hasCompletedOnboarding
+                        ? MainNavigationShell(
+                            key: const ValueKey('main_shell'),
+                            settings: s,
+                            syllabus: widget.syllabus,
+                            planner: widget.planner,
+                          )
+                        : OnboardingScreen(
+                            key: const ValueKey('onboarding'),
+                            settings: s,
+                          )),
+              ),
+              if (!_showSplash && _showDedication)
+                _ShivaDedicationOverlay(
+                  onDismiss: () {
+                    if (mounted) {
+                      setState(() => _showDedication = false);
+                    }
+                  },
+                ),
+            ],
           ),
         );
       },
@@ -977,4 +991,421 @@ class _AnimatedGlassBottomDock extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Sacred Animated Lord Shiva Dedication Popup shown on app launch.
+class _ShivaDedicationOverlay extends StatefulWidget {
+  final VoidCallback onDismiss;
+
+  const _ShivaDedicationOverlay({
+    required this.onDismiss,
+  });
+
+  @override
+  State<_ShivaDedicationOverlay> createState() =>
+      _ShivaDedicationOverlayState();
+}
+
+class _ShivaDedicationOverlayState extends State<_ShivaDedicationOverlay>
+    with TickerProviderStateMixin {
+  late final AnimationController _entryCtrl;
+  late final AnimationController _auraCtrl;
+  late final Animation<double> _backdropFade;
+  late final Animation<double> _cardScale;
+  late final Animation<double> _cardFade;
+  bool _closing = false;
+
+  static const Color _gold = Color(0xFFFBBF24);
+  static const Color _saffron = Color(0xFFF59E0B);
+  static const Color _sacredViolet = Color(0xFF7C3AED);
+  static const Color _kailashDeep = Color(0xFF090D24);
+  static const Color _kailashMid = Color(0xFF17133B);
+
+  @override
+  void initState() {
+    super.initState();
+    _entryCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+      reverseDuration: const Duration(milliseconds: 280),
+    );
+    _auraCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 14),
+    )..repeat();
+
+    _backdropFade = CurvedAnimation(
+      parent: _entryCtrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _cardScale = Tween<double>(begin: 0.86, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _entryCtrl,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInCubic,
+      ),
+    );
+    _cardFade = CurvedAnimation(
+      parent: _entryCtrl,
+      curve: const Interval(0.0, 0.72, curve: Curves.easeOut),
+      reverseCurve: Curves.easeIn,
+    );
+
+    _entryCtrl.forward();
+  }
+
+  Future<void> _handleDismiss() async {
+    if (_closing) return;
+    _closing = true;
+    HapticFeedback.lightImpact();
+    await _entryCtrl.reverse();
+    if (mounted) {
+      widget.onDismiss();
+    }
+  }
+
+  @override
+  void dispose() {
+    _entryCtrl.dispose();
+    _auraCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: AnimatedBuilder(
+        animation: _entryCtrl,
+        builder: (context, child) {
+          return Stack(
+            children: [
+              // Dimmed sacred midnight backdrop
+              Positioned.fill(
+                child: GestureDetector(
+                  onTap: _handleDismiss,
+                  child: Container(
+                    color: const Color(0xFF040614).withAlpha(
+                      (_backdropFade.value * 212).round().clamp(0, 255),
+                    ),
+                  ),
+                ),
+              ),
+              // Centered animated dedication card
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 28,
+                  ),
+                  child: Opacity(
+                    opacity: _cardFade.value.clamp(0.0, 1.0),
+                    child: Transform.scale(
+                      scale: _cardScale.value,
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: NeonCometBorder(
+            primaryColor: _gold,
+            secondaryColor: _sacredViolet,
+            borderRadius: 28,
+            strokeWidth: 2.2,
+            duration: const Duration(seconds: 5),
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [_kailashDeep, _kailashMid, Color(0xFF0B182E)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(28),
+                boxShadow: [
+                  BoxShadow(
+                    color: _sacredViolet.withAlpha(95),
+                    blurRadius: 34,
+                    offset: const Offset(0, 14),
+                  ),
+                  BoxShadow(
+                    color: _gold.withAlpha(46),
+                    blurRadius: 26,
+                  ),
+                ],
+              ),
+              child: Stack(
+                children: [
+                  // Animated celestial halo & rising golden motes
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: _auraCtrl,
+                          builder: (context, _) {
+                            return CustomPaint(
+                              painter: _ShivaAuraPainter(t: _auraCtrl.value),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Top sacred mantra pill
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 5.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _gold.withAlpha(28),
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(
+                              color: _gold.withAlpha(115),
+                            ),
+                          ),
+                          child: const Text(
+                            '✦  OM NAMAH SHIVAYA  ✦',
+                            style: TextStyle(
+                              color: _gold,
+                              fontSize: 10.8,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+
+                        // Floating Sacred Om Medallion
+                        GentleFloat(
+                          distance: 4.5,
+                          duration: const Duration(milliseconds: 2800),
+                          child: PulseGlowWrapper(
+                            glowColor: _gold,
+                            borderRadius: BorderRadius.circular(99),
+                            child: ShimmerSweep(
+                              borderRadius: BorderRadius.circular(99),
+                              duration: const Duration(milliseconds: 3400),
+                              sheenColor: _gold,
+                              child: Container(
+                                width: 92,
+                                height: 92,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFF3B1D7A),
+                                      Color(0xFF1E1B4B),
+                                      Color(0xFF0F172A),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  border: Border.all(
+                                    color: _gold.withAlpha(210),
+                                    width: 2.0,
+                                  ),
+                                ),
+                                child: const Text(
+                                  'ॐ',
+                                  style: TextStyle(
+                                    color: _gold,
+                                    fontSize: 46,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.05,
+                                    shadows: [
+                                      Shadow(
+                                        color: Color(0xBBFBBF24),
+                                        blurRadius: 16,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+
+                        // Main Heading
+                        const Text(
+                          'Dedicated to Lord Shiva',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 23,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Dedication Message in English
+                        Text(
+                          'This app is humbly dedicated to Lord Shiva — the supreme source of wisdom, stillness, and strength. May His grace guide your focus, discipline, and every step of your journey.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withAlpha(224),
+                            fontSize: 13.8,
+                            height: 1.55,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Signature Line
+                        Text(
+                          'Har Har Mahadev 🔱',
+                          style: TextStyle(
+                            color: _gold.withAlpha(240),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+
+                        // Glowing CTA Button
+                        SpringTapScale(
+                          onTap: _handleDismiss,
+                          child: ShimmerSweep(
+                            borderRadius: BorderRadius.circular(16),
+                            duration: const Duration(milliseconds: 3200),
+                            child: Container(
+                              width: double.infinity,
+                              height: 50,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [_saffron, _gold, Color(0xFFFDE68A)],
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                ),
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: _gold.withAlpha(110),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'Begin with Blessings',
+                                    style: TextStyle(
+                                      color: Color(0xFF140F2D),
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Icon(
+                                    Icons.arrow_forward_rounded,
+                                    color: Color(0xFF140F2D),
+                                    size: 19,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ShivaAuraPainter extends CustomPainter {
+  final double t;
+
+  const _ShivaAuraPainter({required this.t});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double angle = t * 2 * pi;
+    final Offset center = Offset(size.width / 2, 108);
+
+    // Soft divine radial glow behind the Om medallion
+    canvas.drawCircle(
+      center,
+      115,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFFBBF24).withAlpha(42),
+            const Color(0xFF7C3AED).withAlpha(24),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: 115)),
+    );
+
+    // Subtle counter-rotating celestial arcs
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: 66),
+      angle,
+      pi * 0.72,
+      false,
+      Paint()
+        ..color = const Color(0xFFFBBF24).withAlpha(95)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: 78),
+      -angle * 0.8 + pi,
+      pi * 0.55,
+      false,
+      Paint()
+        ..color = const Color(0xFFA78BFA).withAlpha(80)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Gentle rising golden starlight motes
+    final Paint motePaint = Paint();
+    for (int i = 0; i < 12; i++) {
+      final double sx = ((i * 29 + 11) % 92) / 100.0 + 0.04;
+      final double sy = ((i * 47) % 100) / 100.0;
+      final double yProg = (sy - t + 1.0) % 1.0;
+      final double x = size.width * sx + sin(angle + i * 1.3) * 8.0;
+      final double y = size.height * yProg;
+      final double fade = sin(yProg * pi).clamp(0.0, 1.0);
+      final int alpha = (115 * fade).round().clamp(0, 255);
+      if (alpha > 5) {
+        motePaint.color =
+            (i.isEven ? const Color(0xFFFBBF24) : Colors.white).withAlpha(alpha);
+        canvas.drawCircle(Offset(x, y), 1.3 + (i % 3) * 0.55, motePaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ShivaAuraPainter old) => old.t != t;
 }
