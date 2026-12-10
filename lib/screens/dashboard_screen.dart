@@ -1,12 +1,14 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
+import '../models/board_papers_models.dart';
 import '../models/flashcard_models.dart';
 import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
 import '../services/focus_guard_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/study_animations.dart';
+import 'board_papers_screen.dart';
 import 'flashcards_screen.dart';
 
 class _DailyAnalyticsPoint {
@@ -54,6 +56,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   final FocusSessionController _focusStore = FocusSessionController.instance;
   final FlashcardsController _flashcards = FlashcardsController.instance;
+  final BoardPapersController _boardPapers = BoardPapersController.instance;
   final CelebrationController _celebration = CelebrationController();
   int _selectedChartDayIndex = 6;
 
@@ -66,6 +69,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     _focusStore.ensureLoaded();
     _flashcards.ensureLoaded();
+    _boardPapers.ensureLoaded();
   }
 
   @override
@@ -79,6 +83,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context,
       settings: widget.settings,
       syllabus: widget.syllabus,
+    );
+  }
+
+  void _openBoardPapersVault() {
+    BoardPapersScreen.open(
+      context,
+      settings: widget.settings,
     );
   }
 
@@ -245,6 +256,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           widget.planner,
           _focusStore,
           _flashcards,
+          _boardPapers,
         ]),
         builder: (context, _) {
           final AppSettingsController s = widget.settings;
@@ -279,6 +291,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onRefresh: () async {
                   await _focusStore.ensureLoaded(forceReload: true);
                   await _flashcards.ensureLoaded(forceReload: true);
+                  await _boardPapers.ensureLoaded(forceReload: true);
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -337,10 +350,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                           ),
                           SizedBox(height: sectionGap),
-                          // 3D FLASHCARDS VAULT LAUNCH CARD
+                          // STUDY VAULTS DOCK (3D FLASHCARDS + BOARD 10-YR PYQs)
                           StaggeredEntrance(
                             delayMs: 120,
-                            child: _buildFlashcardsVaultBanner(
+                            child: _buildStudyVaultsDock(
+                              isWide: isWide,
                               palette: palette,
                               primary: primary,
                               isDark: isDark,
@@ -476,6 +490,204 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildStudyVaultsDock({
+    required bool isWide,
+    required AppPalette palette,
+    required Color primary,
+    required bool isDark,
+    required double cardPad,
+  }) {
+    final Widget flashcardsCard = _buildFlashcardsVaultBanner(
+      palette: palette,
+      primary: primary,
+      isDark: isDark,
+      cardPad: cardPad,
+    );
+    final Widget boardPapersCard = _buildBoardPapersBanner(
+      palette: palette,
+      primary: primary,
+      isDark: isDark,
+      cardPad: cardPad,
+    );
+
+    if (isWide) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: boardPapersCard),
+          const SizedBox(width: 14),
+          Expanded(child: flashcardsCard),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        boardPapersCard,
+        const SizedBox(height: 12),
+        flashcardsCard,
+      ],
+    );
+  }
+
+  Widget _buildBoardPapersBanner({
+    required AppPalette palette,
+    required Color primary,
+    required bool isDark,
+    required double cardPad,
+  }) {
+    final int solved = _boardPapers.totalSolvedPapersCount;
+    final int avgPct = _boardPapers.overallAveragePercentage.round();
+
+    return TiltPressCard(
+      onTap: _openBoardPapersVault,
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.all(cardPad),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isDark
+                ? [
+                    AppStatusColors.warning.withAlpha(56),
+                    primary.withAlpha(38),
+                    palette.surface,
+                  ]
+                : [
+                    Colors.white.withAlpha(244),
+                    AppStatusColors.warning.withAlpha(26),
+                    primary.withAlpha(18),
+                  ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: AppStatusColors.warning.withAlpha(isDark ? 115 : 85),
+            width: 1.25,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: AppStatusColors.warning.withAlpha(isDark ? 30 : 22),
+              blurRadius: 18,
+              offset: const Offset(0, 7),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [AppStatusColors.warning, AppStatusColors.danger],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(15),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppStatusColors.warning.withAlpha(80),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.history_edu_rounded,
+                color: Colors.white,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Flexible(
+                        child: Text(
+                          'Board PYQs & Samples',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppStatusColors.warning.withAlpha(32),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          solved > 0 ? '$solved Solved' : '10 YRS',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppStatusColors.warning,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    solved == 0
+                        ? '${_boardPapers.selectedBoard} ${_boardPapers.selectedClass} • Past 10-Yr PYQs, Sample Sets & 3h Exam Timer.'
+                        : '$solved paper(s) solved${avgPct > 0 ? ' • Avg $avgPct%' : ''} • Tap for 2016–2025 PYQs & 3h Timer.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: palette.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [AppStatusColors.warning, AppStatusColors.danger],
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Open',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  SizedBox(width: 4),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    color: Colors.white,
+                    size: 15,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
