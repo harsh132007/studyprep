@@ -2137,12 +2137,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
           }
           final SubjectItem? activeSubject = resolvedSubject;
 
-          return AmbientAuraBackdrop(
-            primary: activeSubject?.color ?? primary,
-            secondary: secondary,
-            isDark: isDark,
-            isAmoled: isAmoled,
-            child: LayoutBuilder(
+          return LayoutBuilder(
               builder: (context, constraints) {
                 final bool isWide = constraints.maxWidth >= 860;
                 final double pad = isWide ? 24 : 14;
@@ -2228,7 +2223,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                   ],
                 );
               },
-            ),
           );
         },
       ),
