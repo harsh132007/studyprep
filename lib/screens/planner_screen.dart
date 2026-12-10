@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/app_settings.dart';
 import '../models/planner_models.dart';
 import '../models/syllabus_models.dart';
@@ -49,6 +50,16 @@ class _PlannerScreenState extends State<PlannerScreen> {
     'July', 'August', 'September', 'October', 'November', 'December',
   ];
 
+  static const List<Color> _weekSpectrum = [
+    Color(0xFF6366F1),
+    Color(0xFF0EA5E9),
+    Color(0xFF10B981),
+    Color(0xFFF59E0B),
+    Color(0xFFF97316),
+    Color(0xFFEC4899),
+    Color(0xFF8B5CF6),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +68,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
   }
 
   void _selectDate(DateTime date) {
+    HapticFeedback.selectionClick();
     setState(() {
       _selectedDate = DateTime(date.year, date.month, date.day);
       _calendarMonth = DateTime(date.year, date.month, 1);
@@ -174,6 +186,151 @@ class _PlannerScreenState extends State<PlannerScreen> {
       default:
         return AppStatusColors.danger;
     }
+  }
+
+  // ---- UNIFIED GLASS & GRADIENT HELPERS ----
+
+  BoxDecoration _glassCardDecoration({
+    required AppPalette palette,
+    required Color accent,
+    required bool isDark,
+    double radius = 22,
+  }) {
+    return BoxDecoration(
+      gradient: LinearGradient(
+        colors: isDark
+            ? [
+                accent.withAlpha(32),
+                const Color(0xD9121A34),
+              ]
+            : [
+                Colors.white.withAlpha(232),
+                accent.withAlpha(18),
+              ],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: isDark ? accent.withAlpha(86) : accent.withAlpha(60),
+        width: 1.2,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: accent.withAlpha(isDark ? 30 : 22),
+          blurRadius: 20,
+          offset: const Offset(0, 8),
+        ),
+      ],
+    );
+  }
+
+  Widget _gradientIconBadge(IconData icon, Color start, Color end) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [start, end],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: start.withAlpha(80),
+            blurRadius: 9,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Icon(icon, color: Colors.white, size: 19),
+    );
+  }
+
+  /// High-contrast glowing pill (fixes washed-out white-on-lavender ChoiceChip).
+  Widget _filterPill({
+    required String label,
+    required bool selected,
+    required Color color,
+    required bool isDark,
+    IconData? icon,
+    required VoidCallback onTap,
+  }) {
+    final Color gradEnd =
+        Color.lerp(color, AppStatusColors.violet, 0.45) ?? color;
+    return SpringTapScale(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: selected
+              ? LinearGradient(
+                  colors: [color, gradEnd],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : null,
+          color: selected
+              ? null
+              : (isDark
+                  ? Colors.white.withAlpha(14)
+                  : Colors.white.withAlpha(212)),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected
+                ? color
+                : (isDark
+                    ? Colors.white.withAlpha(32)
+                    : color.withAlpha(55)),
+            width: selected ? 1.5 : 1.0,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: color.withAlpha(isDark ? 92 : 68),
+                    blurRadius: 11,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(
+                icon,
+                size: 15,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : color),
+              ),
+              const SizedBox(width: 5),
+            ] else if (selected) ...[
+              const Icon(Icons.check_rounded, size: 15, color: Colors.white),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.2,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                color: selected
+                    ? Colors.white
+                    : (isDark
+                        ? const Color(0xFFE2E8F0)
+                        : const Color(0xFF1E293B)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // ==========================================================================
@@ -824,7 +981,9 @@ class _PlannerScreenState extends State<PlannerScreen> {
         final SyllabusController syl = widget.syllabus;
         final PlannerController pl = widget.planner;
         final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
+        final bool isDark = s.isDarkOrAmoled;
         final Color primary = s.accentColor;
+        final Color secondary = s.secondaryColor;
 
         final PlanFeasibilityReport report = pl.computeFeasibility(
           examDate: s.examDate,
@@ -845,194 +1004,276 @@ class _PlannerScreenState extends State<PlannerScreen> {
             ? pl.searchTasks(_searchQuery)
             : [];
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final bool isWide = constraints.maxWidth >= 860;
-            final double pad = isWide ? 24 : 14;
+        return Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [
+                      Color.lerp(const Color(0xFF0A0F24), primary, 0.14) ??
+                          const Color(0xFF0A0F24),
+                      const Color(0xFF080C1D),
+                      Color.lerp(const Color(0xFF0A0F24), secondary, 0.12) ??
+                          const Color(0xFF0A0F24),
+                    ]
+                  : [
+                      Color.lerp(const Color(0xFFEEF2FF), primary, 0.10) ??
+                          const Color(0xFFEEF2FF),
+                      const Color(0xFFF9F5FF),
+                      Color.lerp(const Color(0xFFECFDF5), secondary, 0.10) ??
+                          const Color(0xFFECFDF5),
+                    ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final bool isWide = constraints.maxWidth >= 860;
+              final double pad = isWide ? 24 : 14;
 
-            return SingleChildScrollView(
-              padding: EdgeInsets.symmetric(horizontal: pad, vertical: 16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1180),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      StaggeredEntrance(
-                        delayMs: 0,
-                        child: _buildFeasibilityCard(
-                          palette: palette,
-                          primary: primary,
-                          s: s,
-                          syl: syl,
-                          pl: pl,
-                          report: report,
-                          isWide: isWide,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      if (overdue.isNotEmpty) ...[
+              return SingleChildScrollView(
+                padding: EdgeInsets.symmetric(horizontal: pad, vertical: 16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1180),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 1. VIBRANT AURORA PLANNER HERO BANNER
                         StaggeredEntrance(
-                          delayMs: 60,
-                          child: _buildOverdueBanner(
+                          delayMs: 0,
+                          child: _buildHeroFeasibilityBanner(
                             palette: palette,
-                            overdueCount: overdue.length,
+                            primary: primary,
+                            secondary: secondary,
+                            s: s,
+                            syl: syl,
                             pl: pl,
+                            report: report,
+                            isWide: isWide,
                           ),
                         ),
                         const SizedBox(height: 16),
-                      ],
 
-                      StaggeredEntrance(
-                        delayMs: 100,
-                        child: _buildToolbarRow(
-                          palette: palette,
-                          primary: primary,
-                          pl: pl,
-                          s: s,
-                          isWide: isWide,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
+                        if (overdue.isNotEmpty) ...[
+                          StaggeredEntrance(
+                            delayMs: 60,
+                            child: _buildOverdueBanner(
+                              palette: palette,
+                              overdueCount: overdue.length,
+                              pl: pl,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
 
-                      if (_searchQuery.trim().isNotEmpty) ...[
-                        _buildSearchResultsCard(
-                          palette: palette,
-                          primary: primary,
-                          hits: searchHits,
+                        // 2. FLOATING GLASS SEARCH + CUSTOM VIEW TOGGLE
+                        StaggeredEntrance(
+                          delayMs: 90,
+                          child: _buildToolbarRow(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            pl: pl,
+                            s: s,
+                            isWide: isWide,
+                          ),
                         ),
+                        const SizedBox(height: 12),
+
+                        if (_searchQuery.trim().isNotEmpty) ...[
+                          _buildSearchResultsCard(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            hits: searchHits,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+
+                        // 3. DATE STRIP OR FULL MONTH CALENDAR
+                        if (_showMonthCalendar)
+                          _buildMonthCalendarCard(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            pl: pl,
+                            examDate: s.examDate,
+                          )
+                        else
+                          _buildDateStrip(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            pl: pl,
+                            examDate: s.examDate,
+                          ),
                         const SizedBox(height: 16),
-                      ],
 
-                      if (_showMonthCalendar)
-                        _buildMonthCalendarCard(
-                          palette: palette,
-                          primary: primary,
-                          pl: pl,
-                          examDate: s.examDate,
-                        )
-                      else
-                        _buildDateStrip(
-                          palette: palette,
-                          primary: primary,
-                          pl: pl,
-                          examDate: s.examDate,
-                        ),
-                      const SizedBox(height: 16),
-
-                      if (isWide)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              flex: 7,
-                              child: _buildDayScheduleCard(
-                                palette: palette,
-                                primary: primary,
-                                pl: pl,
-                                syl: syl,
-                                allDayTasks: allDayTasks,
-                                visibleDayTasks: visibleDayTasks,
-                                dayCapacity: dayCapacity,
+                        // 4. MAIN WORKSPACE
+                        if (isWide)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 7,
+                                child: _buildDayScheduleCard(
+                                  palette: palette,
+                                  primary: primary,
+                                  isDark: isDark,
+                                  pl: pl,
+                                  syl: syl,
+                                  allDayTasks: allDayTasks,
+                                  visibleDayTasks: visibleDayTasks,
+                                  dayCapacity: dayCapacity,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 18),
-                            Expanded(
-                              flex: 3,
-                              child: Column(
-                                children: [
-                                  _buildDayAnalyticsSideCard(
-                                    palette: palette,
-                                    primary: primary,
-                                    pl: pl,
-                                    dayPlannedMins: dayPlannedMins,
-                                    dayCompletedMins: dayCompletedMins,
-                                    dayCapacity: dayCapacity,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _buildWeeklyWorkloadCard(
-                                    palette: palette,
-                                    primary: primary,
-                                    pl: pl,
-                                  ),
-                                ],
+                              const SizedBox(width: 18),
+                              Expanded(
+                                flex: 3,
+                                child: Column(
+                                  children: [
+                                    _buildDayAnalyticsSideCard(
+                                      palette: palette,
+                                      primary: primary,
+                                      secondary: secondary,
+                                      isDark: isDark,
+                                      pl: pl,
+                                      dayPlannedMins: dayPlannedMins,
+                                      dayCompletedMins: dayCompletedMins,
+                                      dayCapacity: dayCapacity,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildWeeklyWorkloadCard(
+                                      palette: palette,
+                                      primary: primary,
+                                      isDark: isDark,
+                                      pl: pl,
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        )
-                      else ...[
-                        _buildDayAnalyticsSideCard(
-                          palette: palette,
-                          primary: primary,
-                          pl: pl,
-                          dayPlannedMins: dayPlannedMins,
-                          dayCompletedMins: dayCompletedMins,
-                          dayCapacity: dayCapacity,
-                        ),
-                        const SizedBox(height: 14),
-                        _buildDayScheduleCard(
-                          palette: palette,
-                          primary: primary,
-                          pl: pl,
-                          syl: syl,
-                          allDayTasks: allDayTasks,
-                          visibleDayTasks: visibleDayTasks,
-                          dayCapacity: dayCapacity,
-                        ),
-                        const SizedBox(height: 14),
-                        _buildWeeklyWorkloadCard(
-                          palette: palette,
-                          primary: primary,
-                          pl: pl,
-                        ),
+                            ],
+                          )
+                        else ...[
+                          _buildDayAnalyticsSideCard(
+                            palette: palette,
+                            primary: primary,
+                            secondary: secondary,
+                            isDark: isDark,
+                            pl: pl,
+                            dayPlannedMins: dayPlannedMins,
+                            dayCompletedMins: dayCompletedMins,
+                            dayCapacity: dayCapacity,
+                          ),
+                          const SizedBox(height: 14),
+                          _buildDayScheduleCard(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            pl: pl,
+                            syl: syl,
+                            allDayTasks: allDayTasks,
+                            visibleDayTasks: visibleDayTasks,
+                            dayCapacity: dayCapacity,
+                          ),
+                          const SizedBox(height: 14),
+                          _buildWeeklyWorkloadCard(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            pl: pl,
+                          ),
+                        ],
+                        const SizedBox(height: 24),
                       ],
-                      const SizedBox(height: 24),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
   }
 
-  Widget _buildFeasibilityCard({
+  // ---- VIBRANT AURORA PLANNER HERO BANNER ----
+
+  Widget _buildHeroFeasibilityBanner({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
     required AppSettingsController s,
     required SyllabusController syl,
     required PlannerController pl,
     required PlanFeasibilityReport report,
     required bool isWide,
   }) {
-    final Color statusColor = _feasibilityColor(report.statusLabel);
     final bool hasRoadmap = syl.roadmapByDay.isNotEmpty;
+    final Color mid =
+        Color.lerp(primary, AppStatusColors.violet, 0.52) ?? primary;
+    final Color endCol =
+        Color.lerp(AppStatusColors.pink, secondary, 0.48) ?? secondary;
 
-    final Widget titleCol = Column(
+    Widget heroPill(IconData icon, String text, {Color? iconColor}) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: Colors.white.withAlpha(36),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: Colors.white.withAlpha(72)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13.5, color: iconColor ?? Colors.amberAccent),
+            const SizedBox(width: 5),
+            Text(
+              text,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final Widget headerCol = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
           spacing: 8,
           runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Text(
-              'Smart Study Planner',
-              style: TextStyle(fontSize: 18.5, fontWeight: FontWeight.w800),
-            ),
-            _PlannerPill(
-              label: 'Pace: ${report.statusLabel}',
-              color: statusColor,
+            heroPill(Icons.speed_rounded, 'Pace: ${report.statusLabel}'),
+            heroPill(
+              Icons.event_rounded,
+              '${s.examName} • ${report.daysUntilExam}d left',
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 12),
+        const Text(
+          'Smart Study Planner',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 23,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.4,
+          ),
+        ),
+        const SizedBox(height: 3),
         Text(
-          '${s.examName} • ${report.daysUntilExam} days left (${report.studyDaysAvailable} study days) • ${_strategyLabel(pl.rules.strategy)}',
-          style: TextStyle(fontSize: 12, color: palette.textSecondary),
+          '${report.studyDaysAvailable} study days • ${_strategyLabel(pl.rules.strategy)}',
+          style: TextStyle(
+            fontSize: 12.5,
+            color: Colors.white.withAlpha(225),
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ],
     );
@@ -1041,84 +1282,188 @@ class _PlannerScreenState extends State<PlannerScreen> {
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (hasRoadmap)
-          FilledButton.tonalIcon(
-            onPressed: _handleSyncRoadmap,
-            icon: const Icon(Icons.sync_rounded, size: 17),
-            label: const Text('Sync Roadmap'),
+        SpringTapScale(
+          child: ElevatedButton.icon(
+            onPressed: _handleAutoGenerate,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: primary,
+              elevation: 4,
+              shadowColor: Colors.black.withAlpha(65),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+            label: const Text(
+              'Auto-Plan',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
           ),
-        OutlinedButton.icon(
-          onPressed: _showTemplatesSheet,
-          icon: const Icon(Icons.layers_rounded, size: 17),
-          label: const Text('Templates'),
         ),
-        OutlinedButton.icon(
-          onPressed: _showPlanRulesDialog,
-          icon: const Icon(Icons.tune_rounded, size: 17),
-          label: const Text('Rules'),
+        if (hasRoadmap)
+          SpringTapScale(
+            child: OutlinedButton.icon(
+              onPressed: _handleSyncRoadmap,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                backgroundColor: Colors.white.withAlpha(32),
+                side: BorderSide(color: Colors.white.withAlpha(155)),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(Icons.sync_rounded, size: 17),
+              label: const Text(
+                'Sync Roadmap',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+        SpringTapScale(
+          child: OutlinedButton.icon(
+            onPressed: _showTemplatesSheet,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: Colors.white.withAlpha(24),
+              side: BorderSide(color: Colors.white.withAlpha(135)),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.layers_rounded, size: 16),
+            label: const Text('Templates'),
+          ),
         ),
-        FilledButton.icon(
-          onPressed: _handleAutoGenerate,
-          icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-          label: const Text('Auto-Plan'),
+        SpringTapScale(
+          child: OutlinedButton.icon(
+            onPressed: _showPlanRulesDialog,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: Colors.white.withAlpha(24),
+              side: BorderSide(color: Colors.white.withAlpha(135)),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.tune_rounded, size: 16),
+            label: const Text('Rules'),
+          ),
         ),
       ],
     );
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: palette.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (isWide)
-            Row(
-              children: [
-                Expanded(child: titleCol),
-                const SizedBox(width: 12),
-                actionButtons,
-              ],
-            )
-          else ...[
-            titleCol,
-            const SizedBox(height: 12),
-            actionButtons,
-          ],
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _PlannerPill(
-                label:
-                    'Syllabus Left: ${_formatMinutes(report.remainingSyllabusMinutes)}',
-                color: primary,
-              ),
-              _PlannerPill(
-                label:
-                    'Capacity: ${_formatMinutes(report.totalCapacityMinutes)}',
-                color: AppStatusColors.info,
-              ),
-              _PlannerPill(
-                label:
-                    'Required Pace: ${_formatMinutes(report.requiredMinutesPerStudyDay)}/day',
-                color: statusColor,
-              ),
-              _PlannerPill(
-                label: report.surplusMinutes >= 0
-                    ? 'Surplus: +${_formatMinutes(report.surplusMinutes)}'
-                    : 'Deficit: ${_formatMinutes(report.surplusMinutes)}',
-                color: report.surplusMinutes >= 0
-                    ? AppStatusColors.success
-                    : AppStatusColors.danger,
+    return NeonCometBorder(
+      primaryColor: Colors.white.withAlpha(215),
+      secondaryColor: Colors.amberAccent,
+      borderRadius: 26,
+      strokeWidth: 2.2,
+      child: ShimmerSweep(
+        borderRadius: BorderRadius.circular(26),
+        duration: const Duration(milliseconds: 4600),
+        child: Container(
+          width: double.infinity,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [primary, mid, endCol],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: [
+              BoxShadow(
+                color: primary.withAlpha(82),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
               ),
             ],
           ),
-        ],
+          child: Stack(
+            children: [
+              Positioned(
+                top: -45,
+                right: -30,
+                child: Container(
+                  width: 170,
+                  height: 170,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withAlpha(24),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: -55,
+                left: -25,
+                child: Container(
+                  width: 150,
+                  height: 150,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.amberAccent.withAlpha(30),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isWide)
+                      Row(
+                        children: [
+                          Expanded(child: headerCol),
+                          const SizedBox(width: 16),
+                          actionButtons,
+                        ],
+                      )
+                    else ...[
+                      headerCol,
+                      const SizedBox(height: 14),
+                      actionButtons,
+                    ],
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        heroPill(
+                          Icons.menu_book_rounded,
+                          'Syllabus Left: ${_formatMinutes(report.remainingSyllabusMinutes)}',
+                        ),
+                        heroPill(
+                          Icons.battery_charging_full_rounded,
+                          'Capacity: ${_formatMinutes(report.totalCapacityMinutes)}',
+                        ),
+                        heroPill(
+                          Icons.bolt_rounded,
+                          'Pace: ${_formatMinutes(report.requiredMinutesPerStudyDay)}/day',
+                        ),
+                        heroPill(
+                          report.surplusMinutes >= 0
+                              ? Icons.trending_up_rounded
+                              : Icons.warning_amber_rounded,
+                          report.surplusMinutes >= 0
+                              ? 'Surplus: +${_formatMinutes(report.surplusMinutes)}'
+                              : 'Deficit: ${_formatMinutes(report.surplusMinutes)}',
+                          iconColor: report.surplusMinutes >= 0
+                              ? Colors.greenAccent
+                              : Colors.amberAccent,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1126,6 +1471,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
   Widget _buildToolbarRow({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required PlannerController pl,
     required AppSettingsController s,
     required bool isWide,
@@ -1133,8 +1479,24 @@ class _PlannerScreenState extends State<PlannerScreen> {
     final Widget searchField = TextField(
       decoration: InputDecoration(
         hintText: 'Search planned sessions...',
-        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+        prefixIcon: Icon(Icons.search_rounded, size: 20, color: primary),
         isDense: true,
+        filled: true,
+        fillColor: isDark
+            ? Colors.white.withAlpha(14)
+            : Colors.white.withAlpha(220),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: primary.withAlpha(55)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: primary.withAlpha(55)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: primary, width: 1.6),
+        ),
         suffixIcon: _searchQuery.isNotEmpty
             ? IconButton(
                 icon: const Icon(Icons.close_rounded, size: 18),
@@ -1150,32 +1512,54 @@ class _PlannerScreenState extends State<PlannerScreen> {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(
-              value: false,
-              icon: Icon(Icons.view_week_rounded, size: 16),
-              label: Text('Strip'),
-            ),
-            ButtonSegment(
-              value: true,
-              icon: Icon(Icons.calendar_month_rounded, size: 16),
-              label: Text('Month'),
-            ),
-          ],
-          selected: {_showMonthCalendar},
-          onSelectionChanged: (sel) =>
-              setState(() => _showMonthCalendar = sel.first),
+        // Custom accent-matched Strip / Month toggle
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: isDark
+                ? Colors.white.withAlpha(14)
+                : Colors.white.withAlpha(212),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: primary.withAlpha(55)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _miniSegmentTab(
+                label: 'Strip',
+                icon: Icons.view_week_rounded,
+                selected: !_showMonthCalendar,
+                primary: primary,
+                isDark: isDark,
+                onTap: () => setState(() => _showMonthCalendar = false),
+              ),
+              const SizedBox(width: 3),
+              _miniSegmentTab(
+                label: 'Month',
+                icon: Icons.calendar_month_rounded,
+                selected: _showMonthCalendar,
+                primary: primary,
+                isDark: isDark,
+                onTap: () => setState(() => _showMonthCalendar = true),
+              ),
+            ],
+          ),
         ),
-        ActionChip(
-          avatar: const Icon(Icons.today_rounded, size: 16),
-          label: const Text('Today'),
-          onPressed: () => _selectDate(pl.todayDate),
+        _filterPill(
+          label: 'Today',
+          icon: Icons.today_rounded,
+          selected: dateToKey(_selectedDate) == pl.todayKey,
+          color: primary,
+          isDark: isDark,
+          onTap: () => _selectDate(pl.todayDate),
         ),
-        ActionChip(
-          avatar: const Icon(Icons.flag_rounded, size: 16),
-          label: const Text('Exam Day'),
-          onPressed: () => _selectDate(s.examDate),
+        _filterPill(
+          label: 'Exam Day',
+          icon: Icons.flag_rounded,
+          selected: dateToKey(_selectedDate) == dateToKey(s.examDate),
+          color: AppStatusColors.danger,
+          isDark: isDark,
+          onTap: () => _selectDate(s.examDate),
         ),
       ],
     );
@@ -1183,7 +1567,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
     if (isWide) {
       return Row(
         children: [
-          SizedBox(width: 280, child: searchField),
+          SizedBox(width: 290, child: searchField),
           const SizedBox(width: 14),
           Expanded(
             child: Align(
@@ -1205,18 +1589,69 @@ class _PlannerScreenState extends State<PlannerScreen> {
     );
   }
 
+  Widget _miniSegmentTab({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required Color primary,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return SpringTapScale(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          gradient: selected
+              ? LinearGradient(colors: [primary, AppStatusColors.violet])
+              : null,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: selected
+                  ? Colors.white
+                  : (isDark ? Colors.white70 : const Color(0xFF475569)),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : const Color(0xFF334155)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSearchResultsCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required List<PlannedTask> hits,
   }) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: primary.withAlpha(90)),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: primary,
+        isDark: isDark,
+        radius: 18,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1275,6 +1710,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
   Widget _buildMonthCalendarCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required PlannerController pl,
     required DateTime examDate,
   }) {
@@ -1288,10 +1724,10 @@ class _PlannerScreenState extends State<PlannerScreen> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: primary,
+        isDark: isDark,
       ),
       child: Column(
         children: [
@@ -1377,18 +1813,26 @@ class _PlannerScreenState extends State<PlannerScreen> {
               final int planned = pl.plannedMinutesForDate(date);
               final bool overloaded = cap > 0 && planned > cap;
 
-              return InkWell(
+              return SpringTapScale(
                 onTap: () => _selectDate(date),
-                borderRadius: BorderRadius.circular(12),
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                  duration: const Duration(milliseconds: 180),
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
+                    gradient: isSelected
+                        ? LinearGradient(
+                            colors: [primary, AppStatusColors.violet],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          )
+                        : null,
                     color: isSelected
-                        ? primary
+                        ? null
                         : (isExam
                             ? AppStatusColors.danger.withAlpha(32)
-                            : palette.surfaceAlt),
+                            : (isDark
+                                ? Colors.white.withAlpha(10)
+                                : Colors.white.withAlpha(190))),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: isSelected
@@ -1477,16 +1921,21 @@ class _PlannerScreenState extends State<PlannerScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppStatusColors.danger.withAlpha(20),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppStatusColors.danger.withAlpha(90)),
+        gradient: LinearGradient(
+          colors: [
+            AppStatusColors.danger.withAlpha(32),
+            AppStatusColors.warning.withAlpha(20),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppStatusColors.danger.withAlpha(110)),
       ),
       child: Row(
         children: [
-          const Icon(
+          _gradientIconBadge(
             Icons.warning_amber_rounded,
-            color: AppStatusColors.danger,
-            size: 24,
+            AppStatusColors.danger,
+            AppStatusColors.warning,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1497,33 +1946,35 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   '$overdueCount Unfinished Past Session${overdueCount == 1 ? '' : 's'}',
                   style: const TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                     color: AppStatusColors.danger,
                   ),
                 ),
                 Text(
-                  'Redistribute them cleanly into your open upcoming study slots without overloading today.',
+                  'Redistribute them cleanly into your open upcoming study slots.',
                   style: TextStyle(fontSize: 12, color: palette.textSecondary),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 10),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppStatusColors.danger,
+          SpringTapScale(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppStatusColors.danger,
+              ),
+              onPressed: () {
+                final int moved = pl.rescheduleOverdueTasks();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Rescheduled $moved overdue task(s) cleanly!'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.update_rounded, size: 18),
+              label: const Text('Smart Reschedule'),
             ),
-            onPressed: () {
-              final int moved = pl.rescheduleOverdueTasks();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Rescheduled $moved overdue task(s) cleanly!'),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-            icon: const Icon(Icons.update_rounded, size: 18),
-            label: const Text('Smart Reschedule'),
           ),
         ],
       ),
@@ -1533,6 +1984,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
   Widget _buildDateStrip({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required PlannerController pl,
     required DateTime examDate,
   }) {
@@ -1541,7 +1993,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
     final String examKey = dateToKey(examDate);
 
     return SizedBox(
-      height: 88,
+      height: 92,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: 15,
@@ -1560,24 +2012,44 @@ class _PlannerScreenState extends State<PlannerScreen> {
           return SpringTapScale(
             onTap: () => _selectDate(date),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 74,
+              duration: const Duration(milliseconds: 200),
+              width: 76,
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
               decoration: BoxDecoration(
+                gradient: isSelected
+                    ? LinearGradient(
+                        colors: [primary, AppStatusColors.violet],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      )
+                    : null,
                 color: isSelected
-                    ? primary
+                    ? null
                     : (isExam
-                        ? AppStatusColors.danger.withAlpha(24)
-                        : palette.surface),
-                borderRadius: BorderRadius.circular(16),
+                        ? AppStatusColors.danger.withAlpha(28)
+                        : (isDark
+                            ? const Color(0xCC121A34)
+                            : Colors.white.withAlpha(224))),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: isSelected
                       ? primary
                       : (isExam
                           ? AppStatusColors.danger
-                          : (isToday ? primary.withAlpha(150) : palette.border)),
-                  width: (isSelected || isToday || isExam) ? 1.8 : 1,
+                          : (isToday
+                              ? primary.withAlpha(165)
+                              : primary.withAlpha(42))),
+                  width: (isSelected || isToday || isExam) ? 1.8 : 1.1,
                 ),
+                boxShadow: isSelected
+                    ? [
+                        BoxShadow(
+                          color: primary.withAlpha(95),
+                          blurRadius: 14,
+                          offset: const Offset(0, 5),
+                        ),
+                      ]
+                    : null,
               ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1592,7 +2064,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       fontSize: 10.5,
                       fontWeight: FontWeight.w800,
                       color: isSelected
-                          ? Colors.white.withAlpha(230)
+                          ? Colors.white.withAlpha(235)
                           : (isExam
                               ? AppStatusColors.danger
                               : (isToday ? primary : palette.textSecondary)),
@@ -1601,29 +2073,44 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   Text(
                     '${date.day}',
                     style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
                       color: isSelected ? Colors.white : palette.textPrimary,
                     ),
                   ),
-                  Text(
-                    isRestDay
-                        ? 'Rest'
-                        : (plannedMins == 0
-                            ? 'Open'
-                            : _formatMinutes(plannedMins)),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
                       color: isSelected
-                          ? Colors.white.withAlpha(235)
-                          : (overloaded
-                              ? AppStatusColors.danger
-                              : (plannedMins > 0
-                                  ? AppStatusColors.success
-                                  : palette.textSecondary)),
+                          ? Colors.white.withAlpha(36)
+                          : (plannedMins > 0
+                              ? (overloaded
+                                      ? AppStatusColors.danger
+                                      : AppStatusColors.success)
+                                  .withAlpha(24)
+                              : Colors.transparent),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      isRestDay
+                          ? 'Rest'
+                          : (plannedMins == 0
+                              ? 'Open'
+                              : _formatMinutes(plannedMins)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 9.8,
+                        fontWeight: FontWeight.w800,
+                        color: isSelected
+                            ? Colors.white
+                            : (overloaded
+                                ? AppStatusColors.danger
+                                : (plannedMins > 0
+                                    ? AppStatusColors.success
+                                    : palette.textSecondary)),
+                      ),
                     ),
                   ),
                 ],
@@ -1638,6 +2125,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
   Widget _buildDayAnalyticsSideCard({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
+    required bool isDark,
     required PlannerController pl,
     required int dayPlannedMins,
     required int dayCompletedMins,
@@ -1654,10 +2143,10 @@ class _PlannerScreenState extends State<PlannerScreen> {
 
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: palette.border),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: AppStatusColors.success,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1667,11 +2156,12 @@ class _PlannerScreenState extends State<PlannerScreen> {
               LiquidWaveProgress(
                 progress: doneFraction,
                 color: AppStatusColors.success,
-                size: 62,
-                child: Text(
-                  '${(doneFraction * 100).round()}%',
+                size: 66,
+                child: AnimatedCounterText(
+                  value: (doneFraction * 100).round(),
+                  formatter: (v) => '${v.round()}%',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w900,
                     color: doneFraction > 0.55
                         ? Colors.white
@@ -1679,21 +2169,42 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
                       'Day Capacity & Progress',
-                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       isRest
                           ? 'Configured as a Rest / Buffer Day'
                           : '${_formatMinutes(dayCompletedMins)} done of ${_formatMinutes(dayPlannedMins)} planned',
-                      style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      overloaded
+                          ? 'Over capacity by ${_formatMinutes(dayPlannedMins - dayCapacity)}'
+                          : (isRest
+                              ? 'Take it easy today'
+                              : 'Usable budget: ${_formatMinutes(dayCapacity)}'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: overloaded
+                            ? AppStatusColors.danger
+                            : AppStatusColors.success,
+                      ),
                     ),
                   ],
                 ),
@@ -1701,46 +2212,112 @@ class _PlannerScreenState extends State<PlannerScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          LinearProgressIndicator(
-            value: loadFraction,
-            minHeight: 8,
+          ClipRRect(
             borderRadius: BorderRadius.circular(99),
-            backgroundColor: (overloaded ? AppStatusColors.danger : primary)
-                .withAlpha(28),
-            valueColor: AlwaysStoppedAnimation<Color>(
-              overloaded ? AppStatusColors.danger : primary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            overloaded
-                ? 'Over capacity by ${_formatMinutes(dayPlannedMins - dayCapacity)} — tap Lighten Day!'
-                : (isRest
-                    ? 'Take it easy today or do light revision.'
-                    : 'Usable capacity: ${_formatMinutes(dayCapacity)}'),
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: overloaded ? FontWeight.w700 : FontWeight.w500,
-              color: overloaded ? AppStatusColors.danger : palette.textSecondary,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: loadFraction),
+              duration: const Duration(milliseconds: 450),
+              curve: Curves.easeOutCubic,
+              builder: (_, val, __) => LinearProgressIndicator(
+                value: val,
+                minHeight: 9,
+                backgroundColor: (overloaded ? AppStatusColors.danger : primary)
+                    .withAlpha(28),
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  overloaded ? AppStatusColors.danger : primary,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonalIcon(
-              onPressed: () => _showTaskEditorDialog(),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add Session / Pick Syllabus'),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _handleLightenDay,
-              icon: const Icon(Icons.spa_rounded, size: 17),
-              label: const Text('Lighten Day (Low Energy)'),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: SpringTapScale(
+                  onTap: () => _showTaskEditorDialog(),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 12,
+                      horizontal: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [primary, AppStatusColors.violet],
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primary.withAlpha(78),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.add_rounded, color: Colors.white, size: 18),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Add Session',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SpringTapScale(
+                  onTap: _handleLightenDay,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 12,
+                      horizontal: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppStatusColors.success.withAlpha(26),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppStatusColors.success.withAlpha(90),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.spa_rounded,
+                          color: AppStatusColors.success,
+                          size: 17,
+                        ),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Lighten Day',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppStatusColors.success,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1750,6 +2327,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
   Widget _buildWeeklyWorkloadCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required PlannerController pl,
   }) {
     final DateTime start = pl.todayDate;
@@ -1768,40 +2346,57 @@ class _PlannerScreenState extends State<PlannerScreen> {
 
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: AppStatusColors.violet,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Next 7-Day Workload',
-            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            'Tap any day bar to jump straight to it',
-            style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
+          Row(
+            children: [
+              _gradientIconBadge(
+                Icons.bar_chart_rounded,
+                AppStatusColors.violet,
+                AppStatusColors.pink,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Next 7-Day Workload',
+                      style:
+                          TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      'Tap any day bar to jump straight to it',
+                      style:
+                          TextStyle(fontSize: 11.5, color: palette.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           SizedBox(
-            height: 120,
+            height: 132,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
-              children: days.map((item) {
+              children: List.generate(days.length, (i) {
+                final item = days[i];
                 final bool isSel = dateToKey(item.date) == selectedKey;
                 final bool overloaded =
                     item.cap > 0 && item.planned > item.cap;
+                final Color dayColor = overloaded
+                    ? AppStatusColors.danger
+                    : _weekSpectrum[i % _weekSpectrum.length];
                 final double barH = item.planned == 0
-                    ? 6.0
-                    : (74.0 * (item.planned / maxMins)).clamp(10.0, 74.0);
-                final Color barCol = item.planned == 0
-                    ? palette.border
-                    : (overloaded
-                        ? AppStatusColors.danger
-                        : (isSel ? primary : primary.withAlpha(145)));
+                    ? 10.0
+                    : (78.0 * (item.planned / maxMins)).clamp(14.0, 78.0);
 
                 return Expanded(
                   child: GestureDetector(
@@ -1815,24 +2410,62 @@ class _PlannerScreenState extends State<PlannerScreen> {
                               ? '0'
                               : '${(item.planned / 60).toStringAsFixed(1)}h',
                           style: TextStyle(
-                            fontSize: 9.5,
+                            fontSize: 9.8,
                             fontWeight:
-                                isSel ? FontWeight.w800 : FontWeight.w500,
-                            color: palette.textSecondary,
+                                isSel ? FontWeight.w800 : FontWeight.w600,
+                            color: isSel ? dayColor : palette.textSecondary,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 5),
                         Expanded(
                           child: Align(
                             alignment: Alignment.bottomCenter,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              width: isSel ? 22 : 16,
-                              height: barH,
-                              decoration: BoxDecoration(
-                                color: barCol,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
+                            child: Stack(
+                              alignment: Alignment.bottomCenter,
+                              children: [
+                                Container(
+                                  width: isSel ? 24 : 18,
+                                  height: 78,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        dayColor.withAlpha(isDark ? 34 : 24),
+                                    borderRadius: BorderRadius.circular(9),
+                                  ),
+                                ),
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: Curves.easeOutCubic,
+                                  width: isSel ? 24 : 18,
+                                  height: barH,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: item.planned == 0
+                                          ? [
+                                              dayColor.withAlpha(70),
+                                              dayColor.withAlpha(42),
+                                            ]
+                                          : [
+                                              dayColor,
+                                              Color.lerp(
+                                                    dayColor,
+                                                    Colors.white,
+                                                    0.28,
+                                                  ) ??
+                                                  dayColor,
+                                            ],
+                                      begin: Alignment.bottomCenter,
+                                      end: Alignment.topCenter,
+                                    ),
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: isSel
+                                        ? Border.all(
+                                            color: dayColor,
+                                            width: 1.8,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -1842,15 +2475,15 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight:
-                                isSel ? FontWeight.w800 : FontWeight.w500,
-                            color: isSel ? primary : palette.textSecondary,
+                                isSel ? FontWeight.w800 : FontWeight.w600,
+                            color: isSel ? dayColor : palette.textSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
                 );
-              }).toList(),
+              }),
             ),
           ),
         ],
@@ -1861,6 +2494,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
   Widget _buildDayScheduleCard({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required PlannerController pl,
     required SyllabusController syl,
     required List<PlannedTask> allDayTasks,
@@ -1871,16 +2505,22 @@ class _PlannerScreenState extends State<PlannerScreen> {
 
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: palette.border),
+      decoration: _glassCardDecoration(
+        palette: palette,
+        accent: primary,
+        isDark: isDark,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              _gradientIconBadge(
+                Icons.event_note_rounded,
+                primary,
+                AppStatusColors.info,
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1954,66 +2594,97 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     ),
                   ],
                 ),
-              FilledButton.tonalIcon(
-                onPressed: () => _showTaskEditorDialog(),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Add'),
+              SpringTapScale(
+                child: FilledButton.icon(
+                  onPressed: () => _showTaskEditorDialog(),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add'),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
+          // High-Contrast Glowing Type Filter Pills
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                ChoiceChip(
-                  label: Text('All (${allDayTasks.length})'),
+                _filterPill(
+                  label: 'All (${allDayTasks.length})',
                   selected: _typeFilter == null,
-                  onSelected: (_) => setState(() => _typeFilter = null),
+                  color: primary,
+                  isDark: isDark,
+                  onTap: () => setState(() => _typeFilter = null),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 7),
                 ...PlanTaskType.values.map((pt) {
                   return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(_taskTypeLabel(pt)),
+                    padding: const EdgeInsets.only(right: 7),
+                    child: _filterPill(
+                      label: _taskTypeLabel(pt),
                       selected: _typeFilter == pt,
-                      onSelected: (_) => setState(() => _typeFilter = pt),
+                      color: _taskTypeColor(pt, primary),
+                      isDark: isDark,
+                      onTap: () => setState(() => _typeFilter = pt),
                     ),
                   );
                 }),
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
 
           if (allDayTasks.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 18),
+              padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 18),
               decoration: BoxDecoration(
-                color: palette.surfaceAlt,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: palette.border),
+                gradient: LinearGradient(
+                  colors: [
+                    primary.withAlpha(isDark ? 34 : 20),
+                    AppStatusColors.pink.withAlpha(isDark ? 24 : 16),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: primary.withAlpha(65)),
               ),
               child: Column(
                 children: [
-                  Icon(
-                    dayCapacity == 0
-                        ? Icons.self_improvement_rounded
-                        : Icons.event_available_rounded,
-                    size: 40,
-                    color: primary,
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [primary, AppStatusColors.pink],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primary.withAlpha(80),
+                          blurRadius: 14,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      dayCapacity == 0
+                          ? Icons.self_improvement_rounded
+                          : Icons.event_available_rounded,
+                      size: 28,
+                      color: Colors.white,
+                    ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Text(
                     dayCapacity == 0
                         ? 'Rest & Recharge Day'
                         : 'No Sessions Planned Yet',
                     style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -2023,31 +2694,38 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         : 'Sync your Syllabus Roadmap, tap Auto-Plan, apply a 1-Tap Template, or add a custom session!',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 12.8,
                       color: palette.textSecondary,
+                      height: 1.4,
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     alignment: WrapAlignment.center,
                     children: [
                       if (hasRoadmap)
-                        FilledButton.icon(
-                          onPressed: _handleSyncRoadmap,
-                          icon: const Icon(Icons.sync_rounded, size: 17),
-                          label: const Text('Sync Syllabus Roadmap'),
+                        SpringTapScale(
+                          child: FilledButton.icon(
+                            onPressed: _handleSyncRoadmap,
+                            icon: const Icon(Icons.sync_rounded, size: 17),
+                            label: const Text('Sync Syllabus Roadmap'),
+                          ),
                         ),
-                      FilledButton.tonalIcon(
-                        onPressed: _showTemplatesSheet,
-                        icon: const Icon(Icons.layers_rounded, size: 17),
-                        label: const Text('Apply Template'),
+                      SpringTapScale(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _showTemplatesSheet,
+                          icon: const Icon(Icons.layers_rounded, size: 17),
+                          label: const Text('Apply Template'),
+                        ),
                       ),
-                      OutlinedButton.icon(
-                        onPressed: () => _showTaskEditorDialog(),
-                        icon: const Icon(Icons.add_rounded, size: 17),
-                        label: const Text('Add Session'),
+                      SpringTapScale(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _showTaskEditorDialog(),
+                          icon: const Icon(Icons.add_rounded, size: 17),
+                          label: const Text('Add Session'),
+                        ),
                       ),
                     ],
                   ),
@@ -2076,266 +2754,341 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   bottom: index == visibleDayTasks.length - 1 ? 0 : 12,
                 ),
                 child: Container(
-                  padding: const EdgeInsets.all(14),
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                    color: palette.surfaceAlt,
-                    borderRadius: BorderRadius.circular(16),
+                    color: isDark
+                        ? Colors.white.withAlpha(10)
+                        : Colors.white.withAlpha(215),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: task.isCompleted
-                          ? AppStatusColors.success.withAlpha(90)
-                          : (task.priority == TaskPriority.high
-                              ? AppStatusColors.danger.withAlpha(80)
-                              : palette.border),
+                          ? AppStatusColors.success.withAlpha(110)
+                          : task.color.withAlpha(80),
+                      width: 1.2,
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkWell(
-                            onTap: () => pl.toggleTaskCompletion(
-                              task.id,
-                              syllabus: widget.syllabus,
-                            ),
-                            borderRadius: BorderRadius.circular(99),
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 2, right: 10),
-                              child: Icon(
-                                task.isCompleted
-                                    ? Icons.check_circle_rounded
-                                    : Icons.radio_button_unchecked_rounded,
-                                color: task.isCompleted
-                                    ? AppStatusColors.success
-                                    : palette.textSecondary,
-                                size: 24,
-                              ),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Left Neon Timeline Accent Bar
+                        Container(
+                          width: 5,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: task.isCompleted
+                                  ? const [
+                                      AppStatusColors.success,
+                                      Color(0xFF06B6D4),
+                                    ]
+                                  : [task.color, typeColor],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
                             ),
                           ),
-                          Expanded(
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _PlannerPill(
-                                      label: task.subjectName,
-                                      color: task.color,
-                                    ),
-                                    _PlannerPill(
-                                      label: _taskTypeLabel(task.taskType),
-                                      color: typeColor,
-                                    ),
-                                    _PlannerPill(
-                                      label: _priorityLabel(task.priority),
-                                      color: _priorityColor(task.priority),
-                                    ),
-                                    _PlannerPill(
-                                      label:
-                                          '${task.timeSlot} • ${_formatMinutes(task.durationMinutes)}',
-                                      color: palette.textSecondary,
-                                    ),
-                                    if (task.checklist.isNotEmpty)
-                                      _PlannerPill(
-                                        label:
-                                            '${task.completedChecklistCount}/${task.checklist.length} steps',
-                                        color: AppStatusColors.success,
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  task.title,
-                                  style: TextStyle(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w700,
-                                    decoration: task.isCompleted
-                                        ? TextDecoration.lineThrough
-                                        : TextDecoration.none,
-                                    color: task.isCompleted
-                                        ? palette.textSecondary
-                                        : null,
-                                  ),
-                                ),
-                                if (task.chapterTitle.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    task.chapterTitle,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                                if (task.notes.isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    task.notes,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          Column(
-                            children: [
-                              if (!task.isCompleted)
-                                IconButton.filledTonal(
-                                  tooltip: 'Focus in Study Mode',
-                                  onPressed: () => _launchTaskInStudyMode(task),
-                                  icon: const Icon(
-                                    Icons.play_arrow_rounded,
-                                    size: 19,
-                                  ),
-                                ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Session Checklist',
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: () {
-                                      setState(() {
-                                        if (isChecklistOpen) {
-                                          _expandedChecklistTaskIds
-                                              .remove(task.id);
-                                        } else {
-                                          _expandedChecklistTaskIds
-                                              .add(task.id);
-                                        }
-                                      });
-                                    },
-                                    icon: Icon(
-                                      isChecklistOpen
-                                          ? Icons.expand_less_rounded
-                                          : Icons.checklist_rounded,
-                                      size: 19,
-                                    ),
-                                  ),
-                                  PopupMenuButton<String>(
-                                    onSelected: (choice) {
-                                      if (choice == 'edit') {
-                                        _showTaskEditorDialog(existing: task);
-                                      } else if (choice == 'moveUp') {
-                                        pl.reorderTaskOnDate(
-                                            _selectedDate, task.id, true);
-                                      } else if (choice == 'moveDown') {
-                                        pl.reorderTaskOnDate(
-                                            _selectedDate, task.id, false);
-                                      } else if (choice == 'nextDay') {
-                                        pl.moveTaskToNextStudyDay(task.id);
-                                      } else if (choice == 'duplicate') {
-                                        pl.duplicateTaskToDate(
+                                    InkWell(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        pl.toggleTaskCompletion(
                                           task.id,
-                                          _selectedDate
-                                              .add(const Duration(days: 1)),
+                                          syllabus: widget.syllabus,
                                         );
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                                'Duplicated session to next day!'),
-                                            behavior: SnackBarBehavior.floating,
-                                          ),
-                                        );
-                                      } else if (choice == 'delete') {
-                                        pl.deleteTask(task.id);
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'moveUp',
-                                        child: Text('Move Earlier'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'moveDown',
-                                        child: Text('Move Later'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'nextDay',
-                                        child: Text('Move to Next Study Day'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'duplicate',
-                                        child: Text('Duplicate to Next Day'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Edit Session'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text(
-                                          'Delete',
-                                          style: TextStyle(
-                                              color: AppStatusColors.danger),
+                                      },
+                                      borderRadius: BorderRadius.circular(99),
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: 2,
+                                          right: 10,
+                                        ),
+                                        child: Icon(
+                                          task.isCompleted
+                                              ? Icons.check_circle_rounded
+                                              : Icons
+                                                  .radio_button_unchecked_rounded,
+                                          color: task.isCompleted
+                                              ? AppStatusColors.success
+                                              : task.color,
+                                          size: 24,
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-
-                      if (isChecklistOpen) ...[
-                        const Divider(height: 18),
-                        if (task.checklist.isEmpty)
-                          Text(
-                            'Break this session into concrete steps (e.g., Read theory, Solve 15 PYQs).',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: palette.textSecondary,
-                            ),
-                          )
-                        else
-                          ...task.checklist.map(
-                            (step) => Row(
-                              children: [
-                                Checkbox(
-                                  visualDensity: VisualDensity.compact,
-                                  value: step.isDone,
-                                  onChanged: (_) => pl.toggleChecklistItem(
-                                    task.id,
-                                    step.id,
-                                    syllabus: widget.syllabus,
-                                  ),
+                                    ),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: [
+                                              _PlannerPill(
+                                                label: task.subjectName,
+                                                color: task.color,
+                                              ),
+                                              _PlannerPill(
+                                                label: _taskTypeLabel(
+                                                    task.taskType),
+                                                color: typeColor,
+                                              ),
+                                              _PlannerPill(
+                                                label: _priorityLabel(
+                                                    task.priority),
+                                                color: _priorityColor(
+                                                    task.priority),
+                                              ),
+                                              _PlannerPill(
+                                                label:
+                                                    '${task.timeSlot} • ${_formatMinutes(task.durationMinutes)}',
+                                                color: palette.textSecondary,
+                                              ),
+                                              if (task.checklist.isNotEmpty)
+                                                _PlannerPill(
+                                                  label:
+                                                      '${task.completedChecklistCount}/${task.checklist.length} steps',
+                                                  color:
+                                                      AppStatusColors.success,
+                                                ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            task.title,
+                                            style: TextStyle(
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w800,
+                                              decoration: task.isCompleted
+                                                  ? TextDecoration.lineThrough
+                                                  : TextDecoration.none,
+                                              color: task.isCompleted
+                                                  ? palette.textSecondary
+                                                  : null,
+                                            ),
+                                          ),
+                                          if (task.chapterTitle.isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              task.chapterTitle,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: palette.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                          if (task.notes.isNotEmpty) ...[
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              task.notes,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: palette.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    Column(
+                                      children: [
+                                        if (!task.isCompleted)
+                                          SpringTapScale(
+                                            onTap: () =>
+                                                _launchTaskInStudyMode(task),
+                                            child: Container(
+                                              width: 36,
+                                              height: 36,
+                                              decoration: BoxDecoration(
+                                                gradient: LinearGradient(
+                                                  colors: [
+                                                    task.color,
+                                                    typeColor,
+                                                  ],
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(11),
+                                              ),
+                                              child: const Icon(
+                                                Icons.play_arrow_rounded,
+                                                color: Colors.white,
+                                                size: 20,
+                                              ),
+                                            ),
+                                          ),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              tooltip: 'Session Checklist',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              onPressed: () {
+                                                setState(() {
+                                                  if (isChecklistOpen) {
+                                                    _expandedChecklistTaskIds
+                                                        .remove(task.id);
+                                                  } else {
+                                                    _expandedChecklistTaskIds
+                                                        .add(task.id);
+                                                  }
+                                                });
+                                              },
+                                              icon: Icon(
+                                                isChecklistOpen
+                                                    ? Icons.expand_less_rounded
+                                                    : Icons.checklist_rounded,
+                                                size: 19,
+                                              ),
+                                            ),
+                                            PopupMenuButton<String>(
+                                              onSelected: (choice) {
+                                                if (choice == 'edit') {
+                                                  _showTaskEditorDialog(
+                                                      existing: task);
+                                                } else if (choice == 'moveUp') {
+                                                  pl.reorderTaskOnDate(
+                                                      _selectedDate,
+                                                      task.id,
+                                                      true);
+                                                } else if (choice ==
+                                                    'moveDown') {
+                                                  pl.reorderTaskOnDate(
+                                                      _selectedDate,
+                                                      task.id,
+                                                      false);
+                                                } else if (choice ==
+                                                    'nextDay') {
+                                                  pl.moveTaskToNextStudyDay(
+                                                      task.id);
+                                                } else if (choice ==
+                                                    'duplicate') {
+                                                  pl.duplicateTaskToDate(
+                                                    task.id,
+                                                    _selectedDate.add(
+                                                        const Duration(
+                                                            days: 1)),
+                                                  );
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                          'Duplicated session to next day!'),
+                                                      behavior: SnackBarBehavior
+                                                          .floating,
+                                                    ),
+                                                  );
+                                                } else if (choice == 'delete') {
+                                                  pl.deleteTask(task.id);
+                                                }
+                                              },
+                                              itemBuilder: (_) => const [
+                                                PopupMenuItem(
+                                                  value: 'moveUp',
+                                                  child: Text('Move Earlier'),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'moveDown',
+                                                  child: Text('Move Later'),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'nextDay',
+                                                  child: Text(
+                                                      'Move to Next Study Day'),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'duplicate',
+                                                  child: Text(
+                                                      'Duplicate to Next Day'),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'edit',
+                                                  child: Text('Edit Session'),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'delete',
+                                                  child: Text(
+                                                    'Delete',
+                                                    style: TextStyle(
+                                                        color: AppStatusColors
+                                                            .danger),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                                Expanded(
-                                  child: Text(
-                                    step.title,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      decoration: step.isDone
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      color: step.isDone
-                                          ? palette.textSecondary
-                                          : null,
+
+                                if (isChecklistOpen) ...[
+                                  const Divider(height: 18),
+                                  if (task.checklist.isEmpty)
+                                    Text(
+                                      'Break this session into concrete steps (e.g., Read theory, Solve 15 PYQs).',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: palette.textSecondary,
+                                      ),
+                                    )
+                                  else
+                                    ...task.checklist.map(
+                                      (step) => Row(
+                                        children: [
+                                          Checkbox(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            value: step.isDone,
+                                            onChanged: (_) =>
+                                                pl.toggleChecklistItem(
+                                              task.id,
+                                              step.id,
+                                              syllabus: widget.syllabus,
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: Text(
+                                              step.title,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                decoration: step.isDone
+                                                    ? TextDecoration.lineThrough
+                                                    : null,
+                                                color: step.isDone
+                                                    ? palette.textSecondary
+                                                    : null,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: TextButton.icon(
+                                      onPressed: () =>
+                                          _showAddChecklistDialog(task),
+                                      icon: const Icon(Icons.add_rounded,
+                                          size: 16),
+                                      label: const Text('Add Step'),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
-                          ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => _showAddChecklistDialog(task),
-                            icon: const Icon(Icons.add_rounded, size: 16),
-                            label: const Text('Add Step'),
                           ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
                 ),
               );
@@ -2807,8 +3560,9 @@ class _PlannerPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withAlpha(24),
+        color: color.withAlpha(26),
         borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: color.withAlpha(55)),
       ),
       child: Text(
         label,
