@@ -27,6 +27,8 @@ class SyllabusScreen extends StatefulWidget {
 }
 
 class _SyllabusScreenState extends State<SyllabusScreen> {
+  final CelebrationController _celebration = CelebrationController();
+
   String? _selectedSubjectId;
   String _searchQuery = '';
   String _activeFilter = 'all';
@@ -56,11 +58,18 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     {'id': 'hard', 'label': 'Hard'},
   ];
 
+  @override
+  void dispose() {
+    _celebration.dispose();
+    super.dispose();
+  }
+
   void _launchTopicInStudyMode({
     required SubjectItem subject,
     required ChapterItem chapter,
     required TopicItem topic,
   }) {
+    HapticFeedback.selectionClick();
     final target = StudyFocusTarget(
       subject: subject.name,
       chapter: chapter.title,
@@ -207,6 +216,141 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
         break;
     }
     return copy;
+  }
+
+  // ---- UNIFIED FLAGSHIP GLASS & PILL HELPERS ----
+
+  BoxDecoration _glassPanel({
+    required AppPalette palette,
+    required Color accent,
+    required bool isDark,
+    double radius = 22,
+  }) {
+    return BoxDecoration(
+      gradient: LinearGradient(
+        colors: isDark
+            ? [
+                accent.withAlpha(32),
+                const Color(0xD9121A34),
+              ]
+            : [
+                Colors.white.withAlpha(232),
+                accent.withAlpha(18),
+              ],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: isDark ? accent.withAlpha(88) : accent.withAlpha(60),
+        width: 1.2,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: accent.withAlpha(isDark ? 30 : 22),
+          blurRadius: 20,
+          offset: const Offset(0, 8),
+        ),
+      ],
+    );
+  }
+
+  Widget _gradientIconBadge(IconData icon, Color start, Color end,
+      {double size = 40}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [start, end],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(size * 0.32),
+        boxShadow: [
+          BoxShadow(
+            color: start.withAlpha(82),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Icon(icon, color: Colors.white, size: size * 0.52),
+    );
+  }
+
+  Widget _filterPill({
+    required String label,
+    required bool selected,
+    required Color color,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    final Color gradEnd =
+        Color.lerp(color, AppStatusColors.violet, 0.45) ?? color;
+    return SpringTapScale(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: selected
+              ? LinearGradient(
+                  colors: [color, gradEnd],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : null,
+          color: selected
+              ? null
+              : (isDark
+                  ? Colors.white.withAlpha(14)
+                  : Colors.white.withAlpha(216)),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected
+                ? color
+                : (isDark
+                    ? Colors.white.withAlpha(32)
+                    : color.withAlpha(55)),
+            width: selected ? 1.5 : 1.0,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: color.withAlpha(isDark ? 92 : 68),
+                    blurRadius: 11,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected) ...[
+              const Icon(Icons.check_rounded, size: 14, color: Colors.white),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.2,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                color: selected
+                    ? Colors.white
+                    : (isDark
+                        ? const Color(0xFFE2E8F0)
+                        : const Color(0xFF1E293B)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // ==========================================================================
@@ -848,6 +992,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                                 _selectedSubjectId = built.first.id;
                                 _workspaceTab = 1;
                               });
+                              _celebration.burst();
                               _showPlanToast(
                                 '$selectedBoard $selectedClass syllabus + $targetDays-day roadmap ready!',
                               );
@@ -897,6 +1042,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                                 _selectedSubjectId = built.first.id;
                                 _workspaceTab = 1;
                               });
+                              _celebration.burst();
                               _showPlanToast(
                                 '$selectedExam full syllabus + $targetDays-day roadmap ready!',
                               );
@@ -944,6 +1090,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                               setState(() {
                                 _selectedSubjectId = built.id;
                               });
+                              _celebration.burst();
                               _showPlanToast(
                                 'Parsed "${built.name}" (${built.chapters.length} chapters) & scheduled for $targetDays days!',
                               );
@@ -990,6 +1137,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                               setState(() {
                                 _selectedSubjectId = generated.id;
                               });
+                              _celebration.burst();
                               _showPlanToast(
                                 'Built "${generated.name}" (${generated.chapters.length} chapters) & added to your $targetDays-day plan!',
                               );
@@ -1951,254 +2099,693 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   }
 
   // ==========================================================================
-  // MAIN BUILD
+  // MAIN BUILD WITH LIVING AURORA BACKDROP & CELEBRATION OVERLAY
   // ==========================================================================
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([widget.settings, widget.syllabus]),
-      builder: (context, _) {
-        final AppSettingsController s = widget.settings;
-        final SyllabusController syl = widget.syllabus;
-        final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
-        final Color primary = s.accentColor;
+    return CelebrationOverlay(
+      controller: _celebration,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([widget.settings, widget.syllabus]),
+        builder: (context, _) {
+          final AppSettingsController s = widget.settings;
+          final SyllabusController syl = widget.syllabus;
+          final AppPalette palette = AppPalette.forMode(s.themeModeIndex);
+          final bool isDark = s.isDarkOrAmoled;
+          final bool isAmoled = s.themeModeIndex == 2;
+          final Color primary = s.accentColor;
+          final Color secondary = s.secondaryColor;
 
-        SubjectItem? resolvedSubject;
-        if (syl.subjects.isNotEmpty) {
-          SubjectItem matched = syl.subjects.first;
-          if (_selectedSubjectId != null) {
-            for (final SubjectItem item in syl.subjects) {
-              if (item.id == _selectedSubjectId) {
-                matched = item;
-                break;
+          SubjectItem? resolvedSubject;
+          if (syl.subjects.isNotEmpty) {
+            SubjectItem matched = syl.subjects.first;
+            if (_selectedSubjectId != null) {
+              for (final SubjectItem item in syl.subjects) {
+                if (item.id == _selectedSubjectId) {
+                  matched = item;
+                  break;
+                }
               }
             }
+            resolvedSubject = matched;
+            _selectedSubjectId = matched.id;
+          } else {
+            _selectedSubjectId = null;
           }
-          resolvedSubject = matched;
-          _selectedSubjectId = matched.id;
-        } else {
-          _selectedSubjectId = null;
-        }
-        final SubjectItem? activeSubject = resolvedSubject;
+          final SubjectItem? activeSubject = resolvedSubject;
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final bool isWide = constraints.maxWidth >= 860;
-            final double pad = isWide ? 24 : 14;
+          return AmbientAuraBackdrop(
+            primary: activeSubject?.color ?? primary,
+            secondary: secondary,
+            isDark: isDark,
+            isAmoled: isAmoled,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final bool isWide = constraints.maxWidth >= 860;
+                final double pad = isWide ? 24 : 14;
 
-            return Column(
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(pad, 12, pad, 10),
-                  child: _buildAnalyticsHeader(
-                    palette: palette,
-                    primary: primary,
-                    syl: syl,
-                    isWide: isWide,
-                  ),
-                ),
-                if (activeSubject != null) ...[
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: pad),
-                    child: _buildWorkspaceSwitcher(
-                      palette: palette,
-                      primary: primary,
-                      syl: syl,
-                      isWide: isWide,
+                return Column(
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(pad, 14, pad, 10),
+                      child: StaggeredEntrance(
+                        delayMs: 0,
+                        child: _buildAuroraHeroHeader(
+                          palette: palette,
+                          primary: primary,
+                          secondary: secondary,
+                          syl: syl,
+                          isWide: isWide,
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                Expanded(
-                  child: activeSubject == null
-                      ? _buildEmptyState(palette, primary, syl.labels)
-                      : (_workspaceTab == 1
-                          ? Padding(
-                              padding: EdgeInsets.fromLTRB(pad, 0, pad, 14),
-                              child: _buildDayByDayRoadmapPane(
-                                palette: palette,
-                                primary: primary,
-                                syl: syl,
-                              ),
+                    if (activeSubject != null) ...[
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: pad),
+                        child: StaggeredEntrance(
+                          delayMs: 60,
+                          child: _buildWorkspaceSwitcher(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            syl: syl,
+                            isWide: isWide,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Expanded(
+                      child: activeSubject == null
+                          ? _buildFlagshipEmptyState(
+                              palette: palette,
+                              primary: primary,
+                              secondary: secondary,
+                              isDark: isDark,
+                              isWide: isWide,
                             )
-                          : Column(
-                              children: [
-                                Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: pad),
-                                  child: _buildSearchAndFilters(
+                          : (_workspaceTab == 1
+                              ? Padding(
+                                  padding: EdgeInsets.fromLTRB(pad, 0, pad, 14),
+                                  child: _buildDayByDayRoadmapPane(
                                     palette: palette,
                                     primary: primary,
+                                    isDark: isDark,
                                     syl: syl,
-                                    isWide: isWide,
                                   ),
-                                ),
-                                const SizedBox(height: 10),
-                                Expanded(
-                                  child: _buildSyllabusWorkspace(
-                                    isWide: isWide,
-                                    pad: pad,
-                                    palette: palette,
-                                    primary: primary,
-                                    syl: syl,
-                                    selectedSubject: activeSubject,
-                                  ),
-                                ),
-                              ],
-                            )),
-                ),
-              ],
-            );
-          },
-        );
-      },
+                                )
+                              : Column(
+                                  children: [
+                                    Padding(
+                                      padding:
+                                          EdgeInsets.symmetric(horizontal: pad),
+                                      child: _buildSearchAndFilters(
+                                        palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
+                                        syl: syl,
+                                        isWide: isWide,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Expanded(
+                                      child: _buildSyllabusWorkspace(
+                                        isWide: isWide,
+                                        pad: pad,
+                                        palette: palette,
+                                        primary: primary,
+                                        isDark: isDark,
+                                        syl: syl,
+                                        selectedSubject: activeSubject,
+                                      ),
+                                    ),
+                                  ],
+                                )),
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+        },
+      ),
     );
   }
 
-  Widget _buildAnalyticsHeader({
+  // ==========================================================================
+  // VIBRANT 3-STOP AURORA HERO HEADER (MATCHES DASHBOARD, PLANNER & STUDY)
+  // ==========================================================================
+
+  Widget _buildAuroraHeroHeader({
     required AppPalette palette,
     required Color primary,
+    required Color secondary,
     required SyllabusController syl,
     required bool isWide,
   }) {
     final SyllabusPlanMeta meta = syl.planMeta;
     final int reqDaily = syl.requiredDailyMinutes;
     final bool paceOk = reqDaily <= meta.dailyMinutesBudget;
+    final int overallPct = (syl.overallProgress * 100).round();
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: palette.border),
+    final Color mid =
+        Color.lerp(primary, AppStatusColors.violet, 0.52) ?? primary;
+    final Color endCol =
+        Color.lerp(AppStatusColors.pink, secondary, 0.46) ?? secondary;
+
+    Widget heroTag(IconData icon, String text, {Color? iconColor}) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: Colors.white.withAlpha(36),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: Colors.white.withAlpha(72)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: iconColor ?? Colors.amberAccent),
+            const SizedBox(width: 5),
+            Text(
+              text,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11.2,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final Widget orb = GentleFloat(
+      distance: 3.5,
+      child: LiquidWaveProgress(
+        progress: syl.overallProgress,
+        color: Colors.white,
+        size: 74,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedCounterText(
+              value: overallPct,
+              formatter: (v) => '${v.round()}%',
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w900,
+                color: syl.overallProgress > 0.55 ? primary : Colors.white,
+              ),
+            ),
+            Text(
+              'Done',
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                color: syl.overallProgress > 0.55
+                    ? primary
+                    : Colors.white.withAlpha(220),
+              ),
+            ),
+          ],
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    );
+
+    final Widget actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SpringTapScale(
+          child: ElevatedButton.icon(
+            onPressed: () => _showProSyllabusWizard(initialMode: 0),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: primary,
+              elevation: 4,
+              shadowColor: Colors.black.withAlpha(65),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+            label: Text(
+              isWide ? 'Pro Maker' : 'Pro Syllabus Maker',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+        SpringTapScale(
+          child: OutlinedButton.icon(
+            onPressed: () => _showSubjectDialog(),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: Colors.white.withAlpha(28),
+              side: BorderSide(color: Colors.white.withAlpha(150)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: Text(
+              'Add ${syl.labels.subjectLabel}',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        SpringTapScale(
+          onTap: _showCustomizeSyllabusDialog,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: Colors.white.withAlpha(30),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white.withAlpha(110)),
+            ),
+            child: const Icon(
+              Icons.settings_suggest_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return NeonCometBorder(
+      primaryColor: Colors.white.withAlpha(215),
+      secondaryColor: Colors.amberAccent,
+      borderRadius: 26,
+      strokeWidth: 2.2,
+      child: ShimmerSweep(
+        borderRadius: BorderRadius.circular(26),
+        duration: const Duration(milliseconds: 4600),
+        child: Container(
+          width: double.infinity,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [primary, mid, endCol],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: [
+              BoxShadow(
+                color: primary.withAlpha(86),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Stack(
             children: [
-              _SyllabusWaveOrb(
-                progress: syl.overallProgress,
-                color: primary,
-                size: 62,
-                child: AnimatedCounterText(
-                  value: (syl.overallProgress * 100).round(),
-                  formatter: (v) => '${v.round()}%',
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
+              Positioned(
+                top: -45,
+                right: -30,
+                child: Container(
+                  width: 170,
+                  height: 170,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withAlpha(24),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
+              Positioned(
+                bottom: -55,
+                left: -25,
+                child: Container(
+                  width: 150,
+                  height: 150,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.amberAccent.withAlpha(30),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      meta.hasActivePlan && meta.boardOrExam.isNotEmpty
-                          ? '${meta.boardOrExam}${meta.studentClass.isNotEmpty ? ' • ${meta.studentClass}' : ''}'
-                          : 'Syllabus & Study Blueprint',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${syl.subjects.length} ${syl.labels.subjectLabel}s • ${syl.totalChapters} ${syl.labels.chapterLabel}s • ${syl.completedTopics}/${syl.totalTopics} done',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                    if (syl.subjects.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          _MiniStatPill(
-                            label: '${meta.targetDays}-Day Plan',
-                            color: primary,
+                    Row(
+                      children: [
+                        orb,
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                meta.hasActivePlan &&
+                                        meta.boardOrExam.isNotEmpty
+                                    ? '${meta.boardOrExam}${meta.studentClass.isNotEmpty ? ' • ${meta.studentClass}' : ''}'
+                                    : 'Syllabus & Study Blueprint',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${syl.subjects.length} ${syl.labels.subjectLabel}s • ${syl.totalChapters} ${syl.labels.chapterLabel}s • ${syl.completedTopics}/${syl.totalTopics} done',
+                                style: TextStyle(
+                                  fontSize: 12.2,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white.withAlpha(226),
+                                ),
+                              ),
+                              if (syl.subjects.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 5,
+                                  children: [
+                                    heroTag(
+                                      Icons.route_rounded,
+                                      '${meta.targetDays}-Day Plan',
+                                    ),
+                                    heroTag(
+                                      Icons.bolt_rounded,
+                                      'Pace: ${_formatMinutes(reqDaily)}/day',
+                                      iconColor: paceOk
+                                          ? Colors.greenAccent
+                                          : Colors.amberAccent,
+                                    ),
+                                    heroTag(
+                                      Icons.schedule_rounded,
+                                      '${_formatMinutes(syl.remainingMinutes)} left',
+                                    ),
+                                    if (syl.weakTopicsCount > 0)
+                                      heroTag(
+                                        Icons.flag_rounded,
+                                        '${syl.weakTopicsCount} Weak',
+                                        iconColor: const Color(0xFFFFB4B4),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
                           ),
-                          _MiniStatPill(
-                            label: 'Pace: ${_formatMinutes(reqDaily)}/day',
-                            color: paceOk
-                                ? AppStatusColors.success
-                                : AppStatusColors.warning,
-                          ),
-                          _MiniStatPill(
-                            label:
-                                '${_formatMinutes(syl.remainingMinutes)} left',
-                            color: AppStatusColors.info,
-                          ),
-                          if (syl.weakTopicsCount > 0)
-                            _MiniStatPill(
-                              label: '${syl.weakTopicsCount} Weak',
-                              color: AppStatusColors.danger,
-                            ),
+                        ),
+                        if (isWide) ...[
+                          const SizedBox(width: 14),
+                          actions,
                         ],
-                      ),
+                      ],
+                    ),
+                    if (!isWide) ...[
+                      const SizedBox(height: 14),
+                      actions,
                     ],
                   ],
                 ),
               ),
-              if (isWide) ...[
-                IconButton(
-                  tooltip: 'Customize Labels & Data',
-                  onPressed: _showCustomizeSyllabusDialog,
-                  icon: const Icon(Icons.settings_suggest_rounded),
-                ),
-                const SizedBox(width: 4),
-                FilledButton.tonalIcon(
-                  onPressed: () => _showProSyllabusWizard(initialMode: 0),
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-                  label: const Text('Pro Maker'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: () => _showSubjectDialog(),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text('Add ${syl.labels.subjectLabel}'),
-                ),
-              ],
             ],
           ),
-          if (!isWide) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: () => _showProSyllabusWizard(initialMode: 0),
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-                  label: const Text('Pro Syllabus Maker'),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: () => _showSubjectDialog(),
-                  icon: const Icon(Icons.add_rounded, size: 17),
-                  label: Text('Add ${syl.labels.subjectLabel}'),
-                ),
-                IconButton(
-                  tooltip: 'Customize Labels & Data',
-                  onPressed: _showCustomizeSyllabusDialog,
-                  icon: const Icon(Icons.settings_suggest_rounded),
-                ),
-              ],
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
 
+  // ==========================================================================
+  // FLAGSHIP BENTO EMPTY STATE (INTERACTIVE 3D LAUNCHER CARDS)
+  // ==========================================================================
+
+  Widget _buildFlagshipEmptyState({
+    required AppPalette palette,
+    required Color primary,
+    required Color secondary,
+    required bool isDark,
+    required bool isWide,
+  }) {
+    final List<
+        ({
+          String title,
+          String badge,
+          String desc,
+          IconData icon,
+          Color c1,
+          Color c2,
+          VoidCallback onTap,
+        })> launchCards = [
+      (
+        title: 'School Board Blueprint',
+        badge: 'CBSE • ICSE • STATE',
+        desc:
+            'Class 9–12 authentic chapters + auto 3-Phase Day-by-Day Roadmap.',
+        icon: Icons.school_rounded,
+        c1: primary,
+        c2: AppStatusColors.violet,
+        onTap: () => _showProSyllabusWizard(initialMode: 0),
+      ),
+      (
+        title: 'Competitive Exam Pack',
+        badge: 'JEE • NEET • CUET • UPSC',
+        desc:
+            'High-weightage exam syllabus with daily balanced targets & mocks.',
+        icon: Icons.emoji_events_rounded,
+        c1: AppStatusColors.warning,
+        c2: AppStatusColors.danger,
+        onTap: () => _showProSyllabusWizard(initialMode: 1),
+      ),
+      (
+        title: 'Bulk Paste Importer',
+        badge: 'NCERT / COACHING LIST',
+        desc:
+            'Paste any chapter list and auto-split into trackable units & days.',
+        icon: Icons.content_paste_rounded,
+        c1: AppStatusColors.success,
+        c2: AppStatusColors.info,
+        onTap: () => _showProSyllabusWizard(initialMode: 2),
+      ),
+      (
+        title: 'Live AI / Web Builder',
+        badge: 'ZERO API KEY',
+        desc:
+            'Type any college course or custom subject to auto-build chapters.',
+        icon: Icons.public_rounded,
+        c1: AppStatusColors.pink,
+        c2: AppStatusColors.violet,
+        onTap: () => _showProSyllabusWizard(initialMode: 3),
+      ),
+    ];
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(isWide ? 24 : 14, 6, isWide ? 24 : 14, 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: Column(
+            children: [
+              // Animated Floating Crest + Title
+              StaggeredEntrance(
+                delayMs: 60,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 8),
+                    GentleFloat(
+                      distance: 6.0,
+                      child: PulseGlowWrapper(
+                        glowColor: primary,
+                        borderRadius: BorderRadius.circular(24),
+                        child: NeonCometBorder(
+                          primaryColor: primary,
+                          secondaryColor: AppStatusColors.pink,
+                          borderRadius: 24,
+                          strokeWidth: 2.0,
+                          child: Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [primary, AppStatusColors.pink, secondary],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            child: const Icon(
+                              Icons.auto_stories_rounded,
+                              size: 36,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Choose How to Build Your Syllabus',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Pick a mode below to generate your full Chapter Tree, Mastery Tracker & Day-by-Day Roadmap in seconds.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.2,
+                        color: palette.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // 2x2 Flagship Bento Launcher Grid
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: isWide ? 2 : 1,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  mainAxisExtent: isWide ? 144 : 132,
+                ),
+                itemCount: launchCards.length,
+                itemBuilder: (context, idx) {
+                  final card = launchCards[idx];
+                  return StaggeredEntrance(
+                    delayMs: 110 + (idx * 65),
+                    child: TiltPressCard(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        card.onTap();
+                      },
+                      borderRadius: BorderRadius.circular(22),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: _glassPanel(
+                          palette: palette,
+                          accent: card.c1,
+                          isDark: isDark,
+                        ),
+                        child: Row(
+                          children: [
+                            _gradientIconBadge(
+                              card.icon,
+                              card.c1,
+                              card.c2,
+                              size: 48,
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: card.c1.withAlpha(28),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      card.badge,
+                                      style: TextStyle(
+                                        fontSize: 9.8,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.4,
+                                        color: card.c1,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    card.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    card.desc,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: palette.textSecondary,
+                                      height: 1.32,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 15,
+                              color: card.c1,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+
+              StaggeredEntrance(
+                delayMs: 360,
+                child: SpringTapScale(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showSubjectDialog(),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text(
+                      'Or Create a Blank Subject Manually',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ==========================================================================
+  // WORKSPACE SWITCHER (SYLLABUS TREE VS DAY-BY-DAY ROADMAP)
+  // ==========================================================================
+
   Widget _buildWorkspaceSwitcher({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required SyllabusController syl,
     required bool isWide,
   }) {
@@ -2208,9 +2795,11 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
           child: Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: palette.border),
+              color: isDark
+                  ? Colors.white.withAlpha(14)
+                  : Colors.white.withAlpha(216),
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: primary.withAlpha(60)),
             ),
             child: Row(
               children: [
@@ -2220,6 +2809,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     icon: Icons.menu_book_rounded,
                     selected: _workspaceTab == 0,
                     color: primary,
+                    isDark: isDark,
                     onTap: () => setState(() => _workspaceTab = 0),
                   ),
                 ),
@@ -2230,6 +2820,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     icon: Icons.route_rounded,
                     selected: _workspaceTab == 1,
                     color: AppStatusColors.violet,
+                    isDark: isDark,
                     onTap: () => setState(() => _workspaceTab = 1),
                   ),
                 ),
@@ -2238,13 +2829,34 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
           ),
         ),
         const SizedBox(width: 10),
-        OutlinedButton.icon(
-          onPressed: _showRecalculateDurationDialog,
-          icon: const Icon(Icons.schedule_rounded, size: 17),
-          label: Text(
-            isWide
-                ? 'Change Days (${syl.planMeta.targetDays}d)'
-                : '${syl.planMeta.targetDays}d',
+        SpringTapScale(
+          onTap: _showRecalculateDurationDialog,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withAlpha(14)
+                  : Colors.white.withAlpha(220),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: primary.withAlpha(65)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.schedule_rounded, size: 17, color: primary),
+                const SizedBox(width: 6),
+                Text(
+                  isWide
+                      ? 'Change Days (${syl.planMeta.targetDays}d)'
+                      : '${syl.planMeta.targetDays}d',
+                  style: TextStyle(
+                    fontSize: 12.2,
+                    fontWeight: FontWeight.w800,
+                    color: primary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -2256,26 +2868,47 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     required IconData icon,
     required bool selected,
     required Color color,
+    required bool isDark,
     required VoidCallback onTap,
   }) {
-    return InkWell(
+    return SpringTapScale(
       onTap: () {
         HapticFeedback.selectionClick();
         onTap();
       },
-      borderRadius: BorderRadius.circular(10),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
         padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
         decoration: BoxDecoration(
-          color: selected ? color.withAlpha(32) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: selected ? Border.all(color: color.withAlpha(90)) : null,
+          gradient: selected
+              ? LinearGradient(
+                  colors: [
+                    color,
+                    Color.lerp(color, AppStatusColors.pink, 0.35) ?? color,
+                  ],
+                )
+              : null,
+          borderRadius: BorderRadius.circular(11),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: color.withAlpha(82),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 16, color: selected ? color : null),
+            Icon(
+              icon,
+              size: 16,
+              color: selected
+                  ? Colors.white
+                  : (isDark ? Colors.white70 : const Color(0xFF475569)),
+            ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -2284,8 +2917,10 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  color: selected ? color : null,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                  color: selected
+                      ? Colors.white
+                      : (isDark ? Colors.white70 : const Color(0xFF334155)),
                 ),
               ),
             ),
@@ -2302,6 +2937,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   Widget _buildDayByDayRoadmapPane({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required SyllabusController syl,
   }) {
     final SyllabusPlanMeta meta = syl.planMeta;
@@ -2317,16 +2953,21 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
         child: Container(
           constraints: const BoxConstraints(maxWidth: 460),
           padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: palette.border),
+          decoration: _glassPanel(
+            palette: palette,
+            accent: primary,
+            isDark: isDark,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.route_rounded, size: 46, color: primary),
-              const SizedBox(height: 12),
+              _gradientIconBadge(
+                Icons.route_rounded,
+                primary,
+                AppStatusColors.violet,
+                size: 56,
+              ),
+              const SizedBox(height: 14),
               const Text(
                 'Generate Your Day-by-Day Roadmap',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
@@ -2338,10 +2979,12 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                 style: TextStyle(color: palette.textSecondary, height: 1.4),
               ),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _showRecalculateDurationDialog,
-                icon: const Icon(Icons.bolt_rounded),
-                label: const Text('Build Duration Plan Now'),
+              SpringTapScale(
+                child: FilledButton.icon(
+                  onPressed: _showRecalculateDurationDialog,
+                  icon: const Icon(Icons.bolt_rounded),
+                  label: const Text('Build Duration Plan Now'),
+                ),
               ),
             ],
           ),
@@ -2350,10 +2993,10 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     }
 
     return Container(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: palette.border),
+      decoration: _glassPanel(
+        palette: palette,
+        accent: AppStatusColors.violet,
+        isDark: isDark,
       ),
       child: Column(
         children: [
@@ -2364,9 +3007,13 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.calendar_today_rounded,
-                        size: 18, color: primary),
-                    const SizedBox(width: 8),
+                    _gradientIconBadge(
+                      Icons.calendar_today_rounded,
+                      primary,
+                      AppStatusColors.violet,
+                      size: 34,
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         '${_formatShortDate(start)} → ${_formatShortDate(meta.targetEndDate)} ($totalDays Days)',
@@ -2383,7 +3030,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -2436,33 +3083,44 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                   return Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: phaseColor.withAlpha(18),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: phaseColor.withAlpha(90)),
+                      gradient: LinearGradient(
+                        colors: [
+                          phaseColor.withAlpha(isDark ? 42 : 24),
+                          phaseColor.withAlpha(isDark ? 18 : 10),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: phaseColor.withAlpha(105)),
                     ),
                     child: Row(
                       children: [
                         Container(
-                          width: 48,
+                          width: 50,
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           decoration: BoxDecoration(
-                            color: phaseColor.withAlpha(32),
+                            gradient: LinearGradient(
+                              colors: [
+                                phaseColor,
+                                Color.lerp(phaseColor, Colors.black, 0.14) ??
+                                    phaseColor,
+                              ],
+                            ),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Column(
                             children: [
                               Text(
                                 'D$dayNum',
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontWeight: FontWeight.w900,
-                                  color: phaseColor,
+                                  color: Colors.white,
                                 ),
                               ),
                               Text(
                                 _formatShortDate(dayDate),
                                 style: TextStyle(
-                                  fontSize: 10,
-                                  color: palette.textSecondary,
+                                  fontSize: 9.5,
+                                  color: Colors.white.withAlpha(220),
                                 ),
                               ),
                             ],
@@ -2508,14 +3166,16 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     slots.isNotEmpty && doneCount == slots.length;
 
                 return Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(13),
                   decoration: BoxDecoration(
-                    color: palette.surfaceAlt,
-                    borderRadius: BorderRadius.circular(16),
+                    color: isDark
+                        ? Colors.white.withAlpha(10)
+                        : Colors.white.withAlpha(205),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: allDone
-                          ? AppStatusColors.success.withAlpha(120)
-                          : palette.border,
+                          ? AppStatusColors.success.withAlpha(125)
+                          : primary.withAlpha(55),
                     ),
                   ),
                   child: Column(
@@ -2529,20 +3189,22 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: (allDone
-                                      ? AppStatusColors.success
-                                      : primary)
-                                  .withAlpha(28),
+                              gradient: LinearGradient(
+                                colors: allDone
+                                    ? const [
+                                        AppStatusColors.success,
+                                        Color(0xFF06B6D4),
+                                      ]
+                                    : [primary, AppStatusColors.violet],
+                              ),
                               borderRadius: BorderRadius.circular(99),
                             ),
                             child: Text(
                               'Day $dayNum • ${_formatShortDate(dayDate)}',
-                              style: TextStyle(
-                                fontSize: 12,
+                              style: const TextStyle(
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w800,
-                                color: allDone
-                                    ? AppStatusColors.success
-                                    : primary,
+                                color: Colors.white,
                               ),
                             ),
                           ),
@@ -2582,17 +3244,28 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                               ),
                               decoration: BoxDecoration(
                                 color: palette.surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: palette.border),
+                                borderRadius: BorderRadius.circular(13),
+                                border: Border.all(
+                                  color: done
+                                      ? AppStatusColors.success.withAlpha(90)
+                                      : sl.subject.color.withAlpha(65),
+                                ),
                               ),
                               child: Row(
                                 children: [
                                   InkWell(
-                                    onTap: () => syl.cycleTopicStatus(
-                                      subjectId: sl.subject.id,
-                                      chapterId: sl.chapter.id,
-                                      topicId: sl.topic.id,
-                                    ),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      final bool completingNow =
+                                          sl.topic.status ==
+                                              TopicStatus.inProgress;
+                                      syl.cycleTopicStatus(
+                                        subjectId: sl.subject.id,
+                                        chapterId: sl.chapter.id,
+                                        topicId: sl.topic.id,
+                                      );
+                                      if (completingNow) _celebration.burst();
+                                    },
                                     child: Icon(
                                       done
                                           ? Icons.check_circle_rounded
@@ -2632,17 +3305,34 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                                       ],
                                     ),
                                   ),
-                                  IconButton.filledTonal(
-                                    tooltip: 'Focus Study',
-                                    onPressed: () => _launchTopicInStudyMode(
+                                  SpringTapScale(
+                                    onTap: () => _launchTopicInStudyMode(
                                       subject: sl.subject,
                                       chapter: sl.chapter,
                                       topic: sl.topic,
                                     ),
-                                    icon: Icon(
-                                      Icons.play_arrow_rounded,
-                                      size: 18,
-                                      color: sl.subject.color,
+                                    child: Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            sl.subject.color,
+                                            Color.lerp(
+                                                  sl.subject.color,
+                                                  AppStatusColors.violet,
+                                                  0.45,
+                                                ) ??
+                                                sl.subject.color,
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Icon(
+                                        Icons.play_arrow_rounded,
+                                        size: 18,
+                                        color: Colors.white,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -2663,20 +3353,36 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   }
 
   // ==========================================================================
-  // SEARCH, FILTERS & SORT
+  // SEARCH, HIGH-CONTRAST FILTERS & SORT
   // ==========================================================================
 
   Widget _buildSearchAndFilters({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required SyllabusController syl,
     required bool isWide,
   }) {
     final Widget searchBox = TextField(
       decoration: InputDecoration(
         hintText: 'Search ${syl.labels.topicLabel.toLowerCase()}s or notes...',
-        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+        prefixIcon: Icon(Icons.search_rounded, size: 20, color: primary),
         isDense: true,
+        filled: true,
+        fillColor:
+            isDark ? Colors.white.withAlpha(14) : Colors.white.withAlpha(220),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: primary.withAlpha(55)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: primary.withAlpha(55)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: primary, width: 1.6),
+        ),
       ),
       onChanged: (val) => setState(() => _searchQuery = val),
     );
@@ -2695,20 +3401,25 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
         PopupMenuItem(value: 'shortest', child: Text('Sort: Shortest First')),
       ],
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
         decoration: BoxDecoration(
-          color: palette.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: palette.border),
+          color:
+              isDark ? Colors.white.withAlpha(14) : Colors.white.withAlpha(220),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: primary.withAlpha(60)),
         ),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.sort_rounded, size: 18),
-            SizedBox(width: 4),
+            Icon(Icons.sort_rounded, size: 17, color: primary),
+            const SizedBox(width: 4),
             Text(
               'Sort',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: primary,
+              ),
             ),
           ],
         ),
@@ -2722,11 +3433,13 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
           ..._topicFilters.map((f) {
             final bool sel = _activeFilter == f['id'];
             return Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: ChoiceChip(
-                label: Text(f['label']!),
+              padding: const EdgeInsets.only(right: 7),
+              child: _filterPill(
+                label: f['label']!,
                 selected: sel,
-                onSelected: (_) => setState(() => _activeFilter = f['id']!),
+                color: primary,
+                isDark: isDark,
+                onTap: () => setState(() => _activeFilter = f['id']!),
               ),
             );
           }),
@@ -2757,94 +3470,6 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   }
 
   // ==========================================================================
-  // EMPTY STATE WITH QUICK BOARD & COMPETITIVE LAUNCHERS
-  // ==========================================================================
-
-  Widget _buildEmptyState(
-    AppPalette palette,
-    Color primary,
-    SyllabusLabels labels,
-  ) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 520),
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: palette.border),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ShimmerSweep(
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [primary, AppStatusColors.pink],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Icon(
-                    Icons.school_rounded,
-                    size: 34,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Build Your Complete Study Blueprint',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Choose your Board (CBSE, ICSE, State), Class, Subjects & Days—or pick a Competitive Exam (JEE, NEET, CUET, UPSC, SSC, Banking)—to auto-generate your full Syllabus & Day-by-Day Roadmap.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: palette.textSecondary, height: 1.45),
-              ),
-              const SizedBox(height: 20),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                alignment: WrapAlignment.center,
-                children: [
-                  FilledButton.icon(
-                    onPressed: () => _showProSyllabusWizard(initialMode: 0),
-                    icon: const Icon(Icons.school_rounded),
-                    label: const Text('School Board Plan'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () => _showProSyllabusWizard(initialMode: 1),
-                    icon: const Icon(Icons.emoji_events_rounded),
-                    label: const Text('Competitive Exam'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _showProSyllabusWizard(initialMode: 2),
-                    icon: const Icon(Icons.content_paste_rounded),
-                    label: const Text('Bulk Paste'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _showSubjectDialog(),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Add Manually'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ==========================================================================
   // SYLLABUS TREE WORKSPACE
   // ==========================================================================
 
@@ -2853,6 +3478,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     required double pad,
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required SyllabusController syl,
     required SubjectItem selectedSubject,
   }) {
@@ -2866,6 +3492,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               width: 310,
               child: _buildSubjectsList(
                 palette: palette,
+                isDark: isDark,
                 syl: syl,
                 selectedSubjectId: selectedSubject.id,
               ),
@@ -2875,6 +3502,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               child: _buildSubjectDetailPane(
                 palette: palette,
                 primary: primary,
+                isDark: isDark,
                 syl: syl,
                 subject: selectedSubject,
               ),
@@ -2887,7 +3515,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     return Column(
       children: [
         SizedBox(
-          height: 92,
+          height: 94,
           child: ListView.separated(
             padding: EdgeInsets.symmetric(horizontal: pad),
             scrollDirection: Axis.horizontal,
@@ -2900,6 +3528,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                 subject: sub,
                 isSelected: isSel,
                 palette: palette,
+                isDark: isDark,
               );
             },
           ),
@@ -2911,6 +3540,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
             child: _buildSubjectDetailPane(
               palette: palette,
               primary: primary,
+              isDark: isDark,
               syl: syl,
               subject: selectedSubject,
             ),
@@ -2922,6 +3552,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
 
   Widget _buildSubjectsList({
     required AppPalette palette,
+    required bool isDark,
     required SyllabusController syl,
     required String selectedSubjectId,
   }) {
@@ -2933,32 +3564,59 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
         final bool isSel = sub.id == selectedSubjectId;
         final int pct = (sub.progress * 100).round();
 
-        return SpringTapScale(
-          onTap: () => setState(() => _selectedSubjectId = sub.id),
+        return TiltPressCard(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _selectedSubjectId = sub.id);
+          },
+          borderRadius: BorderRadius.circular(18),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isSel ? sub.color.withAlpha(24) : palette.surface,
+              gradient: LinearGradient(
+                colors: isSel
+                    ? [
+                        sub.color.withAlpha(isDark ? 68 : 38),
+                        isDark
+                            ? const Color(0xD9121A34)
+                            : Colors.white.withAlpha(240),
+                      ]
+                    : [
+                        isDark
+                            ? const Color(0xCC121A34)
+                            : Colors.white.withAlpha(224),
+                        sub.color.withAlpha(isDark ? 16 : 10),
+                      ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: isSel ? sub.color : palette.border,
-                width: isSel ? 2 : 1,
+                color: isSel ? sub.color : sub.color.withAlpha(55),
+                width: isSel ? 2 : 1.1,
               ),
+              boxShadow: isSel
+                  ? [
+                      BoxShadow(
+                        color: sub.color.withAlpha(65),
+                        blurRadius: 16,
+                        offset: const Offset(0, 5),
+                      ),
+                    ]
+                  : null,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: sub.color.withAlpha(32),
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      child: Icon(sub.icon, color: sub.color, size: 20),
+                    _gradientIconBadge(
+                      sub.icon,
+                      sub.color,
+                      Color.lerp(sub.color, AppStatusColors.violet, 0.45) ??
+                          sub.color,
+                      size: 38,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -2971,7 +3629,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 15,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                           Text(
@@ -2992,19 +3650,21 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       '$pct%',
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                         color: sub.color,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                LinearProgressIndicator(
-                  value: sub.progress,
-                  minHeight: 6,
+                ClipRRect(
                   borderRadius: BorderRadius.circular(99),
-                  backgroundColor: sub.color.withAlpha(28),
-                  valueColor: AlwaysStoppedAnimation<Color>(sub.color),
+                  child: LinearProgressIndicator(
+                    value: sub.progress,
+                    minHeight: 6,
+                    backgroundColor: sub.color.withAlpha(32),
+                    valueColor: AlwaysStoppedAnimation<Color>(sub.color),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -3038,20 +3698,49 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     required SubjectItem subject,
     required bool isSelected,
     required AppPalette palette,
+    required bool isDark,
   }) {
     final int pct = (subject.progress * 100).round();
     return SpringTapScale(
-      onTap: () => setState(() => _selectedSubjectId = subject.id),
-      child: Container(
-        width: 174,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _selectedSubjectId = subject.id);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        width: 178,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isSelected ? subject.color.withAlpha(26) : palette.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? subject.color : palette.border,
-            width: isSelected ? 2 : 1,
+          gradient: LinearGradient(
+            colors: isSelected
+                ? [
+                    subject.color,
+                    Color.lerp(subject.color, AppStatusColors.violet, 0.45) ??
+                        subject.color,
+                  ]
+                : [
+                    isDark
+                        ? const Color(0xCC121A34)
+                        : Colors.white.withAlpha(225),
+                    subject.color.withAlpha(isDark ? 20 : 12),
+                  ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isSelected ? subject.color : subject.color.withAlpha(65),
+            width: isSelected ? 1.8 : 1,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: subject.color.withAlpha(80),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
+                  ),
+                ]
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3059,16 +3748,21 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
           children: [
             Row(
               children: [
-                Icon(subject.icon, color: subject.color, size: 18),
+                Icon(
+                  subject.icon,
+                  color: isSelected ? Colors.white : subject.color,
+                  size: 18,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     subject.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
+                      color: isSelected ? Colors.white : null,
                     ),
                   ),
                 ),
@@ -3076,24 +3770,36 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                   '$pct%',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: subject.color,
+                    fontWeight: FontWeight.w900,
+                    color: isSelected ? Colors.amberAccent : subject.color,
                   ),
                 ),
               ],
             ),
-            LinearProgressIndicator(
-              value: subject.progress,
-              minHeight: 5,
+            ClipRRect(
               borderRadius: BorderRadius.circular(99),
-              backgroundColor: subject.color.withAlpha(28),
-              valueColor: AlwaysStoppedAnimation<Color>(subject.color),
+              child: LinearProgressIndicator(
+                value: subject.progress,
+                minHeight: 5,
+                backgroundColor: isSelected
+                    ? Colors.white.withAlpha(60)
+                    : subject.color.withAlpha(30),
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  isSelected ? Colors.white : subject.color,
+                ),
+              ),
             ),
             Text(
               '${subject.completedTopics}/${subject.totalTopics} done • ${_formatMinutes(subject.remainingMinutes)} left',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+              style: TextStyle(
+                fontSize: 10.8,
+                fontWeight: FontWeight.w600,
+                color: isSelected
+                    ? Colors.white.withAlpha(225)
+                    : palette.textSecondary,
+              ),
             ),
           ],
         ),
@@ -3104,6 +3810,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
   Widget _buildSubjectDetailPane({
     required AppPalette palette,
     required Color primary,
+    required bool isDark,
     required SyllabusController syl,
     required SubjectItem subject,
   }) {
@@ -3111,10 +3818,10 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     final List<ChapterItem> orderedChapters = _sortedChapters(subject.chapters);
 
     return Container(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
+      decoration: _glassPanel(
+        palette: palette,
+        accent: subject.color,
+        isDark: isDark,
       ),
       child: Column(
         children: [
@@ -3125,14 +3832,12 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: subject.color.withAlpha(32),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(subject.icon, color: subject.color, size: 24),
+                    _gradientIconBadge(
+                      subject.icon,
+                      subject.color,
+                      Color.lerp(subject.color, AppStatusColors.violet, 0.45) ??
+                          subject.color,
+                      size: 44,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -3148,7 +3853,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 18.5,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w900,
                                   ),
                                 ),
                               ),
@@ -3196,21 +3901,30 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: LinearProgressIndicator(
-                        value: subject.progress,
-                        minHeight: 8,
+                      child: ClipRRect(
                         borderRadius: BorderRadius.circular(99),
-                        backgroundColor: subject.color.withAlpha(28),
-                        valueColor:
-                            AlwaysStoppedAnimation<Color>(subject.color),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(begin: 0, end: subject.progress),
+                          duration: const Duration(milliseconds: 480),
+                          curve: Curves.easeOutCubic,
+                          builder: (_, val, __) => LinearProgressIndicator(
+                            value: val,
+                            minHeight: 8.5,
+                            backgroundColor: subject.color.withAlpha(32),
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(subject.color),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),
-                    FilledButton.tonalIcon(
-                      onPressed: () =>
-                          _showChapterDialog(subjectId: subject.id),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: Text('Add ${syl.labels.chapterLabel}'),
+                    SpringTapScale(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () =>
+                            _showChapterDialog(subjectId: subject.id),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text('Add ${syl.labels.chapterLabel}'),
+                      ),
                     ),
                   ],
                 ),
@@ -3234,12 +3948,14 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          FilledButton.icon(
-                            onPressed: () =>
-                                _showChapterDialog(subjectId: subject.id),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label:
-                                Text('Add First ${syl.labels.chapterLabel}'),
+                          SpringTapScale(
+                            child: FilledButton.icon(
+                              onPressed: () =>
+                                  _showChapterDialog(subjectId: subject.id),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: Text(
+                                  'Add First ${syl.labels.chapterLabel}'),
+                            ),
                           ),
                         ],
                       ),
@@ -3253,6 +3969,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       final ChapterItem chapter = orderedChapters[index];
                       return _buildChapterCard(
                         palette: palette,
+                        isDark: isDark,
                         syl: syl,
                         subject: subject,
                         chapter: chapter,
@@ -3267,6 +3984,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
 
   Widget _buildChapterCard({
     required AppPalette palette,
+    required bool isDark,
     required SyllabusController syl,
     required SubjectItem subject,
     required ChapterItem chapter,
@@ -3282,158 +4000,174 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
         : (dStart == dEnd ? 'Day $dStart' : 'Day $dStart–$dEnd');
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: palette.surfaceAlt,
+        color: isDark
+            ? Colors.white.withAlpha(10)
+            : Colors.white.withAlpha(206),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: palette.border),
+        border: Border.all(color: subject.color.withAlpha(55)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              InkWell(
-                onTap: () {
-                  setState(() {
-                    if (isCollapsed) {
-                      _collapsedChapterIds.remove(chapter.id);
-                    } else {
-                      _collapsedChapterIds.add(chapter.id);
-                    }
-                  });
-                },
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: Icon(
-                    isCollapsed
-                        ? Icons.expand_more_rounded
-                        : Icons.expand_less_rounded,
-                    size: 22,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            chapter.title,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
+                    InkWell(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          if (isCollapsed) {
+                            _collapsedChapterIds.remove(chapter.id);
+                          } else {
+                            _collapsedChapterIds.add(chapter.id);
+                          }
+                        });
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Icon(
+                          isCollapsed
+                              ? Icons.expand_more_rounded
+                              : Icons.expand_less_rounded,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  chapter.title,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              InkWell(
+                                onTap: () => syl.cycleChapterWeightage(
+                                  subjectId: subject.id,
+                                  chapterId: chapter.id,
+                                ),
+                                borderRadius: BorderRadius.circular(99),
+                                child: _MiniStatPill(
+                                  label:
+                                      '${_priorityLabel(chapter.weightage)} Wt',
+                                  color: _priorityColor(chapter.weightage),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${chapter.completedTopics}/${chapter.totalTopics} ${syl.labels.topicLabel.toLowerCase()}s • $chPct% • ${_formatMinutes(chapter.remainingMinutes)} left${dayRange.isNotEmpty ? ' • $dayRange' : ''}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: palette.textSecondary,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: () => syl.cycleChapterWeightage(
-                            subjectId: subject.id,
-                            chapterId: chapter.id,
-                          ),
-                          borderRadius: BorderRadius.circular(99),
-                          child: _MiniStatPill(
-                            label: '${_priorityLabel(chapter.weightage)} Wt',
-                            color: _priorityColor(chapter.weightage),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${chapter.completedTopics}/${chapter.totalTopics} ${syl.labels.topicLabel.toLowerCase()}s • $chPct% • ${_formatMinutes(chapter.remainingMinutes)} left${dayRange.isNotEmpty ? ' • $dayRange' : ''}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: palette.textSecondary,
+                    IconButton(
+                      tooltip: 'Add ${syl.labels.topicLabel}',
+                      onPressed: () => _showTopicDialog(
+                        subjectId: subject.id,
+                        chapterId: chapter.id,
+                      ),
+                      icon: Icon(
+                        Icons.add_circle_outline_rounded,
+                        color: subject.color,
+                        size: 22,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Edit ${syl.labels.chapterLabel}',
+                      onPressed: () => _showChapterDialog(
+                        subjectId: subject.id,
+                        existing: chapter,
+                      ),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete ${syl.labels.chapterLabel}',
+                      onPressed: () => _confirmDelete(
+                        title: 'Delete ${chapter.title}?',
+                        message:
+                            'All ${syl.labels.topicLabel.toLowerCase()}s in this ${syl.labels.chapterLabel.toLowerCase()} will be deleted.',
+                        onConfirm: () => syl.deleteChapter(
+                          subjectId: subject.id,
+                          chapterId: chapter.id,
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: AppStatusColors.danger,
                       ),
                     ),
                   ],
                 ),
-              ),
-              IconButton(
-                tooltip: 'Add ${syl.labels.topicLabel}',
-                onPressed: () => _showTopicDialog(
-                  subjectId: subject.id,
-                  chapterId: chapter.id,
-                ),
-                icon: Icon(
-                  Icons.add_circle_outline_rounded,
-                  color: subject.color,
-                  size: 22,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Edit ${syl.labels.chapterLabel}',
-                onPressed: () => _showChapterDialog(
-                  subjectId: subject.id,
-                  existing: chapter,
-                ),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-              ),
-              IconButton(
-                tooltip: 'Delete ${syl.labels.chapterLabel}',
-                onPressed: () => _confirmDelete(
-                  title: 'Delete ${chapter.title}?',
-                  message:
-                      'All ${syl.labels.topicLabel.toLowerCase()}s in this ${syl.labels.chapterLabel.toLowerCase()} will be deleted.',
-                  onConfirm: () => syl.deleteChapter(
-                    subjectId: subject.id,
-                    chapterId: chapter.id,
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: chapter.progress,
+                    minHeight: 5.5,
+                    backgroundColor: subject.color.withAlpha(30),
+                    valueColor: AlwaysStoppedAnimation<Color>(subject.color),
                   ),
                 ),
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  size: 18,
-                  color: AppStatusColors.danger,
-                ),
-              ),
-            ],
+                if (!isCollapsed) ...[
+                  const SizedBox(height: 12),
+                  if (chapter.topics.isEmpty)
+                    TextButton.icon(
+                      onPressed: () => _showTopicDialog(
+                        subjectId: subject.id,
+                        chapterId: chapter.id,
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(
+                          'Add first ${syl.labels.topicLabel.toLowerCase()}'),
+                    )
+                  else if (visibleTopics.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        'No ${syl.labels.topicLabel.toLowerCase()}s match your current filter.',
+                        style: TextStyle(
+                            fontSize: 12, color: palette.textSecondary),
+                      ),
+                    )
+                  else
+                    ...visibleTopics.map(
+                      (topic) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _buildTopicTile(
+                          palette: palette,
+                          syl: syl,
+                          subject: subject,
+                          chapter: chapter,
+                          topic: topic,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: chapter.progress,
-            minHeight: 5,
-            borderRadius: BorderRadius.circular(99),
-            backgroundColor: subject.color.withAlpha(28),
-            valueColor: AlwaysStoppedAnimation<Color>(subject.color),
-          ),
-          if (!isCollapsed) ...[
-            const SizedBox(height: 12),
-            if (chapter.topics.isEmpty)
-              TextButton.icon(
-                onPressed: () => _showTopicDialog(
-                  subjectId: subject.id,
-                  chapterId: chapter.id,
-                ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text('Add first ${syl.labels.topicLabel.toLowerCase()}'),
-              )
-            else if (visibleTopics.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text(
-                  'No ${syl.labels.topicLabel.toLowerCase()}s match your current filter.',
-                  style: TextStyle(fontSize: 12, color: palette.textSecondary),
-                ),
-              )
-            else
-              ...visibleTopics.map(
-                (topic) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _buildTopicTile(
-                    palette: palette,
-                    syl: syl,
-                    subject: subject,
-                    chapter: chapter,
-                    topic: topic,
-                  ),
-                ),
-              ),
-          ],
         ],
       ),
     );
@@ -3449,323 +4183,374 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     final bool isExpanded = _expandedTopicIds.contains(topic.id);
     final Color stColor = _statusColor(topic.status);
     final Color diffColor = _difficultyColor(topic.difficulty);
+    final bool isDone = topic.status == TopicStatus.completed;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: topic.status == TopicStatus.completed
-              ? AppStatusColors.success.withAlpha(95)
-              : palette.border,
+          color: isDone
+              ? AppStatusColors.success.withAlpha(110)
+              : subject.color.withAlpha(65),
+          width: 1.15,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkWell(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  syl.cycleTopicStatus(
-                    subjectId: subject.id,
-                    chapterId: chapter.id,
-                    topicId: topic.id,
-                  );
-                },
-                borderRadius: BorderRadius.circular(99),
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 2, right: 8),
-                  child: Icon(
-                    topic.status == TopicStatus.completed
-                        ? Icons.check_circle_rounded
-                        : topic.status == TopicStatus.inProgress
-                            ? Icons.timelapse_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                    color: stColor,
-                    size: 24,
-                  ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Left neon status accent bar
+            Container(
+              width: 4.5,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: isDone
+                      ? const [AppStatusColors.success, Color(0xFF06B6D4)]
+                      : [subject.color, diffColor],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                 ),
               ),
-              Expanded(
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      topic.title,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        decoration: topic.status == TopicStatus.completed
-                            ? TextDecoration.lineThrough
-                            : TextDecoration.none,
-                        color: topic.status == TopicStatus.completed
-                            ? palette.textSecondary
-                            : null,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        InkWell(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            final bool completingNow =
+                                topic.status == TopicStatus.inProgress;
+                            syl.cycleTopicStatus(
+                              subjectId: subject.id,
+                              chapterId: chapter.id,
+                              topicId: topic.id,
+                            );
+                            if (completingNow) _celebration.burst();
+                          },
+                          borderRadius: BorderRadius.circular(99),
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 2, right: 8),
+                            child: Icon(
+                              isDone
+                                  ? Icons.check_circle_rounded
+                                  : topic.status == TopicStatus.inProgress
+                                      ? Icons.timelapse_rounded
+                                      : Icons.radio_button_unchecked_rounded,
+                              color: stColor,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                topic.title,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  decoration: isDone
+                                      ? TextDecoration.lineThrough
+                                      : TextDecoration.none,
+                                  color: isDone ? palette.textSecondary : null,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  if (topic.plannedDay != null)
+                                    _MiniStatPill(
+                                      label: 'Day ${topic.plannedDay}',
+                                      color: AppStatusColors.violet,
+                                    ),
+                                  _MiniStatPill(
+                                    label: _difficultyLabel(topic.difficulty),
+                                    color: diffColor,
+                                  ),
+                                  _MiniStatPill(
+                                    label:
+                                        _formatMinutes(topic.estimatedMinutes),
+                                    color: subject.color,
+                                  ),
+                                  if (topic.confidenceRating > 0)
+                                    _MiniStatPill(
+                                      label: '★ ${topic.confidenceRating}/5',
+                                      color: AppStatusColors.warning,
+                                    ),
+                                  if (topic.subtopics.isNotEmpty)
+                                    _MiniStatPill(
+                                      label:
+                                          '${topic.completedSubtopicsCount}/${topic.subtopics.length} ${syl.labels.subtopicLabel}s',
+                                      color: AppStatusColors.info,
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  _masteryStageChip(
+                                    label: 'Theory',
+                                    icon: Icons.menu_book_rounded,
+                                    done: topic.theoryDone,
+                                    color: AppStatusColors.info,
+                                    onTap: () => syl.toggleTopicMasteryStage(
+                                      subjectId: subject.id,
+                                      chapterId: chapter.id,
+                                      topicId: topic.id,
+                                      stage: 'theory',
+                                    ),
+                                  ),
+                                  _masteryStageChip(
+                                    label: 'Notes',
+                                    icon: Icons.edit_note_rounded,
+                                    done: topic.notesDone,
+                                    color: AppStatusColors.violet,
+                                    onTap: () => syl.toggleTopicMasteryStage(
+                                      subjectId: subject.id,
+                                      chapterId: chapter.id,
+                                      topicId: topic.id,
+                                      stage: 'notes',
+                                    ),
+                                  ),
+                                  _masteryStageChip(
+                                    label: 'PYQs',
+                                    icon: Icons.quiz_rounded,
+                                    done: topic.pyqDone,
+                                    color: AppStatusColors.warning,
+                                    onTap: () => syl.toggleTopicMasteryStage(
+                                      subjectId: subject.id,
+                                      chapterId: chapter.id,
+                                      topicId: topic.id,
+                                      stage: 'pyq',
+                                    ),
+                                  ),
+                                  _masteryStageChip(
+                                    label: topic.revisionCount > 0
+                                        ? 'Revised (${topic.revisionCount}x)'
+                                        : 'Revised',
+                                    icon: Icons.replay_rounded,
+                                    done: topic.revisedDone,
+                                    color: AppStatusColors.success,
+                                    onTap: () => syl.toggleTopicMasteryStage(
+                                      subjectId: subject.id,
+                                      chapterId: chapter.id,
+                                      topicId: topic.id,
+                                      stage: 'revised',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (topic.notes.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  topic.notes,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SpringTapScale(
+                              onTap: () => _launchTopicInStudyMode(
+                                subject: subject,
+                                chapter: chapter,
+                                topic: topic,
+                              ),
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      subject.color,
+                                      Color.lerp(
+                                            subject.color,
+                                            AppStatusColors.violet,
+                                            0.45,
+                                          ) ??
+                                          subject.color,
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                                child: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 20,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: topic.isWeak
+                                      ? 'Remove Weak Flag'
+                                      : 'Mark as Weak Topic',
+                                  onPressed: () => syl.toggleTopicWeak(
+                                    subjectId: subject.id,
+                                    chapterId: chapter.id,
+                                    topicId: topic.id,
+                                  ),
+                                  icon: Icon(
+                                    topic.isWeak
+                                        ? Icons.flag_rounded
+                                        : Icons.outlined_flag_rounded,
+                                    size: 18,
+                                    color: topic.isWeak
+                                        ? AppStatusColors.danger
+                                        : palette.textSecondary,
+                                  ),
+                                ),
+                                PopupMenuButton<String>(
+                                  padding: EdgeInsets.zero,
+                                  onSelected: (choice) {
+                                    if (choice == 'edit') {
+                                      _showTopicDialog(
+                                        subjectId: subject.id,
+                                        chapterId: chapter.id,
+                                        existing: topic,
+                                      );
+                                    } else if (choice == 'subtopic') {
+                                      _showAddSubtopicDialog(
+                                        subjectId: subject.id,
+                                        chapterId: chapter.id,
+                                        topicId: topic.id,
+                                      );
+                                    } else if (choice == 'expand') {
+                                      setState(() {
+                                        if (isExpanded) {
+                                          _expandedTopicIds.remove(topic.id);
+                                        } else {
+                                          _expandedTopicIds.add(topic.id);
+                                        }
+                                      });
+                                    } else if (choice == 'delete') {
+                                      _confirmDelete(
+                                        title: 'Delete ${topic.title}?',
+                                        message:
+                                            'This ${syl.labels.topicLabel.toLowerCase()} and its ${syl.labels.subtopicLabel.toLowerCase()}s will be removed.',
+                                        onConfirm: () => syl.deleteTopic(
+                                          subjectId: subject.id,
+                                          chapterId: chapter.id,
+                                          topicId: topic.id,
+                                        ),
+                                      );
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    PopupMenuItem(
+                                      value: 'expand',
+                                      child: Text(isExpanded
+                                          ? 'Hide Checklist'
+                                          : 'Show Subtopic Checklist'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'subtopic',
+                                      child: Text(
+                                          'Add ${syl.labels.subtopicLabel}'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'edit',
+                                      child:
+                                          Text('Edit ${syl.labels.topicLabel}'),
+                                    ),
+                                    const PopupMenuItem(
+                                      value: 'delete',
+                                      child: Text(
+                                        'Delete',
+                                        style: TextStyle(
+                                            color: AppStatusColors.danger),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    if (isExpanded) ...[
+                      const Divider(height: 18),
+                      ...topic.subtopics.map(
+                        (sub) => Row(
+                          children: [
+                            Checkbox(
+                              value: sub.isCompleted,
+                              onChanged: (_) => syl.toggleSubtopic(
+                                subjectId: subject.id,
+                                chapterId: chapter.id,
+                                topicId: topic.id,
+                                subtopicId: sub.id,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                sub.title,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  decoration: sub.isCompleted
+                                      ? TextDecoration.lineThrough
+                                      : TextDecoration.none,
+                                  color: sub.isCompleted
+                                      ? palette.textSecondary
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove',
+                              onPressed: () => syl.deleteSubtopic(
+                                subjectId: subject.id,
+                                chapterId: chapter.id,
+                                topicId: topic.id,
+                                subtopicId: sub.id,
+                              ),
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        if (topic.plannedDay != null)
-                          _MiniStatPill(
-                            label: 'Day ${topic.plannedDay}',
-                            color: AppStatusColors.violet,
-                          ),
-                        _MiniStatPill(
-                          label: _difficultyLabel(topic.difficulty),
-                          color: diffColor,
-                        ),
-                        _MiniStatPill(
-                          label: _formatMinutes(topic.estimatedMinutes),
-                          color: subject.color,
-                        ),
-                        if (topic.confidenceRating > 0)
-                          _MiniStatPill(
-                            label: '★ ${topic.confidenceRating}/5',
-                            color: AppStatusColors.warning,
-                          ),
-                        if (topic.subtopics.isNotEmpty)
-                          _MiniStatPill(
-                            label:
-                                '${topic.completedSubtopicsCount}/${topic.subtopics.length} ${syl.labels.subtopicLabel}s',
-                            color: AppStatusColors.info,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _masteryStageChip(
-                          label: 'Theory',
-                          icon: Icons.menu_book_rounded,
-                          done: topic.theoryDone,
-                          color: AppStatusColors.info,
-                          onTap: () => syl.toggleTopicMasteryStage(
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => _showAddSubtopicDialog(
                             subjectId: subject.id,
                             chapterId: chapter.id,
                             topicId: topic.id,
-                            stage: 'theory',
                           ),
-                        ),
-                        _masteryStageChip(
-                          label: 'Notes',
-                          icon: Icons.edit_note_rounded,
-                          done: topic.notesDone,
-                          color: AppStatusColors.violet,
-                          onTap: () => syl.toggleTopicMasteryStage(
-                            subjectId: subject.id,
-                            chapterId: chapter.id,
-                            topicId: topic.id,
-                            stage: 'notes',
-                          ),
-                        ),
-                        _masteryStageChip(
-                          label: 'PYQs',
-                          icon: Icons.quiz_rounded,
-                          done: topic.pyqDone,
-                          color: AppStatusColors.warning,
-                          onTap: () => syl.toggleTopicMasteryStage(
-                            subjectId: subject.id,
-                            chapterId: chapter.id,
-                            topicId: topic.id,
-                            stage: 'pyq',
-                          ),
-                        ),
-                        _masteryStageChip(
-                          label: topic.revisionCount > 0
-                              ? 'Revised (${topic.revisionCount}x)'
-                              : 'Revised',
-                          icon: Icons.replay_rounded,
-                          done: topic.revisedDone,
-                          color: AppStatusColors.success,
-                          onTap: () => syl.toggleTopicMasteryStage(
-                            subjectId: subject.id,
-                            chapterId: chapter.id,
-                            topicId: topic.id,
-                            stage: 'revised',
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (topic.notes.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        topic.notes,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: palette.textSecondary,
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: Text('Add ${syl.labels.subtopicLabel}'),
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton.filledTonal(
-                    tooltip: 'Focus on this topic in Study Mode',
-                    onPressed: () => _launchTopicInStudyMode(
-                      subject: subject,
-                      chapter: chapter,
-                      topic: topic,
-                    ),
-                    icon: Icon(
-                      Icons.play_arrow_rounded,
-                      size: 19,
-                      color: subject.color,
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: topic.isWeak
-                            ? 'Remove Weak Flag'
-                            : 'Mark as Weak Topic',
-                        onPressed: () => syl.toggleTopicWeak(
-                          subjectId: subject.id,
-                          chapterId: chapter.id,
-                          topicId: topic.id,
-                        ),
-                        icon: Icon(
-                          topic.isWeak
-                              ? Icons.flag_rounded
-                              : Icons.outlined_flag_rounded,
-                          size: 18,
-                          color: topic.isWeak
-                              ? AppStatusColors.danger
-                              : palette.textSecondary,
-                        ),
-                      ),
-                      PopupMenuButton<String>(
-                        padding: EdgeInsets.zero,
-                        onSelected: (choice) {
-                          if (choice == 'edit') {
-                            _showTopicDialog(
-                              subjectId: subject.id,
-                              chapterId: chapter.id,
-                              existing: topic,
-                            );
-                          } else if (choice == 'subtopic') {
-                            _showAddSubtopicDialog(
-                              subjectId: subject.id,
-                              chapterId: chapter.id,
-                              topicId: topic.id,
-                            );
-                          } else if (choice == 'expand') {
-                            setState(() {
-                              if (isExpanded) {
-                                _expandedTopicIds.remove(topic.id);
-                              } else {
-                                _expandedTopicIds.add(topic.id);
-                              }
-                            });
-                          } else if (choice == 'delete') {
-                            _confirmDelete(
-                              title: 'Delete ${topic.title}?',
-                              message:
-                                  'This ${syl.labels.topicLabel.toLowerCase()} and its ${syl.labels.subtopicLabel.toLowerCase()}s will be removed.',
-                              onConfirm: () => syl.deleteTopic(
-                                subjectId: subject.id,
-                                chapterId: chapter.id,
-                                topicId: topic.id,
-                              ),
-                            );
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'expand',
-                            child: Text(isExpanded
-                                ? 'Hide Checklist'
-                                : 'Show Subtopic Checklist'),
-                          ),
-                          PopupMenuItem(
-                            value: 'subtopic',
-                            child: Text('Add ${syl.labels.subtopicLabel}'),
-                          ),
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Text('Edit ${syl.labels.topicLabel}'),
-                          ),
-                          const PopupMenuItem(
-                            value: 'delete',
-                            child: Text(
-                              'Delete',
-                              style: TextStyle(color: AppStatusColors.danger),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-          if (isExpanded) ...[
-            const Divider(height: 18),
-            ...topic.subtopics.map(
-              (sub) => Row(
-                children: [
-                  Checkbox(
-                    value: sub.isCompleted,
-                    onChanged: (_) => syl.toggleSubtopic(
-                      subjectId: subject.id,
-                      chapterId: chapter.id,
-                      topicId: topic.id,
-                      subtopicId: sub.id,
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      sub.title,
-                      style: TextStyle(
-                        fontSize: 13,
-                        decoration: sub.isCompleted
-                            ? TextDecoration.lineThrough
-                            : TextDecoration.none,
-                        color: sub.isCompleted ? palette.textSecondary : null,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Remove',
-                    onPressed: () => syl.deleteSubtopic(
-                      subjectId: subject.id,
-                      chapterId: chapter.id,
-                      topicId: topic.id,
-                      subtopicId: sub.id,
-                    ),
-                    icon: const Icon(Icons.close_rounded, size: 16),
-                  ),
-                ],
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => _showAddSubtopicDialog(
-                  subjectId: subject.id,
-                  chapterId: chapter.id,
-                  topicId: topic.id,
-                ),
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: Text('Add ${syl.labels.subtopicLabel}'),
-              ),
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -3777,20 +4562,27 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     required Color color,
     required VoidCallback onTap,
   }) {
-    return InkWell(
+    return SpringTapScale(
       onTap: () {
         HapticFeedback.selectionClick();
         onTap();
       },
-      borderRadius: BorderRadius.circular(10),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
         decoration: BoxDecoration(
-          color: done ? color.withAlpha(34) : Colors.transparent,
+          gradient: done
+              ? LinearGradient(
+                  colors: [
+                    color,
+                    Color.lerp(color, Colors.black, 0.14) ?? color,
+                  ],
+                )
+              : null,
+          color: done ? null : color.withAlpha(18),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: done ? color : Colors.grey.withAlpha(75),
+            color: done ? color : color.withAlpha(65),
           ),
         ),
         child: Row(
@@ -3799,15 +4591,15 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
             Icon(
               done ? Icons.check_rounded : icon,
               size: 13,
-              color: done ? color : Colors.grey,
+              color: done ? Colors.white : color,
             ),
             const SizedBox(width: 4),
             Text(
               label,
               style: TextStyle(
                 fontSize: 10.8,
-                fontWeight: done ? FontWeight.w800 : FontWeight.w600,
-                color: done ? color : Colors.grey,
+                fontWeight: done ? FontWeight.w800 : FontWeight.w700,
+                color: done ? Colors.white : color,
               ),
             ),
           ],
@@ -3828,8 +4620,9 @@ class _MiniStatPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withAlpha(24),
+        color: color.withAlpha(26),
         borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: color.withAlpha(55)),
       ),
       child: Text(
         label,
@@ -3841,119 +4634,4 @@ class _MiniStatPill extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Self-contained Liquid Wave Mastery Orb for the Syllabus Header.
-class _SyllabusWaveOrb extends StatefulWidget {
-  final double progress;
-  final Color color;
-  final double size;
-  final Widget child;
-
-  const _SyllabusWaveOrb({
-    required this.progress,
-    required this.color,
-    required this.size,
-    required this.child,
-  });
-
-  @override
-  State<_SyllabusWaveOrb> createState() => _SyllabusWaveOrbState();
-}
-
-class _SyllabusWaveOrbState extends State<_SyllabusWaveOrb>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2600),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: ClipOval(
-        child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _ctrl,
-            builder: (context, child) {
-              return CustomPaint(
-                painter: _OrbWavePainter(
-                  phase: _ctrl.value * 2 * pi,
-                  progress: widget.progress.clamp(0.0, 1.0),
-                  color: widget.color,
-                ),
-                child: Center(child: child),
-              );
-            },
-            child: widget.child,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _OrbWavePainter extends CustomPainter {
-  final double phase;
-  final double progress;
-  final Color color;
-
-  const _OrbWavePainter({
-    required this.phase,
-    required this.progress,
-    required this.color,
-  });
-
-  void _drawWave(Canvas canvas, Size size, double p, double amp, Color c) {
-    final double baseH = size.height * (1.0 - progress);
-    final Path path = Path()..moveTo(0, size.height);
-    for (double x = 0; x <= size.width; x += 2) {
-      final double y = baseH + sin((x / size.width * 2 * pi) + p) * amp;
-      path.lineTo(x, y);
-    }
-    path
-      ..lineTo(size.width, size.height)
-      ..close();
-    canvas.drawPath(path, Paint()..color = c);
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Offset center = Offset(size.width / 2, size.height / 2);
-    canvas.drawCircle(
-      center,
-      size.width / 2,
-      Paint()..color = color.withAlpha(24),
-    );
-    if (progress > 0.01) {
-      _drawWave(canvas, size, -phase + pi, 3.0, color.withAlpha(90));
-      _drawWave(canvas, size, phase, 3.8, color.withAlpha(155));
-    }
-    canvas.drawCircle(
-      center,
-      (size.width / 2) - 1.5,
-      Paint()
-        ..color = color.withAlpha(140)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _OrbWavePainter old) =>
-      old.phase != phase || old.progress != progress || old.color != color;
 }
