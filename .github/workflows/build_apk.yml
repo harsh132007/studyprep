@@ -27,12 +27,13 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Initialize Android, Focus Guard & Custom Branding
+      - name: Initialize Android, Focus Guard, Home Widget & Custom Branding
         run: |
           flutter create --platforms=android .
           mkdir -p android/app/src/main/res/xml
           mkdir -p android/app/src/main/res/drawable
           mkdir -p android/app/src/main/res/drawable-v21
+          mkdir -p android/app/src/main/res/layout
           mkdir -p android/app/src/main/res/mipmap-anydpi-v26
           mkdir -p android/app/src/main/kotlin/com/example/studyprep
           cp native_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
@@ -44,6 +45,31 @@ jobs:
           cp native_android/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
           cp native_android/launch_background.xml android/app/src/main/res/drawable/launch_background.xml
           cp native_android/launch_background.xml android/app/src/main/res/drawable-v21/launch_background.xml
+
+          # Copy Home Screen Exam Countdown Widget resources (auto-detects subfolder or root)
+          if [ -f native_android/drawable/studyprep_widget_bg.xml ]; then
+            cp native_android/drawable/studyprep_widget_bg.xml android/app/src/main/res/drawable/studyprep_widget_bg.xml
+          elif [ -f native_android/studyprep_widget_bg.xml ]; then
+            cp native_android/studyprep_widget_bg.xml android/app/src/main/res/drawable/studyprep_widget_bg.xml
+          fi
+
+          if [ -f native_android/drawable/studyprep_widget_pill_bg.xml ]; then
+            cp native_android/drawable/studyprep_widget_pill_bg.xml android/app/src/main/res/drawable/studyprep_widget_pill_bg.xml
+          elif [ -f native_android/studyprep_widget_pill_bg.xml ]; then
+            cp native_android/studyprep_widget_pill_bg.xml android/app/src/main/res/drawable/studyprep_widget_pill_bg.xml
+          fi
+
+          if [ -f native_android/layout/studyprep_widget.xml ]; then
+            cp native_android/layout/studyprep_widget.xml android/app/src/main/res/layout/studyprep_widget.xml
+          elif [ -f native_android/studyprep_widget.xml ]; then
+            cp native_android/studyprep_widget.xml android/app/src/main/res/layout/studyprep_widget.xml
+          fi
+
+          if [ -f native_android/studyprep_widget_info.xml ]; then
+            cp native_android/studyprep_widget_info.xml android/app/src/main/res/xml/studyprep_widget_info.xml
+          elif [ -f native_android/xml/studyprep_widget_info.xml ]; then
+            cp native_android/xml/studyprep_widget_info.xml android/app/src/main/res/xml/studyprep_widget_info.xml
+          fi
 
       - name: Install packages
         run: flutter pub get
