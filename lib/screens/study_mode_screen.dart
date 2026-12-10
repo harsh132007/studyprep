@@ -4,6 +4,7 @@ import 'package:studyprep/models/assessment_models.dart';
 import 'package:studyprep/models/planner_models.dart';
 import 'package:studyprep/models/syllabus_models.dart';
 import 'package:studyprep/services/focus_guard_service.dart';
+import 'package:studyprep/theme/app_theme.dart';
 import 'package:studyprep/widgets/study_animations.dart';
 import 'post_study_test_screen.dart';
 
@@ -1340,6 +1341,53 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     }
   }
 
+  BoxDecoration _glassBox(
+    BuildContext context, {
+    required Color accent,
+    double radius = 22,
+  }) {
+    final ThemeData theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
+    return BoxDecoration(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: isDark ? accent.withAlpha(72) : accent.withAlpha(52),
+        width: 1.15,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: accent.withAlpha(isDark ? 26 : 20),
+          blurRadius: 20,
+          offset: const Offset(0, 8),
+        ),
+      ],
+    );
+  }
+
+  Widget _gradientIconBadge(IconData icon, Color start, Color end) {
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [start, end],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: start.withAlpha(76),
+            blurRadius: 9,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Icon(icon, color: Colors.white, size: 20),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -1355,8 +1403,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
   Widget _buildActiveFocusCockpit(BuildContext context) {
     final theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
     final primary = theme.colorScheme.primary;
-    final Color activeColor = _isBreakPhase ? Colors.teal : primary;
+    final secondary = theme.colorScheme.secondary;
+    final Color activeColor = _isBreakPhase ? AppStatusColors.success : primary;
     final targetEnd = _isBreakPhase ? _breakEndMillis : _status.endTimeMillis;
     final totalMs =
         (_isBreakPhase ? _config.breakMinutes : _plannedMinutes) * 60 * 1000;
@@ -1373,173 +1423,216 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           constraints: const BoxConstraints(maxWidth: 820),
           child: Column(
             children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: activeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: activeColor.withValues(alpha: 0.35),
+              StaggeredEntrance(
+                delayMs: 0,
+                child: NeonCometBorder(
+                  primaryColor: activeColor,
+                  secondaryColor:
+                      _isBreakPhase ? AppStatusColors.info : AppStatusColors.pink,
+                  borderRadius: 22,
+                  strokeWidth: 2.0,
+                  child: ShimmerSweep(
+                    borderRadius: BorderRadius.circular(22),
+                    duration: const Duration(milliseconds: 4200),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: isDark
+                              ? [
+                                  activeColor.withAlpha(56),
+                                  theme.colorScheme.surface,
+                                ]
+                              : [
+                                  Colors.white.withAlpha(244),
+                                  activeColor.withAlpha(28),
+                                ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _gradientIconBadge(
+                                _isBreakPhase
+                                    ? Icons.coffee_rounded
+                                    : Icons.lock_rounded,
+                                activeColor,
+                                secondary,
+                              ),
+                              const SizedBox(width: 12),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _isBreakPhase
+                                        ? 'Pomodoro Break (Cycle $_currentCycle/${_config.pomodoroCycles})'
+                                        : (_linkedTarget != null
+                                            ? 'Studying: ${_linkedTarget!.displayTitle}'
+                                            : 'Passcode Locked • $_activeTag'),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Auto-unlocks at ${_formatClockTime(targetEnd)}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: theme.hintColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              const Chip(
+                                avatar: Icon(
+                                  Icons.lock_rounded,
+                                  size: 16,
+                                  color: AppStatusColors.warning,
+                                ),
+                                label: Text(
+                                  'Passcode Lock ON',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              Chip(
+                                avatar: Icon(
+                                  Icons.do_not_disturb_on,
+                                  size: 16,
+                                  color: _status.enableDnd && !_isBreakPhase
+                                      ? AppStatusColors.success
+                                      : Colors.grey,
+                                ),
+                                label: Text(
+                                  _status.enableDnd && !_isBreakPhase
+                                      ? 'DND: ${_dndLevelLabel(_status.dndLevel)}'
+                                      : 'DND Off',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              Chip(
+                                avatar: Icon(
+                                  Icons.app_blocking,
+                                  size: 16,
+                                  color: !_isBreakPhase
+                                      ? AppStatusColors.success
+                                      : Colors.grey,
+                                ),
+                                label: Text(
+                                  !_isBreakPhase
+                                      ? '${_config.allowedPackages.length} Apps Allowed'
+                                      : 'Break',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isBreakPhase
-                              ? Icons.coffee_rounded
-                              : Icons.lock_rounded,
-                          color: activeColor,
-                        ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _isBreakPhase
-                                  ? 'Pomodoro Break (Cycle $_currentCycle/${_config.pomodoroCycles})'
-                                  : (_linkedTarget != null
-                                      ? 'Studying: ${_linkedTarget!.displayTitle}'
-                                      : 'Passcode Locked • $_activeTag'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                              ),
-                            ),
-                            Text(
-                              'Auto-unlocks at ${_formatClockTime(targetEnd)}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: theme.hintColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        const Chip(
-                          avatar: Icon(
-                            Icons.lock_rounded,
-                            size: 16,
-                            color: Colors.amber,
-                          ),
-                          label: Text(
-                            'Passcode Lock ON',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                        ),
-                        Chip(
-                          avatar: Icon(
-                            Icons.do_not_disturb_on,
-                            size: 16,
-                            color: _status.enableDnd && !_isBreakPhase
-                                ? Colors.green
-                                : Colors.grey,
-                          ),
-                          label: Text(
-                            _status.enableDnd && !_isBreakPhase
-                                ? 'DND: ${_dndLevelLabel(_status.dndLevel)}'
-                                : 'DND Off',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                        Chip(
-                          avatar: Icon(
-                            Icons.app_blocking,
-                            size: 16,
-                            color: !_isBreakPhase ? Colors.green : Colors.grey,
-                          ),
-                          label: Text(
-                            !_isBreakPhase
-                                ? '${_config.allowedPackages.length} Apps Allowed'
-                                : 'Break',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
                 ),
               ),
               const SizedBox(height: 22),
 
               // Breathing Glowing Aura + Orbiting Spark Focus Ring!
-              BreathingFocusRing(
-                progress: progress.clamp(0.0, 1.0),
-                color: activeColor,
-                size: 280,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _isBreakPhase ? 'RECHARGE BREAK' : 'PASSCODE LOCKED',
-                      style: TextStyle(
-                        fontSize: 12,
-                        letterSpacing: 1.5,
-                        fontWeight: FontWeight.w700,
-                        color: theme.hintColor,
+              StaggeredEntrance(
+                delayMs: 80,
+                child: BreathingFocusRing(
+                  progress: progress.clamp(0.0, 1.0),
+                  color: activeColor,
+                  size: 284,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: activeColor.withAlpha(28),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          _isBreakPhase ? 'RECHARGE BREAK' : 'PASSCODE LOCKED',
+                          style: TextStyle(
+                            fontSize: 11,
+                            letterSpacing: 1.4,
+                            fontWeight: FontWeight.w800,
+                            color: activeColor,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _formatRemaining(targetEnd),
-                      style: const TextStyle(
-                        fontSize: 48,
-                        fontWeight: FontWeight.w900,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                      const SizedBox(height: 8),
+                      Text(
+                        _formatRemaining(targetEnd),
+                        style: const TextStyle(
+                          fontSize: 48,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Distractions Blocked: ${_status.sessionBlockedCount}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: _status.sessionBlockedCount > 0
-                            ? Colors.orange
-                            : Colors.green,
+                      const SizedBox(height: 6),
+                      Text(
+                        'Distractions Blocked: ${_status.sessionBlockedCount}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: _status.sessionBlockedCount > 0
+                              ? AppStatusColors.warning
+                              : AppStatusColors.success,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 20),
 
               if (!_isBreakPhase) ...[
-                Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    side: BorderSide(
-                      color: theme.dividerColor.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
+                StaggeredEntrance(
+                  delayMs: 140,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: _glassBox(context, accent: AppStatusColors.info),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Row(
+                        Row(
                           children: [
-                            Icon(Icons.headphones_rounded, size: 18),
-                            SizedBox(width: 8),
-                            Text(
+                            _gradientIconBadge(
+                              Icons.headphones_rounded,
+                              AppStatusColors.info,
+                              AppStatusColors.violet,
+                            ),
+                            const SizedBox(width: 10),
+                            const Text(
                               'Offline Focus Ambience',
-                              style: TextStyle(fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
@@ -1562,26 +1655,32 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               ],
 
               if (_config.allowedPackages.isNotEmpty && !_isBreakPhase) ...[
-                Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    side: BorderSide(
-                      color: theme.dividerColor.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Padding(
+                StaggeredEntrance(
+                  delayMs: 180,
+                  child: Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(16),
+                    decoration: _glassBox(
+                      context,
+                      accent: AppStatusColors.success,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Row(
+                        Row(
                           children: [
-                            Icon(Icons.apps_rounded, size: 18),
-                            SizedBox(width: 8),
-                            Text(
+                            _gradientIconBadge(
+                              Icons.apps_rounded,
+                              AppStatusColors.success,
+                              AppStatusColors.info,
+                            ),
+                            const SizedBox(width: 10),
+                            const Text(
                               'Allowed Apps Quick Dock (1-Tap Launch)',
-                              style: TextStyle(fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ],
                         ),
@@ -1591,10 +1690,13 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                           runSpacing: 10,
                           children: _config.allowedPackages.map((pkg) {
                             final name = _config.allowedAppNames[pkg] ?? pkg;
-                            return ActionChip(
-                              avatar: const Icon(Icons.open_in_new, size: 16),
-                              label: Text(name),
-                              onPressed: () => FocusGuardService.launchApp(pkg),
+                            return SpringTapScale(
+                              child: ActionChip(
+                                avatar: const Icon(Icons.open_in_new, size: 16),
+                                label: Text(name),
+                                onPressed: () =>
+                                    FocusGuardService.launchApp(pkg),
+                              ),
                             );
                           }).toList(),
                         ),
@@ -1605,35 +1707,47 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 const SizedBox(height: 14),
               ],
 
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(
-                    color: theme.dividerColor.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Padding(
+              StaggeredEntrance(
+                delayMs: 220,
+                child: Container(
+                  width: double.infinity,
                   padding: const EdgeInsets.all(16),
+                  decoration: _glassBox(context, accent: primary),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.edit_note_rounded, size: 20),
-                          SizedBox(width: 8),
-                          Text(
-                            'Quick Doubt & Thought Scratchpad',
-                            style: TextStyle(fontWeight: FontWeight.w700),
+                          _gradientIconBadge(
+                            Icons.edit_note_rounded,
+                            primary,
+                            AppStatusColors.pink,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Quick Doubt & Thought Scratchpad',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  'Capture doubts in 3 seconds without leaving Study Mode.',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: theme.hintColor,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Capture doubts or reminders in 3 seconds without leaving Study Mode.',
-                        style: TextStyle(fontSize: 12, color: theme.hintColor),
-                      ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
@@ -1646,16 +1760,18 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                                     'e.g., Check derivation of dipole torque...',
                                 isDense: true,
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          FilledButton.tonalIcon(
-                            onPressed: _saveQuickDoubt,
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: const Text('Save'),
+                          SpringTapScale(
+                            child: FilledButton.tonalIcon(
+                              onPressed: _saveQuickDoubt,
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Save'),
+                            ),
                           ),
                         ],
                       ),
@@ -1703,12 +1819,13 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                   height: 54,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.red,
+                      foregroundColor: AppStatusColors.danger,
                       side: BorderSide(
-                        color: Colors.red.withValues(alpha: 0.55),
+                        color: AppStatusColors.danger.withValues(alpha: 0.6),
                         width: 1.5,
                       ),
-                      backgroundColor: Colors.red.withValues(alpha: 0.08),
+                      backgroundColor:
+                          AppStatusColors.danger.withValues(alpha: 0.1),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
@@ -1743,49 +1860,75 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (_linkedTarget != null) ...[
-              _buildLinkedTargetBanner(context, _linkedTarget!),
+              StaggeredEntrance(
+                delayMs: 0,
+                child: _buildLinkedTargetBanner(context, _linkedTarget!),
+              ),
               const SizedBox(height: 16),
             ],
-            _buildFocusGuardStatusCard(context),
+            StaggeredEntrance(
+              delayMs: 40,
+              child: _buildFocusGuardStatusCard(context),
+            ),
             const SizedBox(height: 16),
-            _buildTimerConfigCard(context),
+            StaggeredEntrance(
+              delayMs: 110,
+              child: _buildTimerConfigCard(context),
+            ),
             const SizedBox(height: 16),
-            _buildStartButton(context),
+            StaggeredEntrance(
+              delayMs: 170,
+              child: _buildStartButton(context),
+            ),
           ],
         );
 
         final rightColumn = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildAllowedAppsCard(context),
+            StaggeredEntrance(
+              delayMs: 80,
+              child: _buildAllowedAppsCard(context),
+            ),
             const SizedBox(height: 16),
-            _buildFocusAnalyticsCard(context),
+            StaggeredEntrance(
+              delayMs: 150,
+              child: _buildFocusAnalyticsCard(context),
+            ),
             if (_sessionStore.doubts.isNotEmpty) ...[
               const SizedBox(height: 16),
-              _buildDoubtScratchpadHistoryCard(context),
+              StaggeredEntrance(
+                delayMs: 210,
+                child: _buildDoubtScratchpadHistoryCard(context),
+              ),
             ],
           ],
         );
 
         return SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: isWide
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 6, child: leftColumn),
-                    const SizedBox(width: 20),
-                    Expanded(flex: 5, child: rightColumn),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    leftColumn,
-                    const SizedBox(height: 16),
-                    rightColumn,
-                  ],
-                ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: isWide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 6, child: leftColumn),
+                        const SizedBox(width: 20),
+                        Expanded(flex: 5, child: rightColumn),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        leftColumn,
+                        const SizedBox(height: 16),
+                        rightColumn,
+                      ],
+                    ),
+            ),
+          ),
         );
       },
     );
@@ -1795,59 +1938,72 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     BuildContext context,
     StudyFocusTarget target,
   ) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: primary.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: primary.withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            backgroundColor: primary,
-            child: const Icon(Icons.track_changes_rounded,
-                color: Colors.white, size: 20),
+    final theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    return NeonCometBorder(
+      primaryColor: primary,
+      secondaryColor: AppStatusColors.pink,
+      borderRadius: 20,
+      strokeWidth: 2.0,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isDark
+                ? [primary.withAlpha(56), theme.colorScheme.surface]
+                : [Colors.white.withAlpha(244), primary.withAlpha(28)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Linked Session Ready • ${target.subject}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: primary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  target.displayTitle,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                Text(
-                  'Auto-prefills your Post-Study Test & syncs completion when done!',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: Theme.of(context).hintColor,
-                  ),
-                ),
-              ],
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          children: [
+            _gradientIconBadge(
+              Icons.track_changes_rounded,
+              primary,
+              AppStatusColors.pink,
             ),
-          ),
-          IconButton(
-            tooltip: 'Unlink task',
-            onPressed: () => setState(() => _linkedTarget = null),
-            icon: const Icon(Icons.close_rounded),
-          ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Linked Session Ready • ${target.subject}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: primary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    target.displayTitle,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    'Auto-prefills your Post-Study Test & syncs completion when done!',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: theme.hintColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Unlink task',
+              onPressed: () => setState(() => _linkedTarget = null),
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1859,6 +2015,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     required String actionLabel,
     required VoidCallback onGrant,
   }) {
+    final Color statusCol =
+        granted ? AppStatusColors.success : AppStatusColors.warning;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -1866,7 +2024,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
           Icon(
             granted ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
             size: 20,
-            color: granted ? Colors.green : Colors.orange,
+            color: statusCol,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1876,22 +2034,26 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 Text(
                   title,
                   style: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 13.5),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
                 ),
                 Text(
                   subtitle,
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: granted ? Colors.green : Colors.orange,
+                    color: statusCol,
                   ),
                 ),
               ],
             ),
           ),
           if (!granted)
-            FilledButton.tonal(
-              onPressed: onGrant,
-              child: Text(actionLabel),
+            SpringTapScale(
+              child: FilledButton.tonal(
+                onPressed: onGrant,
+                child: Text(actionLabel),
+              ),
             ),
         ],
       ),
@@ -1902,464 +2064,504 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: _glassBox(context, accent: AppStatusColors.warning),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _gradientIconBadge(
+                Icons.shield_rounded,
+                AppStatusColors.warning,
+                AppStatusColors.danger,
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Passcode-Locked Focus Guard',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'New session passcode required every time to lock & unlock',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh Permissions',
+                onPressed: _syncNativeStatus,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+          const Divider(height: 22),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Automatic Do Not Disturb (DND)',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              _status.dndGranted
+                  ? 'Permission Ready'
+                  : 'Tap Grant to allow Auto-DND',
+              style: TextStyle(
+                fontSize: 12,
+                color: _status.dndGranted
+                    ? AppStatusColors.success
+                    : AppStatusColors.warning,
+              ),
+            ),
+            value: _config.autoDnd,
+            onChanged: (v) => _updateConfig(_config.copyWith(autoDnd: v)),
+          ),
+          if (_config.autoDnd) ...[
             Row(
               children: [
-                CircleAvatar(
-                  backgroundColor: primary.withValues(alpha: 0.14),
-                  child: Icon(Icons.shield_rounded, color: primary),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
                     children: [
-                      Text(
-                        'Passcode-Locked Focus Guard',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      ChoiceChip(
+                        label: const Text('Alarms Only'),
+                        selected: _config.dndLevel == 0,
+                        onSelected: (_) =>
+                            _updateConfig(_config.copyWith(dndLevel: 0)),
                       ),
-                      Text(
-                        'New session passcode required every time to lock & unlock',
-                        style: TextStyle(fontSize: 12),
+                      ChoiceChip(
+                        label: const Text('Priority'),
+                        selected: _config.dndLevel == 1,
+                        onSelected: (_) =>
+                            _updateConfig(_config.copyWith(dndLevel: 1)),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Total Silence'),
+                        selected: _config.dndLevel == 2,
+                        onSelected: (_) =>
+                            _updateConfig(_config.copyWith(dndLevel: 2)),
                       ),
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Refresh Permissions',
-                  onPressed: _syncNativeStatus,
-                  icon: const Icon(Icons.refresh_rounded),
+                if (!_status.dndGranted)
+                  FilledButton.tonal(
+                    onPressed: FocusGuardService.openDndSettings,
+                    child: const Text('Grant'),
+                  ),
+              ],
+            ),
+          ],
+          const Divider(height: 22),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  primary.withAlpha(26),
+                  AppStatusColors.warning.withAlpha(18),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: primary.withAlpha(65)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.lock_rounded, color: primary, size: 20),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Strict Passcode Lock Always Active: You will set a fresh passcode on Start — Study Mode cannot be ended or minimized without it.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ],
             ),
-            const Divider(height: 22),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Automatic Do Not Disturb (DND)',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: Text(
-                _status.dndGranted
-                    ? 'Permission Ready'
-                    : 'Tap Grant to allow Auto-DND',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: _status.dndGranted ? Colors.green : Colors.orange,
-                ),
-              ),
-              value: _config.autoDnd,
-              onChanged: (v) => _updateConfig(_config.copyWith(autoDnd: v)),
-            ),
-            if (_config.autoDnd) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 8,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Alarms Only'),
-                          selected: _config.dndLevel == 0,
-                          onSelected: (_) =>
-                              _updateConfig(_config.copyWith(dndLevel: 0)),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Priority'),
-                          selected: _config.dndLevel == 1,
-                          onSelected: (_) =>
-                              _updateConfig(_config.copyWith(dndLevel: 1)),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Total Silence'),
-                          selected: _config.dndLevel == 2,
-                          onSelected: (_) =>
-                              _updateConfig(_config.copyWith(dndLevel: 2)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!_status.dndGranted)
-                    FilledButton.tonal(
-                      onPressed: FocusGuardService.openDndSettings,
-                      child: const Text('Grant'),
-                    ),
-                ],
-              ),
-            ],
-            const Divider(height: 22),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: primary.withValues(alpha: 0.25)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.lock_rounded, color: primary, size: 20),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Strict Passcode Lock Always Active: You will set a fresh passcode on Start — Study Mode cannot be ended or minimized without it.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            _permissionRow(
-              title: 'Lock Shield (Display over other apps)',
-              subtitle: _status.overlayGranted
-                  ? 'Granted — Prevents minimizing without passcode'
-                  : 'Required so StudyPrep blocks Home & other apps',
-              granted: _status.overlayGranted,
-              actionLabel: 'Grant',
-              onGrant: FocusGuardService.openOverlaySettings,
-            ),
-            _permissionRow(
-              title: 'App Monitor (Usage Access)',
-              subtitle: _status.usageStatsGranted
-                  ? 'Granted — Works every session on HyperOS!'
-                  : 'Required so blocking never stops after Session 1',
-              granted: _status.usageStatsGranted,
-              actionLabel: 'Grant',
-              onGrant: FocusGuardService.openUsageAccessSettings,
-            ),
-            _permissionRow(
-              title: 'Accessibility Booster (Optional)',
-              subtitle: _status.accessibilityConnected
-                  ? 'Live & Connected (split-screen guard active)'
-                  : 'Not connected — Primary Overlay + Usage Guard handles blocking',
-              granted: _status.accessibilityConnected,
-              actionLabel: 'Open',
-              onGrant: FocusGuardService.openAccessibilitySettings,
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 10),
+          _permissionRow(
+            title: 'Lock Shield (Display over other apps)',
+            subtitle: _status.overlayGranted
+                ? 'Granted — Prevents minimizing without passcode'
+                : 'Required so StudyPrep blocks Home & other apps',
+            granted: _status.overlayGranted,
+            actionLabel: 'Grant',
+            onGrant: FocusGuardService.openOverlaySettings,
+          ),
+          _permissionRow(
+            title: 'App Monitor (Usage Access)',
+            subtitle: _status.usageStatsGranted
+                ? 'Granted — Works every session on HyperOS!'
+                : 'Required so blocking never stops after Session 1',
+            granted: _status.usageStatsGranted,
+            actionLabel: 'Grant',
+            onGrant: FocusGuardService.openUsageAccessSettings,
+          ),
+          _permissionRow(
+            title: 'Accessibility Booster (Optional)',
+            subtitle: _status.accessibilityConnected
+                ? 'Live & Connected (split-screen guard active)'
+                : 'Not connected — Primary Overlay + Usage Guard handles blocking',
+            granted: _status.accessibilityConnected,
+            actionLabel: 'Open',
+            onGrant: FocusGuardService.openAccessibilitySettings,
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildTimerConfigCard(BuildContext context) {
     final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
     final presets = [1, 5, 15, 25, 45, 60, 90, 120];
     final List<PlannedTask> pendingToday = (widget.planner?.todayTasks ?? [])
         .where((t) => !t.isCompleted)
         .toList();
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: _glassBox(context, accent: primary),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _gradientIconBadge(
+                Icons.timer_rounded,
+                primary,
+                AppStatusColors.violet,
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
                   'Session Customization',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('Deep Focus')),
-                    ButtonSegment(value: true, label: Text('Pomodoro')),
-                  ],
-                  selected: {_config.pomodoroMode},
-                  onSelectionChanged: (s) =>
-                      _updateConfig(_config.copyWith(pomodoroMode: s.first)),
-                ),
-              ],
-            ),
-            if (pendingToday.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              const Text(
-                'Link a Planned Task From Today',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: pendingToday.take(5).map((task) {
-                  final bool isLinked = _linkedTarget?.plannerTaskId == task.id;
-                  return ChoiceChip(
-                    avatar: const Icon(Icons.event_note_rounded, size: 16),
-                    label: Text(
-                      '${task.subjectName}: ${task.title} (${task.durationMinutes}m)',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    selected: isLinked,
-                    onSelected: (sel) {
-                      if (sel) {
-                        final target = StudyFocusTarget(
-                          subject: task.subjectName,
-                          chapter: task.chapterTitle,
-                          topic: task.title,
-                          durationMinutes: task.durationMinutes,
-                          plannerTaskId: task.id,
-                          subjectId: task.subjectId,
-                          chapterId: task.chapterId,
-                          topicId: task.topicId,
-                        );
-                        setState(() {
-                          _linkedTarget = target;
-                          _activeTag = task.subjectName;
-                        });
-                        _updateConfig(
-                          _config.copyWith(
-                            focusMinutes: task.durationMinutes.clamp(1, 240),
-                            lastTag: task.subjectName,
-                          ),
-                        );
-                      } else {
-                        setState(() => _linkedTarget = null);
-                      }
-                    },
-                  );
-                }).toList(),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Deep Focus')),
+                  ButtonSegment(value: true, label: Text('Pomodoro')),
+                ],
+                selected: {_config.pomodoroMode},
+                onSelectionChanged: (s) =>
+                    _updateConfig(_config.copyWith(pomodoroMode: s.first)),
               ),
             ],
-            const SizedBox(height: 16),
+          ),
+          if (pendingToday.isNotEmpty) ...[
+            const SizedBox(height: 14),
             const Text(
-              'Study Tag',
+              'Link a Planned Task From Today',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 6,
-              children: _quickTags.map((tag) {
+              children: pendingToday.take(5).map((task) {
+                final bool isLinked = _linkedTarget?.plannerTaskId == task.id;
                 return ChoiceChip(
-                  label: Text(tag),
-                  selected: _activeTag == tag,
-                  onSelected: (_) {
-                    setState(() => _activeTag = tag);
-                    _updateConfig(_config.copyWith(lastTag: tag));
+                  avatar: const Icon(Icons.event_note_rounded, size: 16),
+                  label: Text(
+                    '${task.subjectName}: ${task.title} (${task.durationMinutes}m)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  selected: isLinked,
+                  onSelected: (sel) {
+                    if (sel) {
+                      final target = StudyFocusTarget(
+                        subject: task.subjectName,
+                        chapter: task.chapterTitle,
+                        topic: task.title,
+                        durationMinutes: task.durationMinutes,
+                        plannerTaskId: task.id,
+                        subjectId: task.subjectId,
+                        chapterId: task.chapterId,
+                        topicId: task.topicId,
+                      );
+                      setState(() {
+                        _linkedTarget = target;
+                        _activeTag = task.subjectName;
+                      });
+                      _updateConfig(
+                        _config.copyWith(
+                          focusMinutes: task.durationMinutes.clamp(1, 240),
+                          lastTag: task.subjectName,
+                        ),
+                      );
+                    } else {
+                      setState(() => _linkedTarget = null);
+                    }
                   },
                 );
               }).toList(),
             ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Focus Duration',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ],
+          const SizedBox(height: 16),
+          const Text(
+            'Study Tag',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: _quickTags.map((tag) {
+              return ChoiceChip(
+                label: Text(tag),
+                selected: _activeTag == tag,
+                onSelected: (_) {
+                  setState(() => _activeTag = tag);
+                  _updateConfig(_config.copyWith(lastTag: tag));
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Focus Duration',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [primary, AppStatusColors.violet],
+                  ),
+                  borderRadius: BorderRadius.circular(99),
                 ),
-                Text(
+                child: Text(
                   '${_config.focusMinutes} min',
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontWeight: FontWeight.w900,
-                    fontSize: 18,
-                    color: theme.colorScheme.primary,
+                    fontSize: 14,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Slider(
+            value: _config.focusMinutes.toDouble().clamp(1, 240),
+            min: 1,
+            max: 240,
+            divisions: 239,
+            label: '${_config.focusMinutes} min',
+            onChanged: (v) =>
+                _updateConfig(_config.copyWith(focusMinutes: v.round())),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: presets.map((m) {
+              return ChoiceChip(
+                label: Text('${m}m'),
+                selected: _config.focusMinutes == m,
+                onSelected: (_) =>
+                    _updateConfig(_config.copyWith(focusMinutes: m)),
+              );
+            }).toList(),
+          ),
+          const Divider(height: 24),
+          const Text(
+            'Offline Ambient Focus Sound',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: _ambientOptions.map((opt) {
+              return ChoiceChip(
+                avatar: Icon(opt.icon, size: 16),
+                label: Text(opt.label),
+                selected: _config.ambientSoundMode == opt.mode,
+                onSelected: (_) => _updateConfig(
+                  _config.copyWith(ambientSoundMode: opt.mode),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 10),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Keep Screen Awake During Study',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Prevents tablet display from sleeping while timer runs',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: _config.keepScreenOn,
+            onChanged: (v) => _updateConfig(_config.copyWith(keepScreenOn: v)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Completion Chime & Vibration',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Plays a gentle 3-note chime when study or break ends',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: _config.playCompletionChime,
+            onChanged: (v) =>
+                _updateConfig(_config.copyWith(playCompletionChime: v)),
+          ),
+          if (_config.pomodoroMode) ...[
+            const Divider(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Break: ${_config.breakMinutes} min',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      Slider(
+                        value: _config.breakMinutes.toDouble().clamp(3, 30),
+                        min: 3,
+                        max: 30,
+                        divisions: 27,
+                        onChanged: (v) => _updateConfig(
+                          _config.copyWith(breakMinutes: v.round()),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Cycles: ${_config.pomodoroCycles}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      Slider(
+                        value: _config.pomodoroCycles.toDouble().clamp(1, 8),
+                        min: 1,
+                        max: 8,
+                        divisions: 7,
+                        onChanged: (v) => _updateConfig(
+                          _config.copyWith(pomodoroCycles: v.round()),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-            Slider(
-              value: _config.focusMinutes.toDouble().clamp(1, 240),
-              min: 1,
-              max: 240,
-              divisions: 239,
-              label: '${_config.focusMinutes} min',
-              onChanged: (v) =>
-                  _updateConfig(_config.copyWith(focusMinutes: v.round())),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: presets.map((m) {
-                return ChoiceChip(
-                  label: Text('${m}m'),
-                  selected: _config.focusMinutes == m,
-                  onSelected: (_) =>
-                      _updateConfig(_config.copyWith(focusMinutes: m)),
-                );
-              }).toList(),
-            ),
-            const Divider(height: 24),
-            const Text(
-              'Offline Ambient Focus Sound',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: _ambientOptions.map((opt) {
-                return ChoiceChip(
-                  avatar: Icon(opt.icon, size: 16),
-                  label: Text(opt.label),
-                  selected: _config.ambientSoundMode == opt.mode,
-                  onSelected: (_) => _updateConfig(
-                    _config.copyWith(ambientSoundMode: opt.mode),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 10),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
-                'Keep Screen Awake During Study',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                'Unlock DND & Apps During Breaks',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
-              subtitle: const Text(
-                'Prevents tablet display from sleeping while timer runs',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: _config.keepScreenOn,
+              value: _config.unlockDuringBreak,
               onChanged: (v) =>
-                  _updateConfig(_config.copyWith(keepScreenOn: v)),
+                  _updateConfig(_config.copyWith(unlockDuringBreak: v)),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Completion Chime & Vibration',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-              ),
-              subtitle: const Text(
-                'Plays a gentle 3-note chime when study or break ends',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: _config.playCompletionChime,
-              onChanged: (v) =>
-                  _updateConfig(_config.copyWith(playCompletionChime: v)),
-            ),
-            if (_config.pomodoroMode) ...[
-              const Divider(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Break: ${_config.breakMinutes} min',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        Slider(
-                          value: _config.breakMinutes.toDouble().clamp(3, 30),
-                          min: 3,
-                          max: 30,
-                          divisions: 27,
-                          onChanged: (v) => _updateConfig(
-                            _config.copyWith(breakMinutes: v.round()),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Cycles: ${_config.pomodoroCycles}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        Slider(
-                          value: _config.pomodoroCycles.toDouble().clamp(1, 8),
-                          min: 1,
-                          max: 8,
-                          divisions: 7,
-                          onChanged: (v) => _updateConfig(
-                            _config.copyWith(pomodoroCycles: v.round()),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Unlock DND & Apps During Breaks',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                value: _config.unlockDuringBreak,
-                onChanged: (v) =>
-                    _updateConfig(_config.copyWith(unlockDuringBreak: v)),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
 
   Widget _buildStartButton(BuildContext context) {
+    final Color primary = Theme.of(context).colorScheme.primary;
+    final Color secondary = Theme.of(context).colorScheme.secondary;
     final endPreview = DateTime.now().millisecondsSinceEpoch +
         (_config.focusMinutes * 60 * 1000);
     return Column(
       children: [
-        SpringTapScale(
-          child: SizedBox(
-            width: double.infinity,
-            height: 58,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
+        PulseGlowWrapper(
+          glowColor: primary,
+          borderRadius: BorderRadius.circular(20),
+          child: SpringTapScale(
+            onTap: () => _startStudySession(),
+            child: ShimmerSweep(
+              borderRadius: BorderRadius.circular(20),
+              duration: const Duration(milliseconds: 3600),
+              child: Container(
+                width: double.infinity,
+                height: 58,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [primary, AppStatusColors.violet, secondary],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-              ),
-              onPressed: () => _startStudySession(),
-              icon: const Icon(Icons.lock_rounded, size: 22),
-              label: Text(
-                'Enter Study Mode (${_config.focusMinutes}m • Ends ${_formatClockTime(endPreview)})',
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.lock_rounded,
+                        color: Colors.white, size: 22),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        'Enter Study Mode (${_config.focusMinutes}m • Ends ${_formatClockTime(endPreview)})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => PostStudyTestScreen.openHistory(context),
-                icon: const Icon(Icons.quiz_outlined, size: 18),
-                label: const Text('1–10 Ratings'),
+              child: SpringTapScale(
+                child: OutlinedButton.icon(
+                  onPressed: () => PostStudyTestScreen.openHistory(context),
+                  icon: const Icon(Icons.quiz_outlined, size: 18),
+                  label: const Text('1–10 Ratings'),
+                ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () =>
-                    PostStudyTestScreen.openMistakeNotebook(context),
-                icon: const Icon(Icons.bookmark_remove_outlined, size: 18),
-                label: Text(
-                  'Mistakes (${AssessmentStore.instance.activeMistakeCount})',
+              child: SpringTapScale(
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      PostStudyTestScreen.openMistakeNotebook(context),
+                  icon: const Icon(Icons.bookmark_remove_outlined, size: 18),
+                  label: Text(
+                    'Mistakes (${AssessmentStore.instance.activeMistakeCount})',
+                  ),
                 ),
               ),
             ),
@@ -2371,38 +2573,40 @@ class _StudyModeScreenState extends State<StudyModeScreen>
 
   Widget _buildAllowedAppsCard(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Allowed Apps Whitelist',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: _glassBox(context, accent: AppStatusColors.success),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _gradientIconBadge(
+                Icons.apps_rounded,
+                AppStatusColors.success,
+                AppStatusColors.info,
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Allowed Apps Whitelist',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
                       ),
-                      Text(
-                        'ONLY these selected apps can open during Study Mode',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ],
-                  ),
+                    ),
+                    Text(
+                      'ONLY these selected apps can open during Study Mode',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ],
                 ),
-                FilledButton.tonalIcon(
+              ),
+              SpringTapScale(
+                child: FilledButton.tonalIcon(
                   onPressed: _loadingApps ? null : _openAllowedAppsPicker,
                   icon: _loadingApps
                       ? const SizedBox(
@@ -2413,56 +2617,55 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                       : const Icon(Icons.tune_rounded, size: 18),
                   label: const Text('Select Apps'),
                 ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            if (_config.allowedPackages.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Text(
-                  'Strict Zero-Apps Mode: Only StudyPrep will be allowed. Tap "Select Apps" to allow Calculator, Notes, PDF Reader, etc.',
-                  style: TextStyle(fontSize: 12.5),
-                ),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _config.allowedPackages.map((pkg) {
-                  final name = _config.allowedAppNames[pkg] ?? pkg;
-                  return InputChip(
-                    label: Text(name),
-                    onDeleted: () {
-                      final nextPkgs =
-                          List<String>.from(_config.allowedPackages)
-                            ..remove(pkg);
-                      final nextNames =
-                          Map<String, String>.from(_config.allowedAppNames)
-                            ..remove(pkg);
-                      _updateConfig(
-                        _config.copyWith(
-                          allowedPackages: nextPkgs,
-                          allowedAppNames: nextNames,
-                        ),
-                      );
-                    },
-                  );
-                }).toList(),
               ),
-          ],
-        ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (_config.allowedPackages.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Text(
+                'Strict Zero-Apps Mode: Only StudyPrep will be allowed. Tap "Select Apps" to allow Calculator, Notes, PDF Reader, etc.',
+                style: TextStyle(fontSize: 12.5),
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _config.allowedPackages.map((pkg) {
+                final name = _config.allowedAppNames[pkg] ?? pkg;
+                return InputChip(
+                  label: Text(name),
+                  onDeleted: () {
+                    final nextPkgs = List<String>.from(_config.allowedPackages)
+                      ..remove(pkg);
+                    final nextNames =
+                        Map<String, String>.from(_config.allowedAppNames)
+                          ..remove(pkg);
+                    _updateConfig(
+                      _config.copyWith(
+                        allowedPackages: nextPkgs,
+                        allowedAppNames: nextNames,
+                      ),
+                    );
+                  },
+                );
+              }).toList(),
+            ),
+        ],
       ),
     );
   }
 
   Widget _buildFocusAnalyticsCard(BuildContext context) {
-    final theme = Theme.of(context);
+    final primary = Theme.of(context).colorScheme.primary;
     final now = DateTime.now();
     final List<StudySessionRecord> history = _sessionStore.history;
 
@@ -2494,131 +2697,151 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     final sortedDistractions = topDistractions.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: _glassBox(context, accent: AppStatusColors.info),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _gradientIconBadge(
+                Icons.insights_rounded,
+                AppStatusColors.info,
+                AppStatusColors.violet,
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                'Focus & Distraction Analytics',
+                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _metricTile(
+                context,
+                'Today',
+                '${todayMinutes}m',
+                Icons.today_rounded,
+                primary,
+                AppStatusColors.violet,
+              ),
+              const SizedBox(width: 10),
+              _metricTile(
+                context,
+                'Total Focus',
+                '${(totalMinutes / 60).toStringAsFixed(1)}h',
+                Icons.timer_rounded,
+                AppStatusColors.info,
+                const Color(0xFF06B6D4),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _metricTile(
+                context,
+                'Completion',
+                '$completionRate%',
+                Icons.verified_rounded,
+                AppStatusColors.success,
+                AppStatusColors.info,
+              ),
+              const SizedBox(width: 10),
+              _metricTile(
+                context,
+                'Blocked',
+                '$totalBlocked',
+                Icons.gpp_good_rounded,
+                AppStatusColors.warning,
+                AppStatusColors.danger,
+              ),
+            ],
+          ),
+          if (sortedDistractions.isNotEmpty) ...[
+            const Divider(height: 24),
             const Text(
-              'Focus & Distraction Analytics',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                _metricTile(context, 'Today', '${todayMinutes}m', Icons.today),
-                const SizedBox(width: 10),
-                _metricTile(
-                  context,
-                  'Total Focus',
-                  '${(totalMinutes / 60).toStringAsFixed(1)}h',
-                  Icons.timer_outlined,
-                ),
-              ],
+              'Top Distracting Apps Caught',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                _metricTile(
-                  context,
-                  'Completion',
-                  '$completionRate%',
-                  Icons.verified_outlined,
-                ),
-                const SizedBox(width: 10),
-                _metricTile(
-                  context,
-                  'Blocked',
-                  '$totalBlocked',
-                  Icons.gpp_good_outlined,
-                ),
-              ],
-            ),
-            if (sortedDistractions.isNotEmpty) ...[
-              const Divider(height: 24),
-              const Text(
-                'Top Distracting Apps Caught',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              const SizedBox(height: 10),
-              ...sortedDistractions.take(4).map((e) {
-                final maxVal = sortedDistractions.first.value;
-                final ratio = maxVal > 0 ? e.value / maxVal : 0.0;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            e.key,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
+            ...sortedDistractions.take(4).map((e) {
+              final maxVal = sortedDistractions.first.value;
+              final ratio = maxVal > 0 ? e.value / maxVal : 0.0;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          e.key,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
                           ),
-                          Text(
-                            '${e.value}x blocked',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.orange,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: ratio,
-                          minHeight: 6,
-                          color: Colors.orange,
-                          backgroundColor: Colors.orange.withValues(alpha: 0.15),
                         ),
+                        Text(
+                          '${e.value}x blocked',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppStatusColors.warning,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: ratio,
+                        minHeight: 6,
+                        color: AppStatusColors.warning,
+                        backgroundColor:
+                            AppStatusColors.warning.withValues(alpha: 0.16),
                       ),
-                    ],
-                  ),
-                );
-              }),
-            ],
-            if (history.isNotEmpty) ...[
-              const Divider(height: 24),
-              const Text(
-                'Recent Focus Sessions',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              ...history.take(4).map((s) {
-                return ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    s.completed ? Icons.check_circle : Icons.pause_circle,
-                    color: s.completed ? Colors.green : Colors.orange,
-                    size: 20,
-                  ),
-                  title: Text(
-                    '${s.tag} • ${s.actualMinutes}/${s.plannedMinutes}m',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    '${s.blockedCount} distractions blocked',
-                    style: const TextStyle(fontSize: 11.5),
-                  ),
-                );
-              }),
-            ],
+                    ),
+                  ],
+                ),
+              );
+            }),
           ],
-        ),
+          if (history.isNotEmpty) ...[
+            const Divider(height: 24),
+            const Text(
+              'Recent Focus Sessions',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            ...history.take(4).map((s) {
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  s.completed ? Icons.check_circle : Icons.pause_circle,
+                  color: s.completed
+                      ? AppStatusColors.success
+                      : AppStatusColors.warning,
+                  size: 20,
+                ),
+                title: Text(
+                  '${s.tag} • ${s.actualMinutes}/${s.plannedMinutes}m',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  '${s.blockedCount} distractions blocked',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+              );
+            }),
+          ],
+        ],
       ),
     );
   }
@@ -2626,61 +2849,59 @@ class _StudyModeScreenState extends State<StudyModeScreen>
   Widget _buildDoubtScratchpadHistoryCard(BuildContext context) {
     final theme = Theme.of(context);
     final List<StudyDoubtNote> doubts = _sessionStore.doubts;
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.edit_note_rounded, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Doubt Scratchpad (${_sessionStore.unresolvedDoubtsCount} open)',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: _glassBox(context, accent: AppStatusColors.pink),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _gradientIconBadge(
+                Icons.edit_note_rounded,
+                AppStatusColors.pink,
+                AppStatusColors.violet,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Doubt Scratchpad (${_sessionStore.unresolvedDoubtsCount} open)',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ...doubts.take(6).map((d) {
-              return ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Checkbox(
-                  value: d.isResolved,
-                  onChanged: (_) => _sessionStore.toggleDoubtResolved(d.id),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...doubts.take(6).map((d) {
+            return ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Checkbox(
+                value: d.isResolved,
+                onChanged: (_) => _sessionStore.toggleDoubtResolved(d.id),
+              ),
+              title: Text(
+                d.text,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  decoration:
+                      d.isResolved ? TextDecoration.lineThrough : null,
+                  color: d.isResolved ? theme.hintColor : null,
                 ),
-                title: Text(
-                  d.text,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    decoration:
-                        d.isResolved ? TextDecoration.lineThrough : null,
-                    color: d.isResolved ? theme.hintColor : null,
-                  ),
-                ),
-                subtitle: d.contextTag.isEmpty
-                    ? null
-                    : Text(d.contextTag, style: const TextStyle(fontSize: 11)),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  onPressed: () => _sessionStore.deleteDoubt(d.id),
-                ),
-              );
-            }),
-          ],
-        ),
+              ),
+              subtitle: d.contextTag.isEmpty
+                  ? null
+                  : Text(d.contextTag, style: const TextStyle(fontSize: 11)),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                onPressed: () => _sessionStore.deleteDoubt(d.id),
+              ),
+            );
+          }),
+        ],
       ),
     );
   }
@@ -2690,37 +2911,69 @@ class _StudyModeScreenState extends State<StudyModeScreen>
     String label,
     String value,
     IconData icon,
+    Color color,
+    Color gradientEnd,
   ) {
     final theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color:
-              theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: theme.colorScheme.primary),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 11.5, color: theme.hintColor),
-                ),
-              ],
+      child: TiltPressCard(
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [color.withAlpha(48), theme.colorScheme.surface]
+                  : [Colors.white.withAlpha(242), color.withAlpha(24)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-          ],
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: color.withAlpha(isDark ? 88 : 65),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [color, gradientEnd],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: Colors.white),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: theme.hintColor),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
