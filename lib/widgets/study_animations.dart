@@ -549,6 +549,7 @@ class _AuroraPainter extends CustomPainter {
         canvas.drawCircle(Offset(x, y), radius, motePaint);
       }
     }
+
   }
 
   @override
@@ -1230,13 +1231,30 @@ class _AnimatedFlameBadgeState extends State<AnimatedFlameBadge>
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (context, child) {
-          final double v = Curves.easeInOut.transform(_ctrl.value);
-          return Transform.scale(
-            scale: 0.94 + v * 0.14,
-            child: Transform.rotate(
-              angle: (v - 0.5) * 0.14,
-              child: child,
-            ),
+          final double v = Curves.easeInOutSine.transform(_ctrl.value);
+          final int glowAlpha = (28 + (v * 42)).round().clamp(0, 255);
+          return Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: widget.size * 1.15,
+                height: widget.size * 1.15,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      widget.color.withAlpha(glowAlpha),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+              Transform.scale(
+                scale: 0.96 + (v * 0.08),
+                child: child,
+              ),
+            ],
           );
         },
         child: Icon(
@@ -2332,10 +2350,10 @@ class _TiltPressCardState extends State<TiltPressCard> {
                         borderRadius: widget.borderRadius,
                         gradient: RadialGradient(
                           center: _glintAlign,
-                          radius: 0.95,
+                          radius: 0.92,
                           colors: [
-                            Colors.white.withAlpha(52),
-                            Colors.white.withAlpha(14),
+                            Colors.white.withAlpha(42),
+                            Colors.white.withAlpha(10),
                             Colors.transparent,
                           ],
                           stops: const [0.0, 0.45, 1.0],
