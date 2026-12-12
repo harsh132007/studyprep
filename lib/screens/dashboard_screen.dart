@@ -701,31 +701,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(width: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   colors: [AppStatusColors.warning, AppStatusColors.danger],
                 ),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Open',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  SizedBox(width: 4),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    color: Colors.white,
-                    size: 15,
-                  ),
-                ],
+              child: const Icon(
+                Icons.arrow_forward_rounded,
+                color: Colors.white,
+                size: 17,
               ),
             ),
           ],
@@ -866,31 +854,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(width: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [primary, AppStatusColors.violet],
                 ),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Open',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  SizedBox(width: 4),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    color: Colors.white,
-                    size: 15,
-                  ),
-                ],
+              child: const Icon(
+                Icons.arrow_forward_rounded,
+                color: Colors.white,
+                size: 17,
               ),
             ),
           ],
@@ -1221,9 +1197,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
               FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 8,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
                 onPressed: widget.onOpenAnalytics,
-                icon: const Icon(Icons.insights_rounded, size: 17),
-                label: const Text('Full Stats'),
+                icon: const Icon(Icons.insights_rounded, size: 16),
+                label: const Text('Stats'),
               ),
             ],
           ),
@@ -1955,9 +1938,9 @@ class _WelcomeHeroCard extends StatelessWidget {
                 children: [
                   Text(
                     '$greeting, $studentName!',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Colors.white,
-                      fontSize: 24,
+                      fontSize: isWide ? 24 : 20.5,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.4,
                     ),
@@ -2115,7 +2098,7 @@ class _WelcomeHeroCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(isWide ? 24 : 18),
                 child: isWide
                     ? Row(
                         children: [
