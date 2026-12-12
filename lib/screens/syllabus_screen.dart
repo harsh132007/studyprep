@@ -2142,6 +2142,98 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                 final bool isWide = constraints.maxWidth >= 860;
                 final double pad = isWide ? 24 : 14;
 
+                if (!isWide) {
+                  // On phones, scroll the entire syllabus page smoothly so stacked
+                  // headers never crush or cut off the chapters/roadmap list.
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(pad, 12, pad, 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        StaggeredEntrance(
+                          delayMs: 0,
+                          child: _buildAuroraHeroHeader(
+                            palette: palette,
+                            primary: primary,
+                            secondary: secondary,
+                            syl: syl,
+                            isWide: false,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        if (activeSubject != null) ...[
+                          StaggeredEntrance(
+                            delayMs: 60,
+                            child: _buildWorkspaceSwitcher(
+                              palette: palette,
+                              primary: primary,
+                              isDark: isDark,
+                              syl: syl,
+                              isWide: false,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (activeSubject == null)
+                          _buildFlagshipEmptyState(
+                            palette: palette,
+                            primary: primary,
+                            secondary: secondary,
+                            isDark: isDark,
+                            isWide: false,
+                            scrollable: false,
+                          )
+                        else if (_workspaceTab == 1)
+                          _buildDayByDayRoadmapPane(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            syl: syl,
+                            scrollableInner: false,
+                          )
+                        else ...[
+                          _buildSearchAndFilters(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            syl: syl,
+                            isWide: false,
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            height: 92,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: syl.subjects.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 10),
+                              itemBuilder: (context, index) {
+                                final SubjectItem sub = syl.subjects[index];
+                                final bool isSel = sub.id == activeSubject.id;
+                                return _buildCompactSubjectChip(
+                                  subject: sub,
+                                  isSelected: isSel,
+                                  palette: palette,
+                                  isDark: isDark,
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          _buildSubjectDetailPane(
+                            palette: palette,
+                            primary: primary,
+                            isDark: isDark,
+                            syl: syl,
+                            subject: activeSubject,
+                            scrollableInner: false,
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }
+
                 return Column(
                   children: [
                     Padding(
@@ -2153,7 +2245,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                           primary: primary,
                           secondary: secondary,
                           syl: syl,
-                          isWide: isWide,
+                          isWide: true,
                         ),
                       ),
                     ),
@@ -2167,7 +2259,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                             primary: primary,
                             isDark: isDark,
                             syl: syl,
-                            isWide: isWide,
+                            isWide: true,
                           ),
                         ),
                       ),
@@ -2180,7 +2272,8 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                               primary: primary,
                               secondary: secondary,
                               isDark: isDark,
-                              isWide: isWide,
+                              isWide: true,
+                              scrollable: true,
                             )
                           : (_workspaceTab == 1
                               ? Padding(
@@ -2190,6 +2283,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                                     primary: primary,
                                     isDark: isDark,
                                     syl: syl,
+                                    scrollableInner: true,
                                   ),
                                 )
                               : Column(
@@ -2202,13 +2296,13 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                                         primary: primary,
                                         isDark: isDark,
                                         syl: syl,
-                                        isWide: isWide,
+                                        isWide: true,
                                       ),
                                     ),
                                     const SizedBox(height: 10),
                                     Expanded(
                                       child: _buildSyllabusWorkspace(
-                                        isWide: isWide,
+                                        isWide: true,
                                         pad: pad,
                                         palette: palette,
                                         primary: primary,
@@ -2524,6 +2618,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     required Color secondary,
     required bool isDark,
     required bool isWide,
+    bool scrollable = true,
   }) {
     final List<
         ({
@@ -2578,7 +2673,10 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     ];
 
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(isWide ? 24 : 14, 6, isWide ? 24 : 14, 24),
+      physics: scrollable
+          ? null
+          : const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(isWide ? 24 : 0, 6, isWide ? 24 : 0, 12),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 960),
@@ -2935,6 +3033,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     required Color primary,
     required bool isDark,
     required SyllabusController syl,
+    bool scrollableInner = true,
   }) {
     final SyllabusPlanMeta meta = syl.planMeta;
     final Map<int, List<RoadmapTopicSlot>> map = syl.roadmapByDay;
@@ -3053,12 +3152,61 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
             ),
           ),
           Divider(height: 1, color: palette.border),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(14),
-              itemCount: totalDays,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, idx) {
+          if (scrollableInner)
+            Expanded(
+              child: _buildRoadmapListView(
+                totalDays: totalDays,
+                covDays: covDays,
+                revDays: revDays,
+                start: start,
+                meta: meta,
+                map: map,
+                palette: palette,
+                primary: primary,
+                isDark: isDark,
+                syl: syl,
+                scrollableInner: true,
+              ),
+            )
+          else
+            _buildRoadmapListView(
+              totalDays: totalDays,
+              covDays: covDays,
+              revDays: revDays,
+              start: start,
+              meta: meta,
+              map: map,
+              palette: palette,
+              primary: primary,
+              isDark: isDark,
+              syl: syl,
+              scrollableInner: false,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRoadmapListView({
+    required int totalDays,
+    required int covDays,
+    required int revDays,
+    required DateTime start,
+    required SyllabusPlanMeta meta,
+    required Map<int, List<RoadmapTopicSlot>> map,
+    required AppPalette palette,
+    required Color primary,
+    required bool isDark,
+    required SyllabusController syl,
+    required bool scrollableInner,
+  }) {
+    return ListView.separated(
+      shrinkWrap: !scrollableInner,
+      physics: scrollableInner ? null : const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(14),
+      itemCount: totalDays,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, idx) {
                 final int dayNum = idx + 1;
                 final DateTime dayDate = start.add(Duration(days: idx));
                 final bool isCoverage = dayNum <= covDays;
@@ -3336,11 +3484,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                     ],
                   ),
                 );
-              },
-            ),
-          ),
-        ],
-      ),
+      },
     );
   }
 
@@ -3805,6 +3949,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
     required bool isDark,
     required SyllabusController syl,
     required SubjectItem subject,
+    bool scrollableInner = true,
   }) {
     final int pct = (subject.progress * 100).round();
     final List<ChapterItem> orderedChapters = _sortedChapters(subject.chapters);
@@ -4026,53 +4171,83 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
             ),
           ),
           Divider(height: 1, color: palette.border),
-          Expanded(
-            child: orderedChapters.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'No ${syl.labels.chapterLabel}s in ${subject.name} yet.',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          SpringTapScale(
-                            child: FilledButton.icon(
-                              onPressed: () =>
-                                  _showChapterDialog(subjectId: subject.id),
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              label: Text(
-                                  'Add First ${syl.labels.chapterLabel}'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(14),
-                    itemCount: orderedChapters.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final ChapterItem chapter = orderedChapters[index];
-                      return _buildChapterCard(
-                        palette: palette,
-                        isDark: isDark,
-                        syl: syl,
-                        subject: subject,
-                        chapter: chapter,
-                      );
-                    },
-                  ),
-          ),
+          if (scrollableInner)
+            Expanded(
+              child: _buildChaptersListBody(
+                orderedChapters: orderedChapters,
+                palette: palette,
+                isDark: isDark,
+                syl: syl,
+                subject: subject,
+                scrollableInner: true,
+              ),
+            )
+          else
+            _buildChaptersListBody(
+              orderedChapters: orderedChapters,
+              palette: palette,
+              isDark: isDark,
+              syl: syl,
+              subject: subject,
+              scrollableInner: false,
+            ),
         ],
       ),
+    );
+  }
+
+  Widget _buildChaptersListBody({
+    required List<ChapterItem> orderedChapters,
+    required AppPalette palette,
+    required bool isDark,
+    required SyllabusController syl,
+    required SubjectItem subject,
+    required bool scrollableInner,
+  }) {
+    if (orderedChapters.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'No ${syl.labels.chapterLabel}s in ${subject.name} yet.',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: palette.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SpringTapScale(
+                child: FilledButton.icon(
+                  onPressed: () => _showChapterDialog(subjectId: subject.id),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text('Add First ${syl.labels.chapterLabel}'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      shrinkWrap: !scrollableInner,
+      physics: scrollableInner ? null : const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(14),
+      itemCount: orderedChapters.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final ChapterItem chapter = orderedChapters[index];
+        return _buildChapterCard(
+          palette: palette,
+          isDark: isDark,
+          syl: syl,
+          subject: subject,
+          chapter: chapter,
+        );
+      },
     );
   }
 
@@ -4176,6 +4351,9 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ),
                     ),
                     IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      padding: const EdgeInsets.all(4),
                       tooltip: 'Add ${syl.labels.topicLabel}',
                       onPressed: () => _showTopicDialog(
                         subjectId: subject.id,
@@ -4184,18 +4362,24 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       icon: Icon(
                         Icons.add_circle_outline_rounded,
                         color: subject.color,
-                        size: 22,
+                        size: 21,
                       ),
                     ),
                     IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
+                      padding: const EdgeInsets.all(4),
                       tooltip: 'Edit ${syl.labels.chapterLabel}',
                       onPressed: () => _showChapterDialog(
                         subjectId: subject.id,
                         existing: chapter,
                       ),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      icon: const Icon(Icons.edit_outlined, size: 17.5),
                     ),
                     IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
+                      padding: const EdgeInsets.all(4),
                       tooltip: 'Delete ${syl.labels.chapterLabel}',
                       onPressed: () => _confirmDelete(
                         title: 'Delete ${chapter.title}?',
@@ -4208,7 +4392,7 @@ class _SyllabusScreenState extends State<SyllabusScreen> {
                       ),
                       icon: const Icon(
                         Icons.delete_outline_rounded,
-                        size: 18,
+                        size: 17.5,
                         color: AppStatusColors.danger,
                       ),
                     ),
