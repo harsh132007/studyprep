@@ -376,8 +376,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final bool useTabletRail = constraints.maxWidth >= 720;
+                  final bool isCompactPhone = constraints.maxWidth < 430;
 
-                  final Widget contentStack = TweenAnimationBuilder<Color?>(
+                  final Widget contentStack = AnimatedTabStack(
+                    index: _currentIndex,
+                    children: _cachedPages,
+                  );
+
+                  return TweenAnimationBuilder<Color?>(
                     tween: ColorTween(end: moodPrimary),
                     duration: const Duration(milliseconds: 520),
                     curve: Curves.easeOutCubic,
@@ -390,224 +396,226 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         child: child!,
                       );
                     },
-                    child: AnimatedTabStack(
-                      index: _currentIndex,
-                      children: _cachedPages,
-                    ),
-                  );
-
-                  return Scaffold(
-                    extendBody: !useTabletRail,
-                    appBar: AppBar(
-                      bottom: PreferredSize(
-                        preferredSize: const Size.fromHeight(2.5),
-                        child: AnimatedGradientBar(
-                          height: 2.5,
-                          colors: [
-                            activeTabColor.withAlpha(190),
-                            AppStatusColors.pink.withAlpha(145),
-                            s.secondaryColor.withAlpha(175),
-                            primary.withAlpha(175),
-                          ],
+                    child: Scaffold(
+                      backgroundColor: Colors.transparent,
+                      extendBody: false,
+                      appBar: AppBar(
+                        titleSpacing: isCompactPhone ? 12 : 16,
+                        bottom: PreferredSize(
+                          preferredSize: const Size.fromHeight(2.5),
+                          child: AnimatedGradientBar(
+                            height: 2.5,
+                            colors: [
+                              activeTabColor.withAlpha(190),
+                              AppStatusColors.pink.withAlpha(145),
+                              s.secondaryColor.withAlpha(175),
+                              primary.withAlpha(175),
+                            ],
+                          ),
                         ),
-                      ),
-                      title: Row(
-                        children: [
-                          SpringTapScale(
-                            pressedScale: 0.86,
-                            onTap: () {
-                              _logoBurstController.burst();
-                              if (_currentIndex != 0 && !isLocked) {
-                                _goToTab(0);
-                              }
-                            },
-                            child: ShimmerSweep(
-                              borderRadius: BorderRadius.circular(12),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 360),
-                                curve: Curves.easeOutCubic,
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      isLocked
-                                          ? AppStatusColors.danger
-                                          : primary,
-                                      isLocked
-                                          ? AppStatusColors.warning
-                                          : activeTabColor,
+                        title: Row(
+                          children: [
+                            SpringTapScale(
+                              pressedScale: 0.86,
+                              onTap: () {
+                                _logoBurstController.burst();
+                                if (_currentIndex != 0 && !isLocked) {
+                                  _goToTab(0);
+                                }
+                              },
+                              child: ShimmerSweep(
+                                borderRadius: BorderRadius.circular(11),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 360),
+                                  curve: Curves.easeOutCubic,
+                                  width: isCompactPhone ? 34 : 38,
+                                  height: isCompactPhone ? 34 : 38,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        isLocked
+                                            ? AppStatusColors.danger
+                                            : primary,
+                                        isLocked
+                                            ? AppStatusColors.warning
+                                            : activeTabColor,
+                                      ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius: BorderRadius.circular(11),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: (isLocked
+                                                ? AppStatusColors.danger
+                                                : activeTabColor)
+                                            .withAlpha(90),
+                                        blurRadius: 12,
+                                        offset: const Offset(0, 3),
+                                      ),
                                     ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
                                   ),
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: (isLocked
-                                              ? AppStatusColors.danger
-                                              : activeTabColor)
-                                          .withAlpha(90),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 3),
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 260),
+                                    transitionBuilder: (child, anim) =>
+                                        ScaleTransition(
+                                      scale: anim,
+                                      child: FadeTransition(
+                                        opacity: anim,
+                                        child: child,
+                                      ),
                                     ),
-                                  ],
-                                ),
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 260),
-                                  transitionBuilder: (child, anim) =>
-                                      ScaleTransition(
-                                    scale: anim,
-                                    child: FadeTransition(
-                                      opacity: anim,
-                                      child: child,
+                                    child: Icon(
+                                      isLocked
+                                          ? Icons.lock_rounded
+                                          : Icons.auto_stories_rounded,
+                                      key: ValueKey<bool>(isLocked),
+                                      color: Colors.white,
+                                      size: isCompactPhone ? 18 : 20,
                                     ),
-                                  ),
-                                  child: Icon(
-                                    isLocked
-                                        ? Icons.lock_rounded
-                                        : Icons.auto_stories_rounded,
-                                    key: ValueKey<bool>(isLocked),
-                                    color: Colors.white,
-                                    size: 20,
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Flexible(
-                                      child: AnimatedSwitcher(
-                                        duration:
-                                            const Duration(milliseconds: 240),
-                                        layoutBuilder:
-                                            (currentChild, previousChildren) {
-                                          return Stack(
-                                            alignment: Alignment.centerLeft,
-                                            children: <Widget>[
-                                              ...previousChildren,
-                                              if (currentChild != null)
-                                                currentChild,
-                                            ],
-                                          );
-                                        },
-                                        child: Text(
-                                          isLocked
-                                              ? 'StudyPrep • Locked'
-                                              : 'StudyPrep',
-                                          key: ValueKey<bool>(isLocked),
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: -0.3,
+                            SizedBox(width: isCompactPhone ? 9 : 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: AnimatedSwitcher(
+                                          duration: const Duration(
+                                              milliseconds: 240),
+                                          layoutBuilder: (currentChild,
+                                              previousChildren) {
+                                            return Stack(
+                                              alignment: Alignment.centerLeft,
+                                              children: <Widget>[
+                                                ...previousChildren,
+                                                if (currentChild != null)
+                                                  currentChild,
+                                              ],
+                                            );
+                                          },
+                                          child: Text(
+                                            isLocked
+                                                ? 'StudyPrep • Locked'
+                                                : 'StudyPrep',
+                                            key: ValueKey<bool>(isLocked),
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize:
+                                                  isCompactPhone ? 16.5 : 18,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.3,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    LiveSonarDot(
-                                      color: isLocked
-                                          ? AppStatusColors.danger
-                                          : activeTabColor,
-                                      size: 7.0,
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  isLocked
-                                      ? 'Passcode required to unlock or minimize'
-                                      : s.tagline,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: palette.textSecondary,
+                                      const SizedBox(width: 4),
+                                      LiveSonarDot(
+                                        color: isLocked
+                                            ? AppStatusColors.danger
+                                            : activeTabColor,
+                                        size: 6.5,
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
+                                  Text(
+                                    isLocked
+                                        ? 'Passcode required to unlock'
+                                        : s.tagline,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: isCompactPhone ? 10.5 : 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        actions: [
+                          _appBarActionPill(
+                            pillKey: _devBtnKey,
+                            tooltip: 'Meet the Developers',
+                            icon: Icons.code_rounded,
+                            color: AppStatusColors.violet,
+                            compact: isCompactPhone,
+                            onPressed: _openDevelopersSpace,
+                          ),
+                          SizedBox(width: isCompactPhone ? 4 : 6),
+                          _appBarActionPill(
+                            pillKey: _themeBtnKey,
+                            tooltip: 'Theme: ${s.themeModeLabel} (tap to switch)',
+                            color: AppStatusColors.warning,
+                            compact: isCompactPhone,
+                            onPressed: _handleThemeCycle,
+                            customIcon: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 300),
+                              transitionBuilder: (child, anim) {
+                                return RotationTransition(
+                                  turns: Tween<double>(begin: 0.72, end: 1.0)
+                                      .animate(anim),
+                                  child:
+                                      ScaleTransition(scale: anim, child: child),
+                                );
+                              },
+                              child: Icon(
+                                _themeIconForMode(s.themeModeIndex),
+                                key: ValueKey<int>(s.themeModeIndex),
+                                color: AppStatusColors.warning,
+                                size: isCompactPhone ? 17.5 : 19,
+                              ),
                             ),
                           ),
+                          SizedBox(width: isCompactPhone ? 4 : 6),
+                          _appBarActionPill(
+                            pillKey: _customBtnKey,
+                            tooltip: 'Customization Studio',
+                            icon: Icons.tune_rounded,
+                            color: primary,
+                            compact: isCompactPhone,
+                            onPressed: _openCustomizationStudio,
+                          ),
+                          SizedBox(width: isCompactPhone ? 8 : 12),
                         ],
                       ),
-                      actions: [
-                        _appBarActionPill(
-                          pillKey: _devBtnKey,
-                          tooltip: 'Meet the Developers',
-                          icon: Icons.code_rounded,
-                          color: AppStatusColors.violet,
-                          onPressed: _openDevelopersSpace,
-                        ),
-                        const SizedBox(width: 6),
-                        _appBarActionPill(
-                          pillKey: _themeBtnKey,
-                          tooltip: 'Theme: ${s.themeModeLabel} (tap to switch)',
-                          color: AppStatusColors.warning,
-                          onPressed: _handleThemeCycle,
-                          customIcon: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 300),
-                            transitionBuilder: (child, anim) {
-                              return RotationTransition(
-                                turns: Tween<double>(begin: 0.72, end: 1.0)
-                                    .animate(anim),
-                                child: ScaleTransition(scale: anim, child: child),
-                              );
-                            },
-                            child: Icon(
-                              _themeIconForMode(s.themeModeIndex),
-                              key: ValueKey<int>(s.themeModeIndex),
-                              color: AppStatusColors.warning,
-                              size: 19,
+                      body: useTabletRail
+                          ? Row(
+                              children: [
+                                _AnimatedGlassNavRail(
+                                  sections: _sections,
+                                  selectedIndex: _currentIndex,
+                                  isDark: s.isDarkOrAmoled,
+                                  isAmoled: isAmoled,
+                                  isStudyLocked: isLocked,
+                                  palette: palette,
+                                  onSelect: _goToTab,
+                                ),
+                                Expanded(child: contentStack),
+                              ],
+                            )
+                          : contentStack,
+                      bottomNavigationBar: useTabletRail
+                          ? null
+                          : _AnimatedGlassBottomDock(
+                              sections: _sections,
+                              selectedIndex: _currentIndex,
+                              isDark: s.isDarkOrAmoled,
+                              isAmoled: isAmoled,
+                              isStudyLocked: isLocked,
+                              palette: palette,
+                              onSelect: _goToTab,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        _appBarActionPill(
-                          pillKey: _customBtnKey,
-                          tooltip: 'Customization Studio',
-                          icon: Icons.tune_rounded,
-                          color: primary,
-                          onPressed: _openCustomizationStudio,
-                        ),
-                        const SizedBox(width: 12),
-                      ],
                     ),
-                    body: useTabletRail
-                        ? Row(
-                            children: [
-                              _AnimatedGlassNavRail(
-                                sections: _sections,
-                                selectedIndex: _currentIndex,
-                                isDark: s.isDarkOrAmoled,
-                                isAmoled: isAmoled,
-                                isStudyLocked: isLocked,
-                                palette: palette,
-                                onSelect: _goToTab,
-                              ),
-                              Expanded(child: contentStack),
-                            ],
-                          )
-                        : contentStack,
-                    bottomNavigationBar: useTabletRail
-                        ? null
-                        : _AnimatedGlassBottomDock(
-                            sections: _sections,
-                            selectedIndex: _currentIndex,
-                            isDark: s.isDarkOrAmoled,
-                            isAmoled: isAmoled,
-                            isStudyLocked: isLocked,
-                            palette: palette,
-                            onSelect: _goToTab,
-                          ),
                   );
                 },
               ),
@@ -623,9 +631,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     required String tooltip,
     required Color color,
     required VoidCallback onPressed,
+    bool compact = false,
     IconData? icon,
     Widget? customIcon,
   }) {
+    final double dim = compact ? 33 : 36;
     return Tooltip(
       message: tooltip,
       child: SpringTapScale(
@@ -633,15 +643,15 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         pressedScale: 0.86,
         child: Container(
           key: pillKey,
-          width: 36,
-          height: 36,
+          width: dim,
+          height: dim,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: color.withAlpha(26),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(11),
             border: Border.all(color: color.withAlpha(65)),
           ),
-          child: customIcon ?? Icon(icon, color: color, size: 19),
+          child: customIcon ?? Icon(icon, color: color, size: compact ? 17.5 : 19),
         ),
       ),
     );
@@ -862,10 +872,10 @@ class _AnimatedGlassBottomDock extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          height: 62,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(22),
@@ -990,21 +1000,27 @@ class _AnimatedGlassBottomDock extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 2),
-                              AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 220),
-                                style: TextStyle(
-                                  fontSize: selected ? 10.5 : 9.8,
-                                  fontWeight: selected
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  color: selected
-                                      ? sec.tint
-                                      : palette.textSecondary,
-                                ),
-                                child: Text(
-                                  sec.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 2),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: AnimatedDefaultTextStyle(
+                                    duration: const Duration(milliseconds: 220),
+                                    style: TextStyle(
+                                      fontSize: selected ? 10.2 : 9.6,
+                                      fontWeight: selected
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      color: selected
+                                          ? sec.tint
+                                          : palette.textSecondary,
+                                    ),
+                                    child: Text(
+                                      sec.label,
+                                      maxLines: 1,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
