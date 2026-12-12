@@ -1796,55 +1796,72 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               // Breathing Glowing Aura + Orbiting Spark Focus Ring!
               StaggeredEntrance(
                 delayMs: 80,
-                child: BreathingFocusRing(
-                  progress: progress.clamp(0.0, 1.0),
-                  color: activeColor,
-                  size: 286,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: activeColor.withAlpha(30),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          _isBreakPhase ? 'RECHARGE BREAK' : 'PASSCODE LOCKED',
-                          style: TextStyle(
-                            fontSize: 11,
-                            letterSpacing: 1.4,
-                            fontWeight: FontWeight.w800,
-                            color: activeColor,
-                          ),
+                child: LayoutBuilder(
+                  builder: (context, ringConstraints) {
+                    final double ringSize =
+                        min(286.0, ringConstraints.maxWidth.clamp(220.0, 286.0));
+                    return BreathingFocusRing(
+                      progress: progress.clamp(0.0, 1.0),
+                      color: activeColor,
+                      size: ringSize,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: activeColor.withAlpha(30),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                _isBreakPhase
+                                    ? 'RECHARGE BREAK'
+                                    : 'PASSCODE LOCKED',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  letterSpacing: 1.2,
+                                  fontWeight: FontWeight.w800,
+                                  color: activeColor,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: RollingDigitText(
+                                text: _formatRemaining(targetEnd),
+                                rollDown: true,
+                                duration: const Duration(milliseconds: 280),
+                                style: const TextStyle(
+                                  fontSize: 46,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Distractions Blocked: ${_status.sessionBlockedCount}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _status.sessionBlockedCount > 0
+                                      ? AppStatusColors.warning
+                                      : AppStatusColors.success,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      RollingDigitText(
-                        text: _formatRemaining(targetEnd),
-                        rollDown: true,
-                        duration: const Duration(milliseconds: 280),
-                        style: const TextStyle(
-                          fontSize: 48,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Distractions Blocked: ${_status.sessionBlockedCount}',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: _status.sessionBlockedCount > 0
-                              ? AppStatusColors.warning
-                              : AppStatusColors.success,
-                        ),
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 22),
@@ -2061,10 +2078,12 @@ class _StudyModeScreenState extends State<StudyModeScreen>
               const SizedBox(height: 22),
 
               SpringTapScale(
-                child: SizedBox(
-                  width: 320,
-                  height: 54,
-                  child: OutlinedButton.icon(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 340),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppStatusColors.danger,
                       side: BorderSide(
@@ -2078,10 +2097,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                       ),
                     ),
                     onPressed: _requestPasscodeToUnlockAndStop,
-                    icon: const Icon(Icons.lock_open_rounded),
-                    label: const Text(
-                      'Unlock & End Study Mode (Passcode)',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                      icon: const Icon(Icons.lock_open_rounded),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Unlock & End Study Mode (Passcode)',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -2201,8 +2224,8 @@ class _StudyModeScreenState extends State<StudyModeScreen>
         (!_status.usageStatsGranted ? 1 : 0);
 
     final Widget dialPreview = Container(
-      width: 118,
-      height: 118,
+      width: isWide ? 118 : 102,
+      height: isWide ? 118 : 102,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: Colors.white.withAlpha(32),
@@ -2491,7 +2514,7 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(22),
+                padding: EdgeInsets.all(isWide ? 22 : 16),
                 child: isWide
                     ? Row(
                         children: [
@@ -2620,6 +2643,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: Colors.white,
                                     backgroundColor: Colors.white.withAlpha(24),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 11,
+                                    ),
                                     side: BorderSide(
                                         color: Colors.white.withAlpha(130)),
                                     shape: RoundedRectangleBorder(
@@ -2627,8 +2654,14 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                                     ),
                                   ),
                                   icon:
-                                      const Icon(Icons.quiz_outlined, size: 16),
-                                  label: const Text('1–10 Ratings'),
+                                      const Icon(Icons.quiz_outlined, size: 15),
+                                  label: const FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      '1–10 Ratings',
+                                      maxLines: 1,
+                                    ),
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -2640,6 +2673,10 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: Colors.white,
                                     backgroundColor: Colors.white.withAlpha(24),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 11,
+                                    ),
                                     side: BorderSide(
                                         color: Colors.white.withAlpha(130)),
                                     shape: RoundedRectangleBorder(
@@ -2648,9 +2685,13 @@ class _StudyModeScreenState extends State<StudyModeScreen>
                                   ),
                                   icon: const Icon(
                                       Icons.bookmark_remove_outlined,
-                                      size: 16),
-                                  label: Text(
-                                    'Mistakes (${AssessmentStore.instance.activeMistakeCount})',
+                                      size: 15),
+                                  label: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      'Mistakes (${AssessmentStore.instance.activeMistakeCount})',
+                                      maxLines: 1,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -3078,13 +3119,15 @@ class _StudyModeScreenState extends State<StudyModeScreen>
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
           ),
           const SizedBox(height: 10),
-          GridView.count(
-            crossAxisCount: 2,
+          GridView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 2.6,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              mainAxisExtent: 62,
+            ),
             children: _ambientOptions.map((opt) {
               final bool sel = _config.ambientSoundMode == opt.mode;
               return SpringTapScale(
