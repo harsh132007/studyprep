@@ -1794,9 +1794,9 @@ class _PlannerScreenState extends State<PlannerScreen> {
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
-              childAspectRatio: 1.08,
+              mainAxisSpacing: 5,
+              crossAxisSpacing: 5,
+              childAspectRatio: 0.84,
             ),
             itemCount: leadingBlanks + daysInMonth,
             itemBuilder: (context, index) {
@@ -1843,9 +1843,11 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       width: (isSelected || isToday || isExam) ? 1.8 : 1,
                     ),
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
                       Text(
                         '$dayNum',
                         style: TextStyle(
@@ -1902,7 +1904,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                 : palette.textSecondary,
                           ),
                         ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -1930,35 +1933,10 @@ class _PlannerScreenState extends State<PlannerScreen> {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppStatusColors.danger.withAlpha(110)),
       ),
-      child: Row(
-        children: [
-          _gradientIconBadge(
-            Icons.warning_amber_rounded,
-            AppStatusColors.danger,
-            AppStatusColors.warning,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$overdueCount Unfinished Past Session${overdueCount == 1 ? '' : 's'}',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: AppStatusColors.danger,
-                  ),
-                ),
-                Text(
-                  'Redistribute them cleanly into your open upcoming study slots.',
-                  style: TextStyle(fontSize: 12, color: palette.textSecondary),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          SpringTapScale(
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final bool stackBtn = c.maxWidth < 480;
+          final Widget btn = SpringTapScale(
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: AppStatusColors.danger,
@@ -1975,8 +1953,53 @@ class _PlannerScreenState extends State<PlannerScreen> {
               icon: const Icon(Icons.update_rounded, size: 18),
               label: const Text('Smart Reschedule'),
             ),
-          ),
-        ],
+          );
+          final Widget infoRow = Row(
+            children: [
+              _gradientIconBadge(
+                Icons.warning_amber_rounded,
+                AppStatusColors.danger,
+                AppStatusColors.warning,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$overdueCount Unfinished Past Session${overdueCount == 1 ? '' : 's'}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppStatusColors.danger,
+                      ),
+                    ),
+                    Text(
+                      'Redistribute them cleanly into your open upcoming study slots.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!stackBtn) ...[
+                const SizedBox(width: 10),
+                btn,
+              ],
+            ],
+          );
+          if (!stackBtn) return infoRow;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              infoRow,
+              const SizedBox(height: 10),
+              btn,
+            ],
+          );
+        },
       ),
     );
   }
@@ -2596,8 +2619,15 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 ),
               SpringTapScale(
                 child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: () => _showTaskEditorDialog(),
-                  icon: const Icon(Icons.add_rounded, size: 18),
+                  icon: const Icon(Icons.add_rounded, size: 17),
                   label: const Text('Add'),
                 ),
               ),
@@ -2920,6 +2950,11 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                               tooltip: 'Session Checklist',
                                               visualDensity:
                                                   VisualDensity.compact,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 30,
+                                                minHeight: 32,
+                                              ),
+                                              padding: const EdgeInsets.all(2),
                                               onPressed: () {
                                                 setState(() {
                                                   if (isChecklistOpen) {
